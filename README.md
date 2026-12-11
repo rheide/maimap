@@ -4,13 +4,15 @@ Maimap turns a Minecraft Forge 1.12.2 world into a 3D surface map you can open i
 
 ## Try the static demo
 
-The [demo folder](demo/) contains a 1,000 × 1,000 block map centered on X 1800, Z −13000. From the repository root, run:
+[Explore the 1,000 × 1,000 block demo in your browser](https://htmlpreview.github.io/?https://github.com/rheide/maimap/blob/main/demo/index.html). The map is centered on X 1800, Z −13000.
+
+To serve the [demo folder](demo/) locally, run this from the repository root:
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1 --directory demo
 ```
 
-Open [the demo](http://127.0.0.1:8000/). Drag to pan, right-drag to orbit, and scroll to zoom. **Fit district** shows the full square. You can also copy the folder to a static web host. All textures, models, and terrain are included.
+Open [the local demo](http://127.0.0.1:8000/). Drag to pan, right-drag to orbit, and scroll to zoom. **Fit district** shows the full square. You can also copy the folder to a static web host. All textures, models, and terrain are included.
 
 ## 1. Generate your first map
 
