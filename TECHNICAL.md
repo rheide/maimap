@@ -243,3 +243,15 @@ python3 live_capture.py --site "$MAP_SITE" --world "$MC_WORLD" --game "$CAPTURE_
 ```
 
 Every 15 seconds the watcher compares saved tile entity data, block states and direct neighbors. It also selects blocks whose published models have directional parts, so Forge can determine joins between different block types. Restart the watcher after adding new directional model types to the catalog. After a change it stages the area in the private client, asks Forge for the geometry and queues map rebuilds. The result takes precedence over older captures. Keep the client running and reserve it for this watcher. The client uses a disposable save and needs access to its own surface-atlas directory. Keep the render state and model files beside the map archive. Remove the state marker to force a capture after a resource change. The marker tracks saved data, so purely client-side animations are sampled only when captured.
+
+### Automatic recapture across the published overworld
+
+Use the matching bridge build on the server and in each dedicated render client. Start each client with a separate disposable game directory and fixture save, the same modpack and registry, and the capture settings described above. Supply one `--render-game` per running client to the live map server. The scheduler moves those clients to the work automatically. For an already running publisher, launch the scheduler separately instead.
+
+```sh
+python3 render_queue.py --site "$MAP_SITE" --world "$MC_WORLD" --game "$CAPTURE_GAME"
+```
+
+Repeat `--game` with different client directories for parallelism. Use one scheduler per map. Stop the bounded watcher before switching to automatic capture. The scheduler owns the map's live render overlay. Keep it beside the live SQLite file. A private client can generate terrain in its disposable fixture when it moves. The scheduler reads the production save and writes only to Maimap and the private clients.
+
+The bridge journals changed chunks and checks saved tile entity tags for changes that skipped the normal block callback. SQLite triggers enqueue work when the live publisher processes a saved update. The queue coalesces edits, retains work through restarts and retries failed requests. Workers compare each chunk and its neighbors against the last capture and render changed tile entities and directional models. A single writer combines results and schedules terrain publication. Existing areas refresh as edits arrive. The queue covers the current overworld export, including its clipped edge chunks. Keep the bridge journals and live database private.

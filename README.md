@@ -60,6 +60,8 @@ python3 serve.py --site "$MAP_SITE" --port 8139 \
 
 Reload the map once. After you change a block and Minecraft saves its chunk, an open browser refreshes the affected terrain. To check the connection, open [the bridge clock](http://127.0.0.1:8139/clock.json?dimension=0) and look for `"connected": true` while the overworld is running. For a map process on a separate machine, point the paths at mounted server files so it can read the current save, mods, and bridge journals.
 
+For blocks whose appearance depends on saved settings or neighboring blocks, you can [enable automatic Forge recapture](TECHNICAL.md#automatic-recapture-across-the-published-overworld).
+
 To keep a browsable history, add `--hourly-history --keep-hourly-hours 48` to the web server command. **Timeline** then shows hourly captures for the most recent two days and one automatic capture per day for older dates.
 
 ## Browse a vanilla seed

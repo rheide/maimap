@@ -50,3 +50,4 @@ sprites-*.bin.gz
 
 *.live-render.json.gz
 *.live-render.state
+*.render.lock

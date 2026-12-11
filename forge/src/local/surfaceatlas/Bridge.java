@@ -22,6 +22,8 @@ import net.minecraft.world.World;
 import net.minecraft.world.IWorldEventListener;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.WorldEvent;
+import net.minecraftforge.event.world.ChunkDataEvent;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -30,7 +32,7 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 @Mod(modid="surfaceatlas_bridge",name="Surface Atlas Bridge",version="0.1.0",
      acceptableRemoteVersions="*",acceptedMinecraftVersions="[1.12.2]")
 public final class Bridge implements IWorldEventListener {
-    private final Set<String> pending = new LinkedHashSet<>();
+    private final Map<String,Long> pending = new LinkedHashMap<>();
     private final Path events = Paths.get("surface-atlas","updates.tsv");
     private final Map<String,Change> changes = new LinkedHashMap<>();
     private final Path stateEvents = events.resolveSibling("block-updates.jsonl");
@@ -68,13 +70,31 @@ public final class Bridge implements IWorldEventListener {
         }
     }
 
+    // Some mods only mark the tile dirty. Compare the data Forge already
+    // serialized for the disk write, without loading chunks or querying models.
+    private final Map<Chunk,Integer> savedTiles = new WeakHashMap<>();
+
+    @SubscribeEvent
+    public void saved(ChunkDataEvent.Save event) {
+        if (event.getWorld().isRemote) return;
+        Chunk chunk=event.getChunk();
+        NBTTagCompound data=event.getData().getCompoundTag("Level");
+        int hash=data.getTagList("TileEntities",10).hashCode();
+        synchronized (pending) {
+            Integer previous=savedTiles.put(chunk,hash);
+            if (previous==null && data.getTagList("TileEntities",10).tagCount()==0) return;
+            if (previous==null || previous!=hash)
+                pending.put(event.getWorld().provider.getDimension()+"\t"+chunk.x+"\t"+chunk.z,System.currentTimeMillis());
+        }
+    }
+
     @Override
     public void notifyBlockUpdate(World world, BlockPos pos, IBlockState oldState, IBlockState newState, int flags) {
         boolean stateChanged = !oldState.equals(newState);
         if (!stateChanged && !newState.getBlock().hasTileEntity(newState)) return;
         int dimension = world.provider.getDimension();
         synchronized (pending) {
-            pending.add(dimension+"\t"+(pos.getX()>>4)+"\t"+(pos.getZ()>>4));
+            pending.put(dimension+"\t"+(pos.getX()>>4)+"\t"+(pos.getZ()>>4),System.currentTimeMillis());
             changes.put(dimension+"/"+pos.toLong(),new Change(world,pos.toImmutable(),newState));
         }
     }
@@ -182,7 +202,8 @@ public final class Bridge implements IWorldEventListener {
             if (pending.isEmpty()) return;
             StringBuilder batch = new StringBuilder();
             long now = System.currentTimeMillis();
-            for (String chunk : pending) batch.append(now).append('\t').append(chunk).append('\n');
+            for (Map.Entry<String,Long> entry : pending.entrySet())
+                batch.append(entry.getValue()).append('\t').append(entry.getKey()).append('\n');
             try {
                 Files.createDirectories(events.getParent());
                 Files.write(events,batch.toString().getBytes(StandardCharsets.UTF_8),

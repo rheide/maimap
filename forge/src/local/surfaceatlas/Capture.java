@@ -226,9 +226,15 @@ public final class Capture {
                 NBTTagCompound tag=CompressedStreamTools.readCompressed(
                     new java.io.ByteArrayInputStream(Base64.getDecoder().decode(fields[5])));
                 TileEntity tile=mc.world.getTileEntity(pos);
-                if (tile==null || !pos.equals(new BlockPos(tag.getInteger("x"),tag.getInteger("y"),tag.getInteger("z"))))
+                if (!pos.equals(new BlockPos(tag.getInteger("x"),tag.getInteger("y"),tag.getInteger("z"))))
                     throw new IOException("Invalid tile at "+pos);
-                tile.readFromNBT(tag);
+                // A client chunk may have the new block before its tile update
+                // arrives. Recreate that instance from the matching saved type.
+                if (tile==null) {
+                    tile=TileEntity.create(mc.world,tag);
+                    if (tile==null) throw new IOException("Missing tile type at "+pos);
+                    mc.world.setTileEntity(pos,tile);
+                } else tile.readFromNBT(tag);
             }
         }
     }

@@ -268,6 +268,7 @@ def main():
     p.add_argument('--cache',type=Path,default=HERE/'on-demand-cache')
     p.add_argument('--live-updates',action='store_true',help='Rebuild dirtied saved district terrain from the Forge journal')
     p.add_argument('--live-world',type=Path,help='Saved dimension region root for live terrain')
+    p.add_argument('--render-game',type=Path,action='append',help='Private Forge capture client directory. Repeat for multiple workers.')
     p.add_argument('--live-tints',type=Path,help='Matching block-tints.json for live terrain')
     p.add_argument('--players-url',help='Published Dynmap world update URL, optionally containing {time}')
     p.add_argument('--players-world',default='world')
@@ -277,6 +278,7 @@ def main():
     p.add_argument('--keep-hourly-hours',type=int,default=48)
     p.add_argument('--rotate-bridge-journals',action='store_true',help='Bound bridge journals on this server (single consumer)')
     args=p.parse_args()
+    if args.render_game and not args.live_updates:p.error('--render-game requires --live-updates')
     if args.keep_hourly_hours<1:p.error('Hourly retention must be positive')
     if args.snapshot_hours and args.hourly_history:p.error('Choose one snapshot schedule')
     if args.rotate_bridge_journals and not args.live_updates:p.error('Journal rotation requires --live-updates')
@@ -295,6 +297,13 @@ def main():
             for flag,value in [('--bridge-dir',args.bridge_dir),('--world',args.live_world),('--tints',args.live_tints)]:
                 if value:cmd.extend([flag,str(value)])
             if args.rotate_bridge_journals:cmd.append('--rotate-bridge-journals')
+            if args.render_game:
+                render=[sys.executable,str(HERE/'render_queue.py'),'--site',str(args.site),
+                        '--world',str(args.live_world or args.generator_root/'world')]
+                for game in args.render_game:render.extend(['--game',str(game)])
+                scheduler=subprocess.Popen(render)
+                stack.callback(scheduler.wait)
+                stack.callback(scheduler.terminate)
             process=subprocess.Popen(cmd)
             def stop_live():
                 process.terminate();process.wait()

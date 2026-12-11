@@ -56,6 +56,30 @@ class LivePublicationTest(unittest.TestCase):
         self.assertEqual(coords,[(0,64,0)])
         self.assertIn(b'1 64 0 fixture:post 0',body)
 
+    def test_render_queue_coalesces_saves_and_preserves_changes_during_capture(self):
+        from render_queue import install,finish
+        with tempfile.TemporaryDirectory() as tmp,closing(sqlite3.connect(':memory:')) as db:
+            install(db)
+            for stamp in (100,200):
+                db.execute('insert into dirty values(1,-2,?,?)',(stamp,stamp))
+                db.execute('delete from dirty')
+            finish(db,Path(tmp)/'site',[(1,-2,1)],{},None)
+            self.assertEqual(db.execute('select version from render_queue').fetchone(),(2,))
+            finish(db,Path(tmp)/'site',[(1,-2,2)],{},None)
+            db.execute('insert into dirty values(1,-2,0,0)')
+            db.execute('delete from dirty')
+            self.assertEqual(db.execute('select * from render_queue').fetchall(),[])
+
+    def test_capture_merges_disjoint_chunks_and_removes_displaced_models(self):
+        from render_queue import combine,neighborhood
+        old=dict(placements=[[-1,80,0,0],[1,80,0,0]],appearances=[['fixture:panel','s','']],
+                 shapes={'s':[]},sprites={})
+        out=combine(old,None,{(-1,0)})
+        self.assertEqual(out['placements'],[[1,80,0,0]])
+        bounds=dict(neighborhood(0,0,dict(x=-1,z=0,size=16)))
+        self.assertEqual(bounds[(-1,0)],(-1,0,0,-1,255,15))
+        self.assertEqual(bounds[(0,0)],(0,0,0,14,255,15))
+
     def test_incomplete_journal_record_and_repeated_events(self):
         with tempfile.TemporaryDirectory() as tmp,closing(sqlite3.connect(':memory:')) as db:
             log=Path(tmp)/'updates.tsv'
