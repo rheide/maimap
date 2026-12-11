@@ -69,3 +69,9 @@ Open `seed/vanilla/` on the map site, enter a Minecraft Java 1.12.2 seed, and se
 To host only the vanilla explorer, publish the contents of the `vanilla/` output directory. The [standalone build instructions](TECHNICAL.md#standalone-vanilla-explorer) describe how to generate it on a machine without Minecraft installed.
 
 For the seed explorer, modded block captures, screenshot commands, storage measurements, and implementation notes, see the [technical guide](TECHNICAL.md).
+
+## License
+
+Maimap’s original source code, documentation, and assets are licensed under [Creative Commons Attribution 4.0 International](LICENSE) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). If you share or adapt them, credit the Maimap contributors, link to the license, and indicate whether you made changes.
+
+Third-party components, including Minecraft and mod textures and models in the demo, retain their own terms. The project license grants no rights to third-party trademarks.

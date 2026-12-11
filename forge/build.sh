@@ -13,3 +13,6 @@ mkdir -p "$scratch/classes" "$scratch/tool"
 "${JAVAC:-javac}" --release 8 -proc:none -cp "$mapped:$gson:$guava:$root/minecraft_server.1.12.2.jar" -d "$scratch/classes" "$here"/src/local/surfaceatlas/*.java
 "${JAVAC:-javac}" --release 8 -cp "$asm" -d "$scratch/tool" "$here/Remap.java"
 "${JAVA:-java}" -cp "$asm:$scratch/tool" Remap "$mappings" "$mapped" "$scratch/classes" "$here/surfaceatlas-bridge.jar"
+mkdir -p "$scratch/META-INF"
+cp "$here/../LICENSE" "$scratch/META-INF/LICENSE"
+"${JAR:-jar}" uf "$here/surfaceatlas-bridge.jar" -C "$scratch" META-INF/LICENSE
