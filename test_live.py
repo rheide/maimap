@@ -70,6 +70,19 @@ class LivePublicationTest(unittest.TestCase):
             db.execute('delete from dirty')
             self.assertEqual(db.execute('select * from render_queue').fetchall(),[])
 
+    def test_empty_client_chunk_cannot_replace_saved_model(self):
+        from render_queue import check_blocks
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'blocks.json'
+            lines={(b'2',b'74',b'-1'):b'2 74 -1 fixture:panel 0'}
+            record=dict(position=[2,74,-1],block='minecraft:air',quads=[])
+            path.write_text(json.dumps([record]))
+            with self.assertRaisesRegex(ValueError,'stale client'):
+                check_blocks(path,lines)
+            record['block']='fixture:panel'
+            path.write_text(json.dumps([record]))
+            check_blocks(path,lines)
+
     def test_capture_merges_disjoint_chunks_and_removes_displaced_models(self):
         from render_queue import combine,neighborhood
         old=dict(placements=[[-1,80,0,0],[1,80,0,0]],appearances=[['fixture:panel','s','']],

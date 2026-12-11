@@ -55,6 +55,14 @@ def neighborhood(x,z,scene):
                 yield (cx,cz),(left,0,front,right,255,back)
 
 
+def check_blocks(path,lines):
+    for record in json.loads(path.read_text()):
+        pos=tuple(str(v).encode() for v in record['position'])
+        expected=lines[pos].split()[3].decode()
+        if record['block']!=expected:
+            raise ValueError(f"Unloaded or stale client at {record['position']}: expected {expected}, got {record['block']}")
+
+
 def render(game,world,registry,connected,regions):
     changed={}
     points=set()
@@ -80,6 +88,7 @@ def render(game,world,registry,connected,regions):
             for attempt in range(2):
                 try:
                     capture_positions(game,coords,folder/'blocks.json',snapshot=True)
+                    check_blocks(folder/'blocks.json',lines)
                     break
                 except ValueError as exc:
                     message=str(exc).lower()
