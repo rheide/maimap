@@ -1,0 +1,59 @@
+# Maimap
+
+Maimap turns a Minecraft Forge 1.12.2 world into a 3D surface map you can open in a browser. It includes its own web server. You can publish an existing save first and add the server-side bridge later if you want the map to follow edits.
+
+## 1. Generate your first map
+
+On the Linux machine that will build the map, use Python 3.11 or newer. Give it access to the Minecraft server directory, including the save and installed mods. For vanilla textures, make the Minecraft 1.12.2 client JAR available to the account running Maimap at `~/.minecraft/versions/1.12.2/1.12.2.jar`. Standard Linux Prism Launcher installations are also detected.
+
+From the Maimap repository, set these paths. Change `world` if your save uses a different folder name.
+
+```sh
+export MC_SERVER="$HOME/minecraft-server"
+export MC_WORLD="$MC_SERVER/world"
+export MAP_SITE="$HOME/maimap-data/overworld"
+mkdir -p "$(dirname "$MAP_SITE")"
+```
+
+Choose **X and Z coordinates in an area you have visited**. You can read them from Minecraft’s F3 screen. This example exports a 512 × 512 block square centered at X 0, Z 0. Replace those two numbers with your coordinates.
+
+```sh
+python3 district.py --server "$MC_SERVER" --world "$MC_WORLD" \
+  --center 0 0 --size 512 --workers 4 --site "$MAP_SITE" --verify
+```
+
+When the command finishes, the map is at `$MAP_SITE/index.html`. Keep the adjacent `overworld.sqlite` and `overworld.json` files for live updates. To cover a larger area, increase `--size` up to 5000. To include terrain nobody has visited, see [pregenerating unexplored terrain](TECHNICAL.md#pregenerate-map-tiles-without-expanding-the-server-save).
+
+## 2. Start the web server
+
+```sh
+python3 serve.py --site "$MAP_SITE" --port 8139
+```
+
+Open [the map on this machine](http://127.0.0.1:8139/). Drag to pan, right-drag to orbit, and scroll to zoom. Leave the command running while people browse. Press Ctrl+C to stop it.
+
+**For access from your LAN**, start the server with `--bind 0.0.0.0` added to the command above. On another device, open `http://<map-host-LAN-IP>:8139/` using the map machine’s LAN address. If the host firewall filters incoming traffic, allow TCP port 8139 from your LAN.
+
+## 3. Connect live updates to Minecraft (optional)
+
+1. Get the built `surfaceatlas-bridge.jar`. In a built Maimap checkout it lives at `forge/surfaceatlas-bridge.jar`. For a fresh source checkout, follow [building the bridge](TECHNICAL.md#build-the-forge-bridge).
+2. Stop the Forge server normally, copy the JAR into its `mods/` folder, and restart Forge. Only the server operator installs the bridge. Players can join with their usual clients.
+3. Stop the static map server from step 2. From the same Maimap directory and shell, start it again with live updates enabled.
+
+```sh
+python3 serve.py --site "$MAP_SITE" --port 8139 \
+  --generator-root "$MC_SERVER" --live-world "$MC_WORLD" \
+  --bridge-dir "$MC_SERVER/surface-atlas" --live-updates
+```
+
+Reload the map once. After you change a block and Minecraft saves its chunk, an open browser refreshes the affected terrain. To check the connection, open [the bridge clock](http://127.0.0.1:8139/clock.json?dimension=0) and look for `"connected": true` while the overworld is running. For a map process on a separate machine, point the paths at mounted server files so it can read the current save, mods, and bridge journals.
+
+To keep a browsable history, add `--hourly-history --keep-hourly-hours 48` to the web server command. **Timeline** then shows hourly captures for the most recent two days and one automatic capture per day for older dates.
+
+## Browse a vanilla seed
+
+Open `seed/vanilla/` on the map site, enter a Minecraft Java 1.12.2 seed, and select **Explore**. On first use the browser downloads the official client and server JARs from Mojang. You can also choose the files from your own installation. To use the explorer offline, save the page and runtime under **Local files and offline setup**, then open the saved page and select the runtime and both JARs. Each browser origin has its own local cache.
+
+To host only the vanilla explorer, publish the contents of the `vanilla/` output directory. The [standalone build instructions](TECHNICAL.md#standalone-vanilla-explorer) describe how to generate it on a machine without Minecraft installed.
+
+For the seed explorer, modded block captures, screenshot commands, storage measurements, and implementation notes, see the [technical guide](TECHNICAL.md).

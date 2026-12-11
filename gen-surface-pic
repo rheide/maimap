@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Export an isometric PNG from a published Maimap district."""
+import argparse
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+from threading import Thread
+from urllib.parse import parse_qs, urlsplit
+
+ROOT = Path(__file__).resolve().parent
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--site', type=Path, default=os.getenv('MAP_SITE'), help='published district directory (or set MAP_SITE)')
+    parser.add_argument('--view', help='use the camera and sun settings from a Maimap URL')
+    parser.add_argument('--center', nargs=3, type=float, metavar=('X','Y','Z'))
+    parser.add_argument('--tiles', nargs=2, type=int, metavar=('W','H'), help='half-extents in 128-pixel tiles, as in gen-surface-pic')
+    parser.add_argument('--zoom', type=int, choices=range(0,9), help='0 is 16 pixels per block, each level halves resolution')
+    parser.add_argument('--pixels', nargs=2, type=int, metavar=('WIDTH','HEIGHT'), help='output resolution')
+    parser.add_argument('--span', type=float, help='vertical span of the picture in projected blocks')
+    parser.add_argument('--az', type=float, help='camera heading in degrees')
+    parser.add_argument('--pitch', type=float, help='camera elevation in degrees (12–85)')
+    parser.add_argument('--no-shadows', action='store_true')
+    parser.add_argument('-o','--output',type=Path,help='PNG path (default: surface.png in the current directory)')
+    args = parser.parse_args()
+    if not args.site:parser.error('provide --site or set MAP_SITE')
+    site=args.site.expanduser().resolve()
+    if not (site/'index.html').is_file():parser.error(f'No index.html in {site}')
+    source=(site/'index.html').read_text()
+    match=re.search(r'<script id="data" type="application/json">(.*?)</script>',source,re.S)
+    if not match:parser.error('site has no embedded Maimap dataset')
+    data=json.loads(match[1])
+    if not data['scenes'] or not data['scenes'][0].get('tiles'):parser.error('--site must contain a published tiled district')
+    scene=data['scenes'][0]
+    if args.tiles and min(args.tiles)<1:parser.error('tile counts must be positive')
+    footprint=tuple(n*256 for n in args.tiles) if args.tiles else None
+    width,height=args.pixels or footprint or (1920,1080)
+    if min(width,height)<1:parser.error('output dimensions must be positive')
+    if args.view and (args.tiles or args.zoom is not None):parser.error('--view already defines the footprint; use --pixels to set its resolution')
+    default_span=scene.get('focusSpan',192)
+    if footprint or args.zoom is not None:
+        default_span=(footprint[1] if footprint else height)*2**(args.zoom or 0)/16
+    query=parse_qs(urlsplit(args.view or '').query)
+    try:
+        def camera(key, fallback):
+            return float(query.get(key,[fallback])[-1])
+        if args.view and any(key not in query for key in ('x','y','z','span')):parser.error('--view needs x, y, z and span')
+        center=args.center or [camera('x',scene['x']+scene['size']/2),camera('y',scene['height']),camera('z',scene['z']+scene['size']/2)]
+        span=args.span if args.span is not None else camera('span',default_span)
+        az=args.az if args.az is not None else camera('az',45)
+        pitch=args.pitch if args.pitch is not None else camera('pitch',30)
+        sun=[camera('sunAz',225),camera('sunAlt',49)]
+    except ValueError:parser.error('camera values must be numbers')
+    if not all(map(math.isfinite,[*center,span,az,pitch,*sun])) or span<=0 or not 12<=pitch<=85:parser.error('invalid camera coordinates, span or pitch')
+    electron=os.getenv('MAIMAP_ELECTRON') or shutil.which('electron') or shutil.which('electron42')
+    if not electron or not shutil.which('ffmpeg'):parser.error('install Electron and FFmpeg (or set MAIMAP_ELECTRON)')
+    output=(args.output or Path('surface.png')).expanduser().resolve()
+    output.parent.mkdir(parents=True,exist_ok=True)
+    # Export drives frames explicitly, after the visible geometry and shadows are ready.
+    page=(ROOT/'viewer.html').read_text().replace('/*DATASET*/',match[1]).replace('/*VIEWER*/',
+        'window.requestAnimationFrame=()=>0;\n'+(ROOT/'viewer.js').read_text()).encode()
+
+    class Handler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            if urlsplit(self.path).path!='/export.html':return super().do_GET()
+            self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8')
+            self.send_header('Content-Length',str(len(page)));self.end_headers();self.wfile.write(page)
+        def log_message(self,*args):pass
+
+    with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryDirectory(dir=output.parent) as staging:
+        png=Path(staging)/'image.png'
+        with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(site))) as server:
+            Thread(target=server.serve_forever,daemon=True).start()
+            job=dict(width=width,height=height,center=center,span=span,az=az,pitch=pitch,sun=sun,shadows=not args.no_shadows,
+                     output=str(png),url=f'http://127.0.0.1:{server.server_port}/export.html')
+            spec=Path(scratch)/'job.json';spec.write_text(json.dumps(job))
+            env=os.environ.copy()
+            runtime=env.get('XDG_RUNTIME_DIR')
+            wayland=env.get('WAYLAND_DISPLAY','wayland-0')
+            command=[electron,'--user-data-dir='+scratch,str(ROOT/'surface-picture.cjs'),str(spec)]
+            if runtime and (Path(runtime)/wayland).is_socket():
+                env['WAYLAND_DISPLAY']=wayland
+                command.insert(1,'--ozone-platform=wayland')
+            elif shutil.which('xvfb-run'):
+                command=['xvfb-run','-a',*command]
+            elif not env.get('DISPLAY'):
+                parser.error('install xvfb-run for a server without a graphical session')
+            try:
+                result=subprocess.run(command,env=env)
+                if result.returncode:raise SystemExit(f'Screenshot renderer failed (exit {result.returncode})')
+            finally:server.shutdown()
+        png.replace(output)
+    print(f'Saved {width} × {height} PNG to {output}',flush=True)
+
+
+if __name__=='__main__':
+    main()

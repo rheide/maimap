@@ -1,0 +1,86 @@
+{
+  "busybox-static-1.36.1-r7.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/busybox-static-1.36.1-r7.apk",
+    "sha256": "c3bce7752a0733fe842fa9d15f75c54eeb6b27276442da9a46bfe665fc4fd1e4"
+  },
+  "keyutils-libs-1.6.3-r3.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/keyutils-libs-1.6.3-r3.apk",
+    "sha256": "05ea70db6ca151fd9e7a59532ddbef3ef391cc42aa5108616c09608ae5da6743"
+  },
+  "krb5-libs-1.20.2-r1.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/krb5-libs-1.20.2-r1.apk",
+    "sha256": "77f114ea10fe47e3747ace6738f7acf37bc6c3260024cae6249713e18f3bd89a"
+  },
+  "lcms2-2.15-r2.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/lcms2-2.15-r2.apk",
+    "sha256": "420083cdc74ef03c0a524dac525f1b69150a8c273c51e609aeb319ccbacd57b1"
+  },
+  "libcom_err-1.47.0-r2.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/libcom_err-1.47.0-r2.apk",
+    "sha256": "323de5d51e29b12c2603d8f5c51f078b5abf267c5b71885452b1b760f70b8227"
+  },
+  "libcrypto3-3.1.8-r0.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/libcrypto3-3.1.8-r0.apk",
+    "sha256": "0bf5a0d5ee584b5f42bb32fbc442389094467c14f47ddee2214a061308ea9bb4"
+  },
+  "libgcc-12.2.1_git20220924-r10.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/libgcc-12.2.1_git20220924-r10.apk",
+    "sha256": "e3ab7945d1e606c9e4d63899eb8259d39da2a91234b60352ba6c93b9fd87291f"
+  },
+  "libjpeg-turbo-2.1.5.1-r3.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/libjpeg-turbo-2.1.5.1-r3.apk",
+    "sha256": "0aef28d90303e3cac24a970d717109816ac9e77cec0e167452e2b57781f1d577"
+  },
+  "liblksctp-1.0.19-r3.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/liblksctp-1.0.19-r3.apk",
+    "sha256": "3b23f02b37504c3cb37a76940b06b5afa0d9c100fdefd5a4f8040a863a9a4e0a"
+  },
+  "libssl3-3.1.8-r0.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/libssl3-3.1.8-r0.apk",
+    "sha256": "657f7ec758567547da0bd283a247c01006742cae5b9bf8494dba2c29cba707e9"
+  },
+  "libstdc++-12.2.1_git20220924-r10.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/libstdc++-12.2.1_git20220924-r10.apk",
+    "sha256": "687051df69fe5493a4beeffba8992b7a33c0c98c4830d0c25ae3dee5fb15bb20"
+  },
+  "libverto-0.3.2-r2.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/libverto-0.3.2-r2.apk",
+    "sha256": "370c6bd9672dd2b7be396108f18c3e87cef497a815ead8365f6a2136b08d4c9c"
+  },
+  "musl-1.2.4-r3.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/musl-1.2.4-r3.apk",
+    "sha256": "0a6b08a3c844e417694c1d131548f6ad1f819c2c99b6677c96f29e2d7cb0d1ab"
+  },
+  "pcsc-lite-libs-1.9.9-r3.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/pcsc-lite-libs-1.9.9-r3.apk",
+    "sha256": "ca238001a2e68d31fe1853bda6d0440fb2d0a3054d6b8448aa42690bb37dcf69"
+  },
+  "zlib-1.2.13-r1.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/main/x86/zlib-1.2.13-r1.apk",
+    "sha256": "3eebf88608c53f723573a21f9d1b2dab38f571341eaf199a44e2a791d940fb0c"
+  },
+  "openjdk8-jre-base-8.402.06-r0.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/community/x86/openjdk8-jre-base-8.402.06-r0.apk",
+    "sha256": "55af38ff1546ff94e55f7d2c63ce028a37534cd0a6c3703be0835b048207ab6a"
+  },
+  "openjdk8-jre-lib-8.402.06-r0.apk": {
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.18/community/x86/openjdk8-jre-lib-8.402.06-r0.apk",
+    "sha256": "baa84725953c84518d469d982b1f3c256dbad39c21bab6bfc2bd0b2963ca9768"
+  },
+  "v86.tgz": {
+    "url": "https://registry.npmjs.org/v86/-/v86-0.5.494.tgz",
+    "sha256": "dca62ce13eed80cb3733251103c3770d3ef6e778bdff73cde429b885efef95d4"
+  },
+  "bios": {
+    "url": "https://raw.githubusercontent.com/copy/v86/3d290f2/bios/seabios.bin",
+    "sha256": "73e3f359102e3a9982c35fce98eb7cd08f18303ac7f1ba6ebfbe6cdc1c244d98"
+  },
+  "vgabios": {
+    "url": "https://raw.githubusercontent.com/copy/v86/3d290f2/bios/vgabios.bin",
+    "sha256": "a4bc0d80cc3ca028c73dafa8fee396b8d054ce87ebd8abfbd31b06b437607880"
+  },
+  "kernel": {
+    "url": "https://i.copy.sh/buildroot-bzimage68.bin",
+    "sha256": "507a759c70ab7a490a233be454d0b5b88bc667956a410b531cb4edc091e2eb1c"
+  }
+}

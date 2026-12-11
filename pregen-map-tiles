@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Build overworld map tiles using saved chunks and isolated Forge generation for gaps."""
+import argparse
+import base64
+from collections import defaultdict
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from anvil import level
+from seed_preview import generate
+
+HERE=Path(__file__).resolve().parent
+
+
+def copy_region(source,destination):
+    source=Path(source)
+    # A running server may flush during the copy. Retry that region as a unit.
+    for _ in range(4):
+        before=source.stat()
+        shutil.copyfile(source,destination)
+        after=source.stat()
+        if (before.st_size,before.st_mtime_ns,before.st_ino)==(after.st_size,after.st_mtime_ns,after.st_ino):return
+    raise RuntimeError(f'Region kept changing during copy: {source}')
+
+
+def fill_region(destination,generated,positions):
+    """Append only missing Anvil sectors to our private copy; retain saved records verbatim."""
+    if not destination.exists():destination.write_bytes(bytes(8192))
+    with destination.open('r+b') as dest,generated.open('rb') as src:
+        locations=src.read(4096);timestamps=src.read(4096)
+        for cx,cz in positions:
+            i=4*((cz%32)*32+cx%32)
+            offset=int.from_bytes(locations[i:i+3],'big');sectors=locations[i+3]
+            if offset<2 or not sectors:raise RuntimeError(f'Forge did not generate chunk {cx},{cz}')
+            src.seek(offset*4096)
+            if sectors==255:
+                length=int.from_bytes(src.read(4),'big')
+                actual_sectors=max(sectors,(length+4+4095)//4096)
+                if (offset+actual_sectors)*4096>generated.stat().st_size:raise ValueError('Truncated extended chunk')
+                src.seek(offset*4096)
+            else:actual_sectors=sectors
+            body=src.read(actual_sectors*4096)
+            if len(body)!=actual_sectors*4096:raise ValueError('Incomplete generated region sector')
+            dest.seek(i)
+            if any(dest.read(4)):raise ValueError(f'Would overwrite saved chunk {cx},{cz}')
+            end=dest.seek(0,2)
+            if end%4096:raise ValueError('Unaligned region file')
+            dest.write(body);dest.seek(i);dest.write((end//4096).to_bytes(3,'big')+bytes([sectors]))
+            dest.seek(4096+i);dest.write(timestamps[i:i+4])
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--server',type=Path,required=True)
+    parser.add_argument('--world',type=Path,help='save directory (default SERVER/world)')
+    parser.add_argument('--center',type=int,nargs=2,required=True,metavar=('X','Z'))
+    parser.add_argument('--size',type=int,default=128,metavar='16..5000')
+    parser.add_argument('--site',type=Path,required=True,help='Maimap output directory')
+    parser.add_argument('--capture',type=Path,help='include existing matching render-worker captures')
+    parser.add_argument('--workers',type=int,default=4)
+    parser.add_argument('--java',default='/usr/lib/jvm/java-8-openjdk/jre/bin/java')
+    args=parser.parse_args()
+    server=args.server.resolve();source=(args.world or server/'world').resolve();site=args.site.resolve()
+    if not 16<=args.size<=5000 or not 1<=args.workers<=32:parser.error('size must be 16..5000 and workers 1..32')
+    if any(site.is_relative_to(p) or p.is_relative_to(site) for p in (source,server)):
+        parser.error('choose a separate map output directory outside the server installation')
+    if not (source/'level.dat').is_file():parser.error('source save has no level.dat')
+    x,z=args.center;x0=x-args.size//2;z0=z-args.size//2
+    # Surface extraction uses a 10-block exterior-air search and a one-block border.
+    xs=range((x0-11)//16,(x0+args.size+10)//16+1)
+    zs=range((z0-11)//16,(z0+args.size+10)//16+1)
+    site.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.maimap-worldgen-',dir=site.parent) as temp:
+        root=Path(temp);world=root/'input';regions=world/'region';regions.mkdir(parents=True)
+        for name in ('level.dat','jed_level.dat','DimensionalControlPreset.txt'):
+            if (source/name).is_file():copy_region(source/name,world/name)
+        if (source/'data').is_dir():shutil.copytree(source/'data',world/'data',copy_function=copy_region)
+        missing=defaultdict(list);index={};groups=defaultdict(list);count=0
+        for rz in range(zs.start//32,(zs.stop-1)//32+1):
+            for rx in range(xs.start//32,(xs.stop-1)//32+1):
+                name=f'r.{rx}.{rz}.mca';original=source/'region'/name
+                header=bytes(4096)
+                if original.is_file():
+                    copy_region(original,regions/name)
+                    with (regions/name).open('rb') as f:header=f.read(4096)
+                    if len(header)!=4096:raise ValueError(f'Truncated {name}')
+                bits=bytearray(128)
+                for cz in range(max(zs.start,rz*32),min(zs.stop,(rz+1)*32)):
+                    for cx in range(max(xs.start,rx*32),min(xs.stop,(rx+1)*32)):
+                        i=(cz%32)*32+cx%32
+                        if any(header[i*4:i*4+3]):continue
+                        missing[name].append((cx,cz));groups[cx//16,cz//16].append((cx,cz))
+                        if x0//16<=cx<=(x0+args.size-1)//16 and z0//16<=cz<=(z0+args.size-1)//16:
+                            bits[i//8]|=1<<(i%8);count+=1
+                if any(bits):index[f'{rx},{rz}']=base64.b64encode(bits).decode()
+        print(f'{count} missing map chunks, {len(groups)} generation batches',flush=True)
+        if groups:
+            scratch=root/'forge';scratch.mkdir()
+            batches=[]
+            for key in sorted(groups):
+                xx,zz=zip(*groups[key])
+                bx=(min(xx)+max(xx))//2;bz=(min(zz)+max(zz))//2
+                radius=max(max(xx)-bx,bx-min(xx),max(zz)-bz,bz-min(zz))+2
+                batches.append((bx*16,bz*16,(radius*2+1)**2))
+            generate(server,world,scratch,x,z,args.size,args.java,batches=batches,regions=regions)
+            generated=scratch/'world'
+            source_registry=level(world)['FML']['Registries']
+            generated_registry=level(generated)['FML']['Registries']
+            for key in ('minecraft:blocks','minecraft:biomes'):
+                expected={r['K']:r['V'] for r in source_registry[key]['ids']}
+                actual={r['K']:r['V'] for r in generated_registry[key]['ids']}
+                if expected!=actual:raise ValueError(f'Generated {key} registry differs from the input save')
+            for name,positions in missing.items():fill_region(regions/name,generated/'region'/name,positions)
+        provenance=root/'predictions.json';provenance.write_text(json.dumps(index))
+        command=[sys.executable,str(HERE/'district.py'),'--server',str(server),'--world',str(world),'--center',str(x),str(z),
+                 '--size',str(args.size),'--site',str(site),'--workers',str(args.workers),'--verify','--prediction-index',str(provenance)]
+        if args.capture:command+=['--capture',str(args.capture.resolve())]
+        subprocess.run(command,check=True)
+    print(f'Published {site} with {count} predicted chunks; temporary world removed.',flush=True)
+
+
+if __name__=='__main__':main()

@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""Build the standalone Java 1.12.2 seed explorer without any Minecraft files."""
+import argparse
+import hashlib
+from pathlib import Path
+from export import build_public_vanilla
+
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('--output',type=Path,required=True)
+p.add_argument('--cache',type=Path,default=Path.home()/'.cache/maimap/runtime')
+p.add_argument('--asm',type=Path,required=True,help='ASM debug-all 5.2 JAR')
+p.add_argument('--javac',default='javac')
+args=p.parse_args()
+if hashlib.sha256(args.asm.read_bytes()).hexdigest()!='254b82bec9da4f8efbc8b1f93ab2b87f7465227a82b36cf3d05d9e77a0e8dd2e':p.error('Expected ASM debug-all 5.2')
+build_public_vanilla(args.output,args.cache,args.asm,args.javac)

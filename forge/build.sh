@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here="$(cd -- "$(dirname -- "$0")" && pwd)"
+root="${MC_SERVER:?Set MC_SERVER to the Forge server directory}"
+mapped="$(realpath "$1")"
+mappings="$(realpath "$2")"
+asm="$root/libraries/org/ow2/asm/asm-debug-all/5.2/asm-debug-all-5.2.jar"
+gson="$(realpath "$3")"
+guava="$(realpath "$4")"
+scratch="$(mktemp -d)"
+trap 'rm -rf -- "$scratch"' EXIT
+mkdir -p "$scratch/classes" "$scratch/tool"
+"${JAVAC:-javac}" --release 8 -proc:none -cp "$mapped:$gson:$guava:$root/minecraft_server.1.12.2.jar" -d "$scratch/classes" "$here"/src/local/surfaceatlas/*.java
+"${JAVAC:-javac}" --release 8 -cp "$asm" -d "$scratch/tool" "$here/Remap.java"
+"${JAVA:-java}" -cp "$asm:$scratch/tool" Remap "$mappings" "$mapped" "$scratch/classes" "$here/surfaceatlas-bridge.jar"
