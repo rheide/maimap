@@ -2,7 +2,12 @@
 let data=JSON.parse(document.querySelector('#data').textContent);
 const el=id=>document.getElementById(id);
 const canvas=el('view'), area=el('area'), statusBox=el('status');
-const gl=canvas.getContext('webgl2',{alpha:true,antialias:true});
+// iOS omits deviceMemory. Use an explicit mobile rendering policy rather than
+// interpreting a missing memory hint as desktop capacity.
+const memoryHint=navigator.deviceMemory;
+const compactMobile=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||
+    (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)||memoryHint<=2;
+const gl=canvas.getContext('webgl2',{alpha:true,antialias:!compactMobile});
 const radians=d=>d*Math.PI/180;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const requestDraw=()=>{if(!pending){pending=true;requestAnimationFrame(draw)}};
@@ -271,7 +276,7 @@ async function textures(catalog=data){
 }
 let shadowSlots=[],shadowIndex=0,shadowBlendStart=-Infinity;
 function initShadow(){
-    shadowSize=Math.min(2048,gl.getParameter(gl.MAX_TEXTURE_SIZE));
+    shadowSize=Math.min(compactMobile?1024:2048,gl.getParameter(gl.MAX_TEXTURE_SIZE));
     for(let i=0;i<2;i++){
     depthBuffer=gl.createFramebuffer();depthTex=gl.createTexture();
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,depthTex);
@@ -703,9 +708,8 @@ function interact(){
 }
 // Rendered views are evicted by retained RGBA bytes, in least-recently-used order.
 const pixelViews=[];
-const memoryHint=navigator.deviceMemory;
 const cacheOverride=mapParams().get('pixelCacheMiB');
-const autoPixelMiB=Number.isFinite(memoryHint)?(memoryHint<4?24:memoryHint<8?96:128):64;
+const autoPixelMiB=compactMobile?0:Number.isFinite(memoryHint)?(memoryHint<4?24:memoryHint<8?96:128):64;
 const pixelBudget=(cacheOverride!==null&&/^\d+$/.test(cacheOverride)?clamp(Number(cacheOverride),0,256):autoPixelMiB)*1024*1024;
 let pixelDisplay,pixelVao,pixelRect,terrainProgram,pixelHits=0,pixelCaptures=0;
 function trimPixelViews(extra=0){
@@ -825,7 +829,7 @@ function draw(){
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D_ARRAY,atlas);gl.uniform1f(uniforms.atlasGrid,atlasGrids.get(atlas));
     if(!frameMesh.parts)gl.bindVertexArray(frameMesh.vao);
     const fullShadows=shadows && sunVisible;
-    const dpr=Math.min(1.5,devicePixelRatio),cw=canvas.clientWidth,ch=canvas.clientHeight;
+    const dpr=Math.min(compactMobile?1:1.5,devicePixelRatio),cw=canvas.clientWidth,ch=canvas.clientHeight;
     const W=Math.round(cw*dpr),H=Math.round(ch*dpr),key=pixelViewKey(W,H,fullShadows);
     const hit=lookupPixels(key,W,H);
     const scale=hit?1:renderScale(),width=Math.round(cw*dpr*scale),height=Math.round(ch*dpr*scale);
@@ -936,6 +940,10 @@ function targetStep(){
         // Keep individual blocks where they still occupy multiple screen pixels.
         const width=span*canvas.clientWidth/Math.max(1,canvas.clientHeight);
         const depth=span/Math.max(.1,Math.sin(pitch));
+        if(compactMobile){
+            if(pixels>=3&&width*depth<=3*128*128)return 1;
+            return pixels>=2&&width*depth<=8*128*128?2:pixels>=.65?4:pixels>=.25?8:16;
+        }
         if(pixels>=2 && width*depth<=24*128*128)return 1;
         return pixels>=.85?2:pixels>=.4?4:8;
     }
@@ -1089,8 +1097,44 @@ function districtWorker(){
     let catalog;
     const pages=new Map();
     let pageBytes=0;
+    async function loadMobileMaterials(rows){
+        catalog.materials=[];
+        const size=catalog.files.pageSize;
+        let needed=new Set(rows.map(row=>row[6]));
+        while(needed.size){
+            const byPage=new Map();
+            for(const id of needed){
+                if(catalog.materials[id])continue;
+                const page=Math.floor(id/size);
+                if(!byPage.has(page))byPage.set(page,[]);
+                byPage.get(page).push(id);
+            }
+            needed=new Set();
+            for(const [page,ids] of byPage){
+                let buffer=pages.get(page);
+                if(buffer)pages.delete(page);
+                else{
+                    buffer=await catalogBuffer(catalog.files.pages[page]);
+                    pageBytes+=buffer.byteLength;
+                }
+                pages.set(page,buffer);
+                const length=new DataView(buffer).getUint32(0,true);
+                const materials=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,4,length)));
+                for(const id of ids){
+                    const m=catalog.materials[id]=materials[id%size];
+                    if(m.lightRange)m.decodedColors=new Uint8Array(buffer,4+length+m.lightRange[0],m.lightRange[1]).slice();
+                    if(m.geometryRef!==undefined)needed.add(m.geometryRef);
+                }
+                while(pageBytes>catalog.budget){
+                    const first=pages.keys().next().value;
+                    pageBytes-=pages.get(first).byteLength;pages.delete(first);
+                }
+            }
+        }
+    }
     async function loadMaterials(rows){
         if(!catalog.files)return;
+        if(catalog.compactMobile)return loadMobileMaterials(rows);
         const size=catalog.files.pageSize, needed=new Set(rows.map(row=>Math.floor(row[6]/size)));
         async function load(page){
             if(pages.has(page)){
@@ -1207,11 +1251,29 @@ function districtWorker(){
         }
         return merge(merge(rows,false),true);
     }
+    // Neighboring mobile sections share the decoded disk tile. Retain at most one.
+    let lastDetailURL,lastDetailRows;
     self.onmessage=async({data:job})=>{
         if(job.catalog){catalog=job.catalog;return}
         try{
             const {tile,step,neighbors,dx,dz,autoGrid}=job;
-            const source=await decode(tile,step,step>1?await grid(tile,step):null);
+            let source;
+            if(tile.section){
+                if(lastDetailURL!==tile.files[1]){
+                    lastDetailURL=null;lastDetailRows=null;
+                    lastDetailRows=await decode(tile,1);
+                    lastDetailURL=tile.files[1];
+                }
+                // Clip crossing faces to each section. A model belongs to its anchor.
+                const [x,z,width,depth]=tile.section;
+                source=[];
+                for(const [a,y,b,f,w,h,m,v] of lastDetailRows){
+                    const endX=a+(f<2||f===6?1:w),endZ=b+(f<2?w:f<4?h:1);
+                    const X=Math.max(a,x),Z=Math.max(b,z);
+                    const W=Math.min(endX,x+width)-X,H=Math.min(endZ,z+depth)-Z;
+                    if(W>0&&H>0)source.push([X,y,Z,f,f<2?H:W,f===2||f===3?H:h,m,v]);
+                }
+            }else source=await decode(tile,step,step>1?await grid(tile,step):null);
             let rows=source.map(
                 ([x,y,z,f,w,h,m,a])=>[x+dx,y,z+dz,f,w,h,tile.palette[m],a]);
             let rails=[];
@@ -1243,7 +1305,7 @@ function districtWorker(){
                     }
                 }
                 const regions=new Set();
-                if(step<=4&&(!autoGrid||tile.files.structure)){
+                if(step<=4&&(!catalog.compactMobile||!autoGrid||step<=2)&&(!autoGrid||tile.files.structure)){
                     for(const [x,z,depth] of tile.layered??[])if(depth>=step*12)regions.add((z>>4)*8+(x>>4));
                     for(const [x,z,gap] of tile.openSpans??[])if(gap>=Math.max(8,step*4))regions.add((z>>4)*8+(x>>4));
                 }
@@ -1260,6 +1322,7 @@ function districtWorker(){
             const packed=packMesh(step===1||tile.layered?mergeSlabs(merged):merged,false,catalog);
             packed.rails=rails;self.postMessage(packed,[...rails.map(r=>r.transforms.buffer),packed.all.buffer,packed.centers.buffer,...packed.groups.map(g=>g.offsets.buffer)]);
         }catch(error){self.postMessage({error:String(error)})}
+        finally{if(catalog.compactMobile&&catalog.files)catalog.materials=[]}
     };
 }
 const districtWorkers=[];
@@ -1269,17 +1332,33 @@ let wantedTiles=[],tileBytes=0;
 function pixelMargin(){
     return pixelBudget?Math.min(96,Math.max(16,.18*span*Math.max(1,canvas.clientWidth/canvas.clientHeight))):0;
 }
-function selectDistrictTiles(scene,step,margin=Math.max(24,pixelMargin()+2)){
+const mobileDetailTiles=new WeakMap();
+function detailSections(tile){
+    if(!mobileDetailTiles.has(tile)){
+        const sections=[];
+        for(let z=0;z<tile.depth;z+=32)for(let x=0;x<tile.width;x+=32){
+            const width=Math.min(32,tile.width-x),depth=Math.min(32,tile.depth-z);
+            sections.push({...tile,x:tile.x+x,z:tile.z+z,width,depth,section:[x,z,width,depth],
+                rails:tile.rails?.filter(([a,,b])=>x<=a&&a<x+width&&z<=b&&b<z+depth)});
+        }
+        mobileDetailTiles.set(tile,sections);
+    }
+    return mobileDetailTiles.get(tile);
+}
+function selectDistrictTiles(scene,step,margin=compactMobile?0:Math.max(24,pixelMargin()+2)){
     const sy=span/2,sx=sy*canvas.clientWidth/canvas.clientHeight;
     // Add a margin so a short drag can use already resident full-detail geometry.
     const projection=matrix(az,pitch,target,sx+margin,sy+margin,scene.size*2);
-    return scene.tiles.filter(t=>inView(tileBounds(t,scene),projection)).map(tile=>({
+    let visible=scene.tiles.filter(t=>inView(tileBounds(t,scene),projection));
+    if(compactMobile&&step===1)visible=visible.flatMap(detailSections).filter(t=>inView(tileBounds(t,scene),projection));
+    return visible.map(tile=>({
         tile,step,key:tile.x+','+tile.z+':'+step+':'+tile.files[Math.abs(step)]+(step>1&&!Number(el('detail').value)?':grid':'')+(tile.liveKey??''),scene
-    })).sort((a,b)=>Math.hypot(a.tile.x+64-scene.x-target[0],a.tile.z+64-scene.z-target[2])-
-                     Math.hypot(b.tile.x+64-scene.x-target[0],b.tile.z+64-scene.z-target[2]));
+    })).sort((a,b)=>Math.hypot(a.tile.x+a.tile.width/2-scene.x-target[0],a.tile.z+a.tile.depth/2-scene.z-target[2])-
+                     Math.hypot(b.tile.x+b.tile.width/2-scene.x-target[0],b.tile.z+b.tile.depth/2-scene.z-target[2]));
 }
 function tileBounds(t,scene){
-    const radius=[t.width/2+2,(t.ymax-t.ymin)/2+2,t.depth/2+2];
+    const pad=t.section?10:2;
+    const radius=[t.width/2+pad,(t.ymax-t.ymin)/2+pad,t.depth/2+pad];
     return {radius,center:[t.x-scene.x+t.width/2,(t.ymax+t.ymin)/2,t.z-scene.z+t.depth/2]};
 }
 let lastTilePaint=-Infinity,displayedTiles=new Set();
@@ -1291,11 +1370,11 @@ function showDistrictTiles(){
     mesh.parts=wantedTiles.map(t=>tileMeshes.get(t.key)??previousByTile.get(t.tile)).filter(Boolean);
     displayedTiles=new Set(mesh.parts.map(p=>p.tile));
     for(const part of mesh.parts){part.lastUsed=performance.now();available.add(part.key)}
-    if(tileBytes>192*1024*1024){
+    if(tileBytes>(compactMobile?32:192)*1024*1024){
         for(const item of [...tileMeshes.values()].sort((a,b)=>a.lastUsed-b.lastUsed)){
             if(available.has(item.key))continue;
             releaseMesh(item);tileMeshes.delete(item.key);tileBytes-=item.bytes;
-            if(tileBytes<=160*1024*1024)break;
+            if(tileBytes<=(compactMobile?24:160)*1024*1024)break;
         }
     }
     if(previous.length!==mesh.parts.length||previous.some((p,i)=>p!==mesh.parts[i])){
@@ -1333,12 +1412,12 @@ async function loadDistrictTiles(scene,step){
     if(buildingTile)return buildingTile.promise;
     if(!loadingKey)return;
     if(!districtWorkers.length){
-        const count=(navigator.hardwareConcurrency??2)>=4&&(navigator.deviceMemory??4)>=4&&data.catalogFiles?2:1;
+        const count=!compactMobile&&(navigator.hardwareConcurrency??2)>=4&&(navigator.deviceMemory??4)>=4&&data.catalogFiles?2:1;
         const code=[catalogBuffer,decode,appearance,packMesh,packOverview,stitch,districtWorker].map(f=>f.toString()).join('\n')+'\ndistrictWorker();';
         const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
         for(let i=0;i<count;i++){
             const worker=new Worker(url);
-            worker.postMessage({catalog:{materials:data.materials??[],images:{length:data.images.length},budget:20*1024*1024/count,
+            worker.postMessage({catalog:{materials:data.materials??[],images:{length:data.images.length},compactMobile,budget:(compactMobile?3:20)*1024*1024/count,
                 files:data.catalogFiles?{pageSize:data.catalogFiles.pageSize,pages:data.catalogFiles.pages.map(name=>new URL(name,document.baseURI).href)}:null}});
             districtWorkers.push(worker);
         }
@@ -1362,11 +1441,11 @@ async function loadDistrictTiles(scene,step){
                     task.pending.set(worker,resolve);
                     worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
                     worker.onerror=e=>reject(Error(e.message));
-                    worker.postMessage({tile:{...tile,files:files(tile)},dx:tile.x-scene.x,dz:tile.z-scene.z,step,neighbors,autoGrid});
+                    worker.postMessage({tile:{...tile,files:files(tile)},dx:tile.x-scene.x-(tile.section?.[0]??0),dz:tile.z-scene.z-(tile.section?.[1]??0),step,neighbors,autoGrid});
                 });
                 const obsolete=()=>task.cancelled||!wantedTiles.some(t=>t.key===key);
                 if(obsolete())continue;
-                const bytes=pack.table?pack.table.byteLength/(pack.halfTable?2:1)+pack.placements.byteLength+pack.blended.byteLength:pack.all.byteLength+pack.groups.reduce((n,g)=>n+g.offsets.byteLength,0);
+                const bytes=pack.table?pack.table.byteLength/(pack.halfTable?2:1)+pack.placements.byteLength+2*pack.blended.byteLength+pack.points.byteLength:pack.all.byteLength+3*pack.centers.byteLength+pack.groups.reduce((n,g)=>n+g.offsets.byteLength,0);
                 const part=pack.table?uploadOverview(pack):await uploadTile(pack,obsolete);
                 if(!part)continue;
                 if(obsolete()){releaseMesh(part);continue}
