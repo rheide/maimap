@@ -3,12 +3,18 @@ from math import cos, radians, sin
 from types import SimpleNamespace
 import unittest
 
-from capture_area import flowing_positions, mark_billboards
+from capture_area import flowing_positions, mark_billboards, region_positions
 from unittest.mock import patch
 from lod import open_spans
 
 
 class CaptureTest(unittest.TestCase):
+    def test_region_includes_hidden_tile_entities_and_clips_edges(self):
+        saved={'TileEntities':[dict(x=-1,y=5,z=2),dict(x=-2,y=5,z=2),dict(x=0,y=8,z=2)]}
+        with patch('capture_area.chunk',return_value=saved):
+            positions=region_positions(None,-1,2,2,1,[(1,8,0)])
+        self.assertEqual(positions,[(-1,5,2),(0,8,2)])
+
     def test_falling_water_selects_adjacent_sources_across_export_boundary(self):
         # A falling block at x=15 lies just outside this export. Its neighbour
         # at x=16 still needs the shared corner heights from Minecraft.

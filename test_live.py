@@ -10,6 +10,23 @@ from live_refresh import Rebuilder,read_events,DATA
 
 
 class LivePublicationTest(unittest.TestCase):
+    def test_empty_capture_survives_reopening_without_a_mesh_record(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as tmp:
+            builder=Rebuilder.__new__(Rebuilder)
+            builder.site=Path(tmp)/'map'
+            builder.scene=dict(x=-3,z=7)
+            packet=dict(sprites={},shapes={'shape':[]},appearances=[['fixture:part','shape','']],
+                        placements=[[126,9,8,0]])
+            builder.site.with_suffix('.live-capture.json.gz').write_bytes(gzip.compress(json.dumps(packet).encode()))
+            catalog=SimpleNamespace(assets=[],rows=[],ids={})
+            tiles=builder.load_position_captures(catalog)
+            token=tiles[125,7][126,9,8]
+            self.assertTrue(catalog.capture_rows[0]['emptyPass'])
+            catalog.rows=list(catalog.capture_rows)
+            self.assertEqual(builder.load_position_captures(catalog),tiles)
+            self.assertEqual(catalog.ids[token],0)
+
     def test_incomplete_journal_record_and_repeated_events(self):
         with tempfile.TemporaryDirectory() as tmp,closing(sqlite3.connect(':memory:')) as db:
             log=Path(tmp)/'updates.tsv'

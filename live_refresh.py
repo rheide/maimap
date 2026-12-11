@@ -15,6 +15,7 @@ from tempfile import NamedTemporaryFile
 
 from anvil import cached_chunk, level
 from archive_catalog import decode_materials, encode_materials
+from capture_preview import assemble
 from catalog_files import publish_catalog
 from district import LocalReads
 from geometry import Area
@@ -108,10 +109,42 @@ class Rebuilder:
                 c.ids[ids[r['name']]*16+r.get('meta',0)]=i
         self.catalog=c
         self.published_rows=len(c.rows)
+        self.position_captures=self.load_position_captures(c)
         self.scene_ids={}
         with closing(sqlite3.connect(self.save)) as db:
             for i,meta in db.execute('select id,meta from scenes'):
                 self.scene_ids[key(json.loads(meta))]=i
+
+    def load_position_captures(self,c):
+        source=self.site.with_suffix('.live-capture.json.gz')
+        tiles={}
+        if not source.exists():return tiles
+        materials,images,rows,x0,z0=assemble(source,True)
+        assets={tuple(image):i for i,image in enumerate(c.assets)}
+        indices={}
+        for i,image in enumerate(images):
+            key=tuple(image)
+            if key not in assets:
+                assets[key]=len(c.assets)
+                c.assets.append(image)
+            indices[i]=assets[key]
+        known={r['captureKey']:i for i,r in enumerate(c.rows) if 'captureKey' in r}
+        visited=set()
+        for i,m in enumerate(materials):
+            for quads in m['variants'].values():
+                if id(quads) in visited:continue
+                visited.add(id(quads))
+                for q in quads:q[1]=indices.get(q[1],-1)
+            digest=hashlib.sha256(compact(m).encode()).hexdigest()
+            m['captureKey']=digest
+            if digest in known:c.ids[(1<<20)+i]=known[digest]
+        c.capture_rows=materials
+        sx,sz=self.scene['x'],self.scene['z']
+        for a,y,b,_,__,___,i,_ in rows:
+            x,z=x0+a,z0+b
+            origin=(sx+(x-sx)//128*128,sz+(z-sz)//128*128)
+            tiles.setdefault(origin,{})[x,y,z]=(1<<20)+i
+        return tiles
 
     def rebuild(self,chunks):
         with publication_lock(self.site):self.rebuild_locked(chunks)
@@ -133,6 +166,7 @@ class Rebuilder:
                 gid=palette[i]
                 if f==6 and c.rows[gid]['kind'] in ('captured','rail'):
                     token=(1<<32)+gid;c.ids[token]=gid;c.capture_positions[x+a,y,z+b]=token
+            c.capture_positions.update(self.position_captures.get((x,z),{}))
             area=Area(self.world,x,z,128,c,LocalReads(),width=width,depth=depth,air_reach=10)
             coverage=area.overview_coverage()
             mask={(a,b) for a in range(width) for b in range(depth) if coverage[(b+1)*130+a+1]

@@ -104,6 +104,19 @@ def visit(game,x,z,yaw=135,pitch=30):
     screenshot.unlink()
 
 
+def region_positions(world,x,z,width,depth,rows):
+    positions={(x+r[0],r[1],z+r[2]) for r in rows}
+    # An interior tile entity can own the model for an entire structure.
+    for cz in range(z//16,(z+depth-1)//16+1):
+        for cx in range(x//16,(x+width-1)//16+1):
+            saved=chunk(world,cx,cz)
+            for tile in (saved or {}).get('TileEntities',[]):
+                a,y,b=tile['x'],tile['y'],tile['z']
+                if x<=a<x+width and z<=b<z+depth and 0<=y<256:
+                    positions.add((a,y,b))
+    return sorted(positions)
+
+
 def collect_region(server,world,game,bounds,output):
     """Capture a saved rectangle in bounded batches, independent of mod names or camera angle."""
     x0,z0,width,depth=bounds
@@ -117,7 +130,7 @@ def collect_region(server,world,game,bounds,output):
             w=min(64,x0+width-x);d=min(64,z0+depth-z)
             area=Area(world,x,z,64,catalog,Reads(),width=w,depth=d,air_reach=10)
             rows,_=area.extract(1)
-            coords=sorted({(x+r[0],r[1],z+r[2]) for r in rows})
+            coords=region_positions(world,x,z,w,d,rows)
             if not coords:continue
             visit(game,x+w//2,z+d//2)
             relative=Path(f'{x}_{z}')/'capture.json'

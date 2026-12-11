@@ -40,3 +40,4 @@ lod-*.bin.gz
 structure-*.bin.gz
 models-*.bin.gz
 sprites-*.bin.gz
+*.live-capture.json.gz
