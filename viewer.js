@@ -665,17 +665,26 @@ function releaseMesh(mesh){
     gl.deleteVertexArray(mesh.vao);gl.deleteBuffer(mesh.vbo);gl.deleteBuffer(mesh.ebo);
     mesh.groups.forEach(g=>gl.deleteBuffer(g.buf));
 }
+// HTMLPreview treats the entire query string as the source file URL.
+function usesPreviewFragment(url){
+    return url.hostname==='htmlpreview.github.io';
+}
+function mapParams(url=new URL(location.href)){
+    return usesPreviewFragment(url)?new URLSearchParams(url.hash.slice(1)):url.searchParams;
+}
 function syncCameraUrl(){
     if(!active?.tiles || !target || !['http:', 'https:'].includes(location.protocol))return;
     const url=new URL(location.href);
+    const params=mapParams(url);
     const camera={x:active.x+target[0],y:target[1],z:active.z+target[2],
         az:((az*180/Math.PI)%360+360)%360,pitch:pitch*180/Math.PI,span};
     for(const [key,value] of Object.entries(camera)){
-        url.searchParams.set(key,String(Number(value.toFixed(4))));
+        params.set(key,String(Number(value.toFixed(4))));
     }
     for(const [key,value,defaultValue] of [['sunAz',el('sun-bearing').value,'225'],['sunAlt',el('sun-alt').value,'49'],['sunSync',el('sun-follow').checked?'1':'0','0']]){
-        if(value===defaultValue)url.searchParams.delete(key);else url.searchParams.set(key,value);
+        if(value===defaultValue)params.delete(key);else params.set(key,value);
     }
+    if(usesPreviewFragment(url))url.hash=params.toString();
     if(url.href!==location.href)history.replaceState(history.state,'',url);
 }
 function settle(){
@@ -695,7 +704,7 @@ function interact(){
 // Rendered views are evicted by retained RGBA bytes, in least-recently-used order.
 const pixelViews=[];
 const memoryHint=navigator.deviceMemory;
-const cacheOverride=new URLSearchParams(location.search).get('pixelCacheMiB');
+const cacheOverride=mapParams().get('pixelCacheMiB');
 const autoPixelMiB=Number.isFinite(memoryHint)?(memoryHint<4?24:memoryHint<8?96:128):64;
 const pixelBudget=(cacheOverride!==null&&/^\d+$/.test(cacheOverride)?clamp(Number(cacheOverride),0,256):autoPixelMiB)*1024*1024;
 let pixelDisplay,pixelVao,pixelRect,terrainProgram,pixelHits=0,pixelCaptures=0;
@@ -1387,7 +1396,7 @@ async function loadScene(keepCamera=false){
         if(el('dimension-name'))el('dimension-name').textContent=scene.dimension?'Dimension '+scene.dimension:'Overworld';loadedKey='';
         releaseMesh(mesh);mesh=null;
         reset();
-        const query=new URLSearchParams(location.search);
+        const query=mapParams();
         if(scene.tiles&&query.has('x')&&query.has('z')){
             const x=Number(query.get('x')),z=Number(query.get('z'));
             const y=Number(query.get('y')??scene.height);
@@ -1589,7 +1598,7 @@ function configureSun(){
         clockAnimation=setInterval(displayServerSun,600);
     }else{manualSun();el('sun-status').textContent='Azimuth clockwise from north'}
 }
-const sunQuery=new URLSearchParams(location.search);
+const sunQuery=mapParams();
 for(const [id,key] of [['sun-bearing','sunAz'],['sun-alt','sunAlt']]){
     const control=el(id);
     if(sunQuery.has(key)&&Number.isFinite(Number(sunQuery.get(key))))control.value=sunQuery.get(key);
