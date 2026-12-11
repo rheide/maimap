@@ -1185,35 +1185,12 @@ function districtWorker(){
     }
     const grids=new Map();
     function grid(tile,step){
-        const {width,depth,columns}=tile,url=tile.files[step];
-        const legacy=columns===width*depth && (width%step||depth%step);
-        const key=legacy?url+':'+width+','+depth:url;
-        if(!grids.has(key)){
-            grids.set(key,catalogBuffer(url).then(async raw=>{
-                // Older complete tiles omitted the trailing partial row/column.
-                // Extend only into that strip, never into unmapped terrain.
-                if(!legacy)return raw;
-                const bytes=new Uint8Array(raw),cols=Math.ceil(bytes[1]/step);
-                const offset=(x,z)=>3+5*(z*cols+x);
-                const nx=Math.floor(width/step),nz=Math.floor(depth/step);
-                let finer;
-                for(let z=0;z*step<depth;z++)for(let x=z<nz?nx:0;x*step<width;x++){
-                    const p=offset(x,z);
-                    if(bytes[p+1]||bytes[p+2])continue;
-                    if(nx&&nz){
-                        const q=offset(Math.min(x,nx-1),Math.min(z,nz-1));
-                        bytes.copyWithin(p,q,q+5);
-                    }else if(step>2&&tile.files[2]){
-                        finer??=new Uint8Array(await catalogBuffer(tile.files[2]));
-                        const q=3+5*((z*step/2)*Math.ceil(finer[1]/2)+x*step/2);
-                        bytes.set(finer.subarray(q,q+5),p);
-                    }
-                }
-                return raw;
-            }));
+        const url=tile.files[step];
+        if(!grids.has(url)){
+            grids.set(url,catalogBuffer(url));
             if(grids.size>48)grids.delete(grids.keys().next().value);
         }
-        return grids.get(key);
+        return grids.get(url);
     }
     function railInstances(rows){
         const groups=new Map();
@@ -1502,11 +1479,11 @@ async function loadDistrictTiles(scene,step){
             const {tile,scene,step,key}=next;
             inFlight.add(key);
             try{
-                const files=t=>({structure:t.files.structure&&new URL(t.files.structure,document.baseURI).href,1:new URL(t.files[1],document.baseURI).href,2:t.files[2]&&new URL(t.files[2],document.baseURI).href,[step]:new URL(t.files[Math.abs(step)],document.baseURI).href});
+                const files=t=>({structure:t.files.structure&&new URL(t.files.structure,document.baseURI).href,1:new URL(t.files[1],document.baseURI).href,[step]:new URL(t.files[Math.abs(step)],document.baseURI).href});
                 const neighbors=step<=1?[]:tilesNear(scene,tile.x,tile.z,128,128).filter(n=>
                     (n.x<tile.x+tile.width&&tile.x<n.x+n.width&&(n.z+n.depth===tile.z||tile.z+tile.depth===n.z))||
                     (n.z<tile.z+tile.depth&&tile.z<n.z+n.depth&&(n.x+n.width===tile.x||tile.x+tile.width===n.x)))
-                    .map(n=>({x:n.x,z:n.z,width:n.width,depth:n.depth,columns:n.columns,files:files(n)}));
+                    .map(n=>({x:n.x,z:n.z,width:n.width,depth:n.depth,files:files(n)}));
                 const pack=await new Promise((resolve,reject)=>{
                     task.pending.set(worker,resolve);
                     worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);

@@ -162,7 +162,10 @@ class Merger:
                 for bounds in parts:
                     x,z,right,bottom=bounds
                     added+=(right-x)*(bottom-z)
-                    if right-x==t['width'] and bottom-z==t['depth']:
+                    # Regrid partial cells from geometry at import, including
+                    # region edges that do not intersect the live district.
+                    if (right-x==t['width'] and bottom-z==t['depth']
+                            and not (t['width']%16 or t['depth']%16)):
                         for name in t['files'].values():self.asset(folder,name)
                         self.insert(t,folder)
                     else:self.insert(self.cropped(t,bounds,folder),self.stage)
