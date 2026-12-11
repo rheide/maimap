@@ -93,6 +93,17 @@ class LivePublicationTest(unittest.TestCase):
         self.assertEqual(bounds[(-1,0)],(-1,0,0,-1,255,15))
         self.assertEqual(bounds[(0,0)],(0,0,0,14,255,15))
 
+    def test_import_clips_partial_tiles_at_each_live_corner(self):
+        from merge_regions import subtract
+        core=(-1,-1,3,3)
+        for x in range(-4,5):
+            for z in range(-4,5):
+                parts=subtract(dict(x=x,z=z,width=3,depth=3),core)
+                cells=[(i,j) for a,b,c,d in parts for i in range(a,c) for j in range(b,d)]
+                expected=[(i,j) for i in range(x,x+3) for j in range(z,z+3)
+                          if not (-1<=i<3 and -1<=j<3)]
+                self.assertCountEqual(cells,expected)
+
     def test_incomplete_journal_record_and_repeated_events(self):
         with tempfile.TemporaryDirectory() as tmp,closing(sqlite3.connect(':memory:')) as db:
             log=Path(tmp)/'updates.tsv'

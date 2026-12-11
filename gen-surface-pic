@@ -76,7 +76,8 @@ def main():
         def camera(key, fallback):
             return float(query.get(key,[fallback])[-1])
         if args.view and any(key not in query for key in ('x','y','z','span')):parser.error('--view needs x, y, z and span')
-        center=args.center or [camera('x',scene['x']+scene['size']/2),camera('y',scene['height']),camera('z',scene['z']+scene['size']/2)]
+        home=scene.get('home',[scene['x']+scene['size']/2,scene['z']+scene['size']/2])
+        center=args.center or [camera('x',home[0]),camera('y',scene['height']),camera('z',home[1])]
         span=args.span if args.span is not None else camera('span',default_span)
         az=args.az if args.az is not None else camera('az',45)
         pitch=args.pitch if args.pitch is not None else camera('pitch',30)

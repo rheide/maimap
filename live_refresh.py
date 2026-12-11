@@ -109,7 +109,7 @@ class Rebuilder:
         ids={name:i for i,name in registry.items()}
         for i,r in enumerate(c.rows):
             if r['kind'] not in ('rail','captured') and r['name'] in ids:
-                c.ids[ids[r['name']]*16+r.get('meta',0)]=i
+                c.ids.setdefault(ids[r['name']]*16+r.get('meta',0),i)
         self.catalog=c
         self.published_rows=len(c.rows)
         self.position_captures=self.load_position_captures(c)
@@ -132,6 +132,8 @@ class Rebuilder:
                 rows.append((a+x0,y,b+z0,len(materials)+i))
             materials.extend(batch)
         c.capture_rows=materials
+        # Imported regions can start on a different 128-block grid. Bin the
+        # captures by world coordinates and intersect against real tile bounds.
         sx,sz=self.scene['x'],self.scene['z']
         for x,y,z,i in rows:
             origin=(sx+(x-sx)//128*128,sz+(z-sz)//128*128)
@@ -179,7 +181,10 @@ class Rebuilder:
                 gid=palette[i]
                 if f==6 and c.rows[gid]['kind'] in ('captured','rail'):
                     token=(1<<32)+gid;c.ids[token]=gid;c.capture_positions[x+a,y,z+b]=token
-            c.capture_positions.update(self.position_captures.get((x,z),{}))
+            sx,sz=self.scene['x'],self.scene['z']
+            for bx in range((x-sx)//128,(x+width-1-sx)//128+1):
+                for bz in range((z-sz)//128,(z+depth-1-sz)//128+1):
+                    c.capture_positions.update(self.position_captures.get((sx+128*bx,sz+128*bz),{}))
             area=Area(self.world,x,z,128,c,LocalReads(),width=width,depth=depth,air_reach=10)
             coverage=area.overview_coverage()
             mask={(a,b) for a in range(width) for b in range(depth) if coverage[(b+1)*130+a+1]

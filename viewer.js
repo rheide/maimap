@@ -922,7 +922,10 @@ function reset(fit=false){
     const screenHeight=Math.sin(pitch)*Math.SQRT2*active.size+Math.cos(pitch)*height;
     span=1.12*Math.max(screenHeight,Math.SQRT2*active.size*canvas.clientHeight/canvas.clientWidth);
     if(active.tiles&&!fit)span=active.focusSpan*Math.max(1,.8*canvas.clientHeight/canvas.clientWidth);
-    target=[active.size/2,active.tiles?active.height:(active.ymax+active.ymin)/2,active.size/2];requestDraw();
+    const home=fit?null:active.home;
+    target=[home?home[0]-active.x:active.size/2,active.tiles?active.height:(active.ymax+active.ymin)/2,
+        home?home[1]-active.z:active.size/2];
+    requestDraw();
     el('overview').hidden=!active.tiles;
 }
 let activeStep=0,coverageStep=0;
@@ -1332,6 +1335,29 @@ let wantedTiles=[],tileBytes=0;
 function pixelMargin(){
     return pixelBudget?Math.min(96,Math.max(16,.18*span*Math.max(1,canvas.clientWidth/canvas.clientHeight))):0;
 }
+// The live district and imported regions have independent tile origins.
+const tileBins=new WeakMap();
+function tilesNear(scene,x,z,rx,rz){
+    if(scene.tiles.length<2000)return scene.tiles;
+    let bins=tileBins.get(scene);
+    if(!bins){
+        bins=new Map();
+        for(const t of scene.tiles){
+            const key=Math.floor(t.x/512)+','+Math.floor(t.z/512);
+            if(!bins.has(key))bins.set(key,[]);
+            bins.get(key).push(t);
+        }
+        tileBins.set(scene,bins);
+    }
+    const nearby=[];
+    for(let i=Math.floor((x-rx-128)/512);i<=Math.floor((x+rx)/512);i++){
+        for(let j=Math.floor((z-rz-128)/512);j<=Math.floor((z+rz)/512);j++){
+            const group=bins.get(i+','+j);
+            if(group)nearby.push(...group);
+        }
+    }
+    return nearby;
+}
 const mobileDetailTiles=new WeakMap();
 function detailSections(tile){
     if(!mobileDetailTiles.has(tile)){
@@ -1349,7 +1375,9 @@ function selectDistrictTiles(scene,step,margin=compactMobile?0:Math.max(24,pixel
     const sy=span/2,sx=sy*canvas.clientWidth/canvas.clientHeight;
     // Add a margin so a short drag can use already resident full-detail geometry.
     const projection=matrix(az,pitch,target,sx+margin,sy+margin,scene.size*2);
-    let visible=scene.tiles.filter(t=>inView(tileBounds(t,scene),projection));
+    const radius=sx+margin+(sy+margin+Math.max(Math.abs(target[1]),Math.abs(target[1]-256)))/Math.sin(pitch)+16;
+    const candidates=radius>scene.size?scene.tiles:tilesNear(scene,target[0]+scene.x,target[2]+scene.z,radius,radius);
+    let visible=candidates.filter(t=>inView(tileBounds(t,scene),projection));
     if(compactMobile&&step===1)visible=visible.flatMap(detailSections).filter(t=>inView(tileBounds(t,scene),projection));
     return visible.map(tile=>({
         tile,step,key:tile.x+','+tile.z+':'+step+':'+tile.files[Math.abs(step)]+(step>1&&!Number(el('detail').value)?':grid':'')+(tile.liveKey??''),scene
@@ -1435,7 +1463,9 @@ async function loadDistrictTiles(scene,step){
             inFlight.add(key);
             try{
                 const files=t=>({structure:t.files.structure&&new URL(t.files.structure,document.baseURI).href,1:new URL(t.files[1],document.baseURI).href,[step]:new URL(t.files[Math.abs(step)],document.baseURI).href});
-                const neighbors=step<=1?[]:scene.tiles.filter(n=>(n.x===tile.x&&Math.abs(n.z-tile.z)===128)||(n.z===tile.z&&Math.abs(n.x-tile.x)===128))
+                const neighbors=step<=1?[]:tilesNear(scene,tile.x,tile.z,128,128).filter(n=>
+                    (n.x===tile.x&&(n.z+n.depth===tile.z||tile.z+tile.depth===n.z))||
+                    (n.z===tile.z&&(n.x+n.width===tile.x||tile.x+tile.width===n.x)))
                     .map(n=>({x:n.x,z:n.z,width:n.width,depth:n.depth,files:files(n)}));
                 const pack=await new Promise((resolve,reject)=>{
                     task.pending.set(worker,resolve);
