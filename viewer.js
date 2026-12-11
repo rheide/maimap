@@ -1597,7 +1597,7 @@ for(const [id,key] of [['sun-bearing','sunAz'],['sun-alt','sunAlt']]){
     control.onchange=()=>{manualSun();syncCameraUrl()};
 }
 const captureDate=sunQuery.get('at');
-const canFollowSun=!captureDate&&!data.seedMode&&/^https?:$/.test(location.protocol)&&!location.pathname.includes('/snapshots/');
+const canFollowSun=!data.staticDemo&&!captureDate&&!data.seedMode&&/^https?:$/.test(location.protocol)&&!location.pathname.includes('/snapshots/');
 el('sun-follow-label').hidden=!canFollowSun;el('sun-follow').checked=canFollowSun&&sunQuery.get('sunSync')==='1';
 el('sun-follow').onchange=()=>{configureSun();syncCameraUrl()};
 el('shadow').onclick=()=>{shadows=!shadows;el('shadow').setAttribute('aria-pressed',shadows);requestDraw()};
@@ -1688,7 +1688,7 @@ function gotoCapture(date,playing){
     location.assign(url);
 }
 async function setupTimeline(){
-    if(data.seedMode||!/^https?:$/.test(location.protocol)||location.pathname.includes('/snapshots/'))return;
+    if(data.staticDemo||data.seedMode||!/^https?:$/.test(location.protocol)||location.pathname.includes('/snapshots/'))return;
     if(captureDate){
         if(!/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/.test(captureDate))throw Error('Invalid snapshot date');
         const response=await fetch('/timeline/'+captureDate);

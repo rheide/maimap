@@ -2,6 +2,16 @@
 
 Maimap turns a Minecraft Forge 1.12.2 world into a 3D surface map you can open in a browser. It includes its own web server. You can publish an existing save first and add the server-side bridge later if you want the map to follow edits.
 
+## Try the static demo
+
+The [demo folder](demo/) contains a 1,000 × 1,000 block map centered on X 1800, Z −13000. From the repository root, run:
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1 --directory demo
+```
+
+Open [the demo](http://127.0.0.1:8000/). Drag to pan, right-drag to orbit, and scroll to zoom. **Fit district** shows the full square. You can also copy the folder to a static web host. All textures, models, and terrain are included.
+
 ## 1. Generate your first map
 
 On the Linux machine that will build the map, use Python 3.11 or newer. Give it access to the Minecraft server directory, including the save and installed mods. For vanilla textures, make the Minecraft 1.12.2 client JAR available to the account running Maimap at `~/.minecraft/versions/1.12.2/1.12.2.jar`. Standard Linux Prism Launcher installations are also detected.
