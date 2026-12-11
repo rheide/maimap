@@ -14,6 +14,10 @@ import java.awt.image.BufferedImage;
 import javax.imageio.ImageIO;
 import java.util.*;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.block.Block;
+import net.minecraft.nbt.CompressedStreamTools;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.IBakedModel;
@@ -184,7 +188,11 @@ public final class Capture {
         Set<String> textures = new HashSet<>();
         try {
             List<String> positions = Files.readAllLines(request,StandardCharsets.UTF_8);
-            if (positions.size()>128) throw new IOException("At most 128 positions per batch");
+            if (positions.size()>129) throw new IOException("At most 128 positions per batch");
+            if (!positions.isEmpty() && positions.get(0).equals("snapshot")) {
+                applySnapshot(minecraft,ROOT.resolve("capture-snapshot.txt"));
+                positions.remove(0);
+            }
             for (String line : positions) {
                 String[] coordinates = line.trim().split("\\s+");
                 BlockPos pos = new BlockPos(Integer.parseInt(coordinates[0]),
@@ -198,6 +206,30 @@ public final class Capture {
             catch (IOException error) { System.err.println("[Surface Atlas] "+error); }
         } finally {
             try { Files.deleteIfExists(request); } catch (IOException error) { System.err.println("[Surface Atlas] "+error); }
+        }
+    }
+
+    // Stage a saved neighborhood in the private client world before asking Forge
+    // for extended states. Never apply these packets to the integrated server.
+    private static void applySnapshot(Minecraft mc, Path path) throws IOException {
+        if (System.getProperty("surfaceatlas.fixture")==null || mc.getIntegratedServer()==null)
+            throw new IOException("A private fixture is required");
+        List<String> lines=Files.readAllLines(path,StandardCharsets.UTF_8);
+        for (String line:lines) {
+            String[] fields=line.split(" ");
+            BlockPos pos=new BlockPos(Integer.parseInt(fields[0]),Integer.parseInt(fields[1]),Integer.parseInt(fields[2]));
+            if (!mc.world.isBlockLoaded(pos)) throw new IOException("Unloaded snapshot position "+pos);
+            Block block=Block.getBlockFromName(fields[3]);
+            if (block==null) throw new IOException("Unknown snapshot block "+fields[3]);
+            mc.world.setBlockState(pos,block.getStateFromMeta(Integer.parseInt(fields[4])),2);
+            if (fields.length==6) {
+                NBTTagCompound tag=CompressedStreamTools.readCompressed(
+                    new java.io.ByteArrayInputStream(Base64.getDecoder().decode(fields[5])));
+                TileEntity tile=mc.world.getTileEntity(pos);
+                if (tile==null || !pos.equals(new BlockPos(tag.getInteger("x"),tag.getInteger("y"),tag.getInteger("z"))))
+                    throw new IOException("Invalid tile at "+pos);
+                tile.readFromNBT(tag);
+            }
         }
     }
 

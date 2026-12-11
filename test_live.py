@@ -27,6 +27,35 @@ class LivePublicationTest(unittest.TestCase):
             self.assertEqual(builder.load_position_captures(catalog),tiles)
             self.assertEqual(catalog.ids[token],0)
 
+    def test_live_model_supersedes_same_block_at_same_position(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as tmp:
+            builder=Rebuilder.__new__(Rebuilder)
+            builder.site=Path(tmp)/'map'
+            builder.scene=dict(x=0,z=0)
+            for source in ('capture','render'):
+                packet=dict(sprites={},shapes={source:[]},appearances=[['fixture:panel',source,'']],
+                            placements=[[3,65,5,0]])
+                path=builder.site.with_suffix('.live-'+source+'.json.gz')
+                path.write_bytes(gzip.compress(json.dumps(packet).encode()))
+            catalog=SimpleNamespace(assets=[],rows=[],ids={})
+            tiles=builder.load_position_captures(catalog)
+            token=tiles[0,0][3,65,5]
+            self.assertEqual(catalog.capture_rows[token-(1<<20)]['shapeKey'],'render')
+
+    def test_directional_parts_include_neighbors_without_tile_entities(self):
+        from live_capture import snapshot
+        from unittest.mock import patch
+        blocks=bytearray(4096)
+        blocks[0]=1
+        blocks[1]=2
+        section=dict(Y=4,Blocks=blocks,Data=bytes(2048))
+        registry={0:'fixture:air',1:'fixture:beam',2:'fixture:post'}
+        with patch('live_capture.chunk',side_effect=lambda w,x,z,r: {'Sections':[section]} if x==z==0 else None):
+            coords,body=snapshot(None,registry,(0,64,0,0,64,0),{1})
+        self.assertEqual(coords,[(0,64,0)])
+        self.assertIn(b'1 64 0 fixture:post 0',body)
+
     def test_incomplete_journal_record_and_repeated_events(self):
         with tempfile.TemporaryDirectory() as tmp,closing(sqlite3.connect(':memory:')) as db:
             log=Path(tmp)/'updates.tsv'

@@ -51,13 +51,14 @@ def export_tints(game,output):
         if source.is_file():shutil.copyfile(source,output.with_name(filename))
     return output
 
-def capture_batches(game,coords):
+def capture_batches(game,coords,snapshot=False):
     folder=game/'surface-atlas';request=folder/'capture-request.txt'
     if not folder.is_dir():raise ValueError('Render worker must be running with surfaceatlas.capture enabled')
     for offset in range(0,len(coords),128):
         if request.exists():raise RuntimeError('A capture request is already active')
         batch=coords[offset:offset+128]
         with tempfile.NamedTemporaryFile('w',dir=folder,delete=False) as draft:
+            if snapshot:draft.write('snapshot\n')
             draft.writelines('%d %d %d\n'%p for p in batch)
         Path(draft.name).replace(request)
         deadline=time.monotonic()+60
@@ -70,10 +71,10 @@ def capture_batches(game,coords):
         yield blocks
 
 
-def capture_positions(game,coords,output):
+def capture_positions(game,coords,output,snapshot=False):
     folder=game/'surface-atlas'
     output.parent.mkdir(parents=True,exist_ok=True)
-    result=[block for batch in capture_batches(game,coords) for block in batch]
+    result=[block for batch in capture_batches(game,coords,snapshot) for block in batch]
     for name in {q['png'] for b in result for q in b['quads']}:
         if Path(name).name!=name:raise ValueError('Unexpected sprite path')
         shutil.copyfile(folder/name,output.parent/name)

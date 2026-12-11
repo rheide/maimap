@@ -93,7 +93,10 @@ class Rebuilder:
             self.delta={k:self.tiles[k] for k in published}
 
     def load_catalog(self):
-        if self.catalog:return
+        overlay=self.site.with_suffix('.live-render.json.gz')
+        version=overlay.stat().st_mtime_ns if overlay.exists() else None
+        if self.catalog and self.overlay_version==version:return
+        self.overlay_version=version
         save=self.world if (self.world/'level.dat').exists() else self.world.parent
         registry={r['V']:r['K'] for r in level(save)['FML']['Registries']['minecraft:blocks']['ids']}
         c=Catalog(self.server,registry,tint_file=self.tints)
@@ -118,8 +121,25 @@ class Rebuilder:
     def load_position_captures(self,c):
         source=self.site.with_suffix('.live-capture.json.gz')
         tiles={}
-        if not source.exists():return tiles
-        materials,images,rows,x0,z0=assemble(source,True)
+        overlay=self.site.with_suffix('.live-render.json.gz')
+        sources=[p for p in (source,overlay) if p.exists()]
+        if not sources:return tiles
+        materials=[];rows=[]
+        for path in sources:
+            batch,images,positions,x0,z0=assemble(path,True)
+            self.import_materials(c,batch,images,len(materials))
+            for a,y,b,_,__,___,i,_ in positions:
+                rows.append((a+x0,y,b+z0,len(materials)+i))
+            materials.extend(batch)
+        c.capture_rows=materials
+        sx,sz=self.scene['x'],self.scene['z']
+        for x,y,z,i in rows:
+            origin=(sx+(x-sx)//128*128,sz+(z-sz)//128*128)
+            tiles.setdefault(origin,{})[x,y,z]=(1<<20)+i
+        return tiles
+
+    @staticmethod
+    def import_materials(c,materials,images,offset):
         assets={tuple(image):i for i,image in enumerate(c.assets)}
         indices={}
         for i,image in enumerate(images):
@@ -137,14 +157,7 @@ class Rebuilder:
                 for q in quads:q[1]=indices.get(q[1],-1)
             digest=hashlib.sha256(compact(m).encode()).hexdigest()
             m['captureKey']=digest
-            if digest in known:c.ids[(1<<20)+i]=known[digest]
-        c.capture_rows=materials
-        sx,sz=self.scene['x'],self.scene['z']
-        for a,y,b,_,__,___,i,_ in rows:
-            x,z=x0+a,z0+b
-            origin=(sx+(x-sx)//128*128,sz+(z-sz)//128*128)
-            tiles.setdefault(origin,{})[x,y,z]=(1<<20)+i
-        return tiles
+            if digest in known:c.ids[(1<<20)+offset+i]=known[digest]
 
     def rebuild(self,chunks):
         with publication_lock(self.site):self.rebuild_locked(chunks)

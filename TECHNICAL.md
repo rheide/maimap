@@ -232,3 +232,14 @@ Above half a CSS pixel per block, the explorer requests decorated chunks. At hal
 Rectangle capture asks the Minecraft client about saved tile entities throughout the rectangle, including controllers hidden by other structure cells. A client result with zero quads suppresses fallback geometry at that position. A nonempty result retains the controller's block-relative vertices, which can extend across several cells.
 
 For live rebuilding, place a packed capture (the shapes/sprites/appearances/placements format from `capture_preview.pack_matching`) beside the map archive as `<site>.live-capture.json.gz`. Restart the map worker and rebuild the affected chunks. Keep this file with the live map inputs. The worker reapplies positions when the saved block registry name matches. Recapture after changing a structure's configuration or installing a different model. A capture represents a single render pose.
+
+### Refresh programmable blocks from a saved area
+
+Run a dedicated private Forge capture client with the current bridge build, matching mods and the fixture, capture and worldquads options enabled. Position the client so the entire watched rectangle and a one-block border are loaded. Start the live map publisher first. One watcher per site can track an inclusive X Y Z to X Y Z region in the overworld.
+
+```sh
+python3 live_capture.py --site "$MAP_SITE" --world "$MC_WORLD" --game "$CAPTURE_GAME" \
+  --bounds 0 64 0 63 150 63 --watch
+```
+
+Every 15 seconds the watcher compares saved tile entity data, block states and direct neighbors. It also selects blocks whose published models have directional parts, so Forge can determine joins between different block types. Restart the watcher after adding new directional model types to the catalog. After a change it stages the area in the private client, asks Forge for the geometry and queues map rebuilds. The result takes precedence over older captures. Keep the client running and reserve it for this watcher. The client uses a disposable save and needs access to its own surface-atlas directory. Keep the render state and model files beside the map archive. Remove the state marker to force a capture after a resource change. The marker tracks saved data, so purely client-side animations are sampled only when captured.

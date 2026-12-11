@@ -51,7 +51,7 @@ class NBT:
         return self.value(tag)
 
 
-def chunk(world, x, z):
+def chunk(world, x, z, reader=NBT):
     path = Path(world) / 'region' / f'r.{x//32}.{z//32}.mca'
     if not path.exists():
         return None
@@ -63,7 +63,7 @@ def chunk(world, x, z):
         region.seek(sector*4096)
         size, codec = struct.unpack('>IB', region.read(5))
         raw = region.read(size-1)
-    data = NBT({1:gzip.decompress, 2:zlib.decompress, 3:bytes}[codec](raw)).root()['Level']
+    data = reader({1:gzip.decompress, 2:zlib.decompress, 3:bytes}[codec](raw)).root()['Level']
     if (data['xPos'], data['zPos']) != (x,z):
         raise ValueError(f"Unexpected chunk at {x},{z}")
     return data

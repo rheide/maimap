@@ -47,3 +47,6 @@ sprites-*.bin.gz
 !/demo/structure-*.bin.gz
 !/demo/models-*.bin.gz
 !/demo/sprites-*.bin.gz
+
+*.live-render.json.gz
+*.live-render.state
