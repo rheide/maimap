@@ -93,7 +93,7 @@ class Merger:
         land=[r for r in rows if local[r[6]]['kind']!='rail']
         mask=bytearray(130*130)
         for b in range(depth):mask[(b+1)*130+1:(b+1)*130+1+width]=bytes([1])*width
-        bodies=overviews(land,128,local,mask,steps=(2,4,8,16),facades=True)
+        bodies=overviews(land,128,local,mask,steps=(2,4,8,16),facades=True,width=width,depth=depth)
         bodies[1]=stream_encoding(rows,128)[0][1]
         t=dict(tile,x=x,z=z,width=width,depth=depth,columns=width*depth,files={})
         t.pop('rails',None)

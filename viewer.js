@@ -34,10 +34,12 @@ async function decode(scene,step,raw){
     }
     if(d.getUint8(0)===76){
         const size=d.getUint8(1),stride=d.getUint8(2),cols=Math.ceil(size/stride);
+        const width=scene.width??size,depth=scene.depth??size;
         const slot=(x,z)=>3+5*(z*cols+x);
         for(let j=0;j<cols;j++)for(let i=0;i<cols;i++){
             const p=slot(i,j),m=d.getUint16(p+1,true);if(!m)continue;
-            const x=i*stride,z=j*stride,y=d.getUint8(p),w=Math.min(size-x,stride),h=Math.min(size-z,stride),aux=d.getUint16(p+3,true);
+            const x=i*stride,z=j*stride,y=d.getUint8(p),w=Math.min(width-x,stride),h=Math.min(depth-z,stride),aux=d.getUint16(p+3,true);
+            if(w<=0||h<=0)continue;
             rows.push([x,y,z,2,w,h,m-1,aux]);
             if(scene.palette)continue; // District sides are stitched after loading adjacent groups.
             for(const [f,di,dj] of [[0,1,0],[1,-1,0],[4,0,1],[5,0,-1]]){
@@ -952,21 +954,31 @@ function targetStep(){
     }
     return Math.max(manual,pixels>=2?1:pixels>=.35?2:pixels>=.18?4:8);
 }
-function stitch(rows,step,tops=new Map(rows.map(r=>[r[0]*4096+r[2],r])),facades,originX=0,originZ=0,palette){
+function stitch(rows,step,tops,facades,originX,originZ,palette,tile){
     for(const [x,y,z,,w,h,mat,aux] of rows.slice()){
-        for(const [dx,dz,f] of [[step,0,0],[-step,0,1],[0,step,4],[0,-step,5]]){
-            const other=tops.get((x+dx)*4096+z+dz);
-            if(!other||other[1]>=y)continue;
-            let low=other[1]+1;
-            const push=(from,to,m,a)=>rows.push([x+(f===0?w-1:0),from,z+(f===4?h-1:0),f,f<2?h:w,to-from+1,m,a]);
-            const bands=facades?.get(((x-originX)*256+z-originZ)*8+f);
-            if(bands)for(const [start,end,local,mask] of bands){
-                if(end<low||start>y)continue;
-                if(start>low)push(low,start-1,mat,aux);
-                push(Math.max(start,low),Math.min(end,y),palette[local],mask);
-                low=end+1;
+        for(const f of [0,1,4,5]){
+            const edge=f===0?x+w===originX+tile.width:f===1?x===originX:
+                f===4?z+h===originZ+tile.depth:z===originZ;
+            const X=f===0?x+w:f===1?x-(edge?1:step):x;
+            const Z=f===4?z+h:f===5?z-(edge?1:step):z;
+            const len=f<2?h:w,key=X*4096+Z,delta=f<2?1:4096;
+            for(let startAt=0,endAt;startAt<len;startAt=endAt){
+                const other=tops.get(key+startAt*delta);
+                endAt=edge?startAt+1:len;
+                while(endAt<len&&tops.get(key+endAt*delta)===other)endAt++;
+                if(!other||other[1]>=y)continue;
+                let low=other[1]+1;
+                const push=(from,to,m,a)=>rows.push([x+(f===0?w-1:f>=4?startAt:0),from,
+                    z+(f===4?h-1:f<2?startAt:0),f,endAt-startAt,to-from+1,m,a]);
+                const bands=facades?.get(((x-originX)*256+z-originZ)*8+f);
+                if(bands)for(const [start,end,local,mask] of bands){
+                    if(end<low||start>y)continue;
+                    if(start>low)push(low,start-1,mat,aux);
+                    push(Math.max(start,low),Math.min(end,y),palette[local],mask);
+                    low=end+1;
+                }
+                if(low<=y)push(low,y,mat,aux);
             }
-            if(low<=y)push(low,y,mat,aux);
         }
     }
 }
@@ -1173,12 +1185,35 @@ function districtWorker(){
     }
     const grids=new Map();
     function grid(tile,step){
-        const url=tile.files[step];
-        if(!grids.has(url)){
-            grids.set(url,catalogBuffer(url));
+        const {width,depth,columns}=tile,url=tile.files[step];
+        const legacy=columns===width*depth && (width%step||depth%step);
+        const key=legacy?url+':'+width+','+depth:url;
+        if(!grids.has(key)){
+            grids.set(key,catalogBuffer(url).then(async raw=>{
+                // Older complete tiles omitted the trailing partial row/column.
+                // Extend only into that strip, never into unmapped terrain.
+                if(!legacy)return raw;
+                const bytes=new Uint8Array(raw),cols=Math.ceil(bytes[1]/step);
+                const offset=(x,z)=>3+5*(z*cols+x);
+                const nx=Math.floor(width/step),nz=Math.floor(depth/step);
+                let finer;
+                for(let z=0;z*step<depth;z++)for(let x=z<nz?nx:0;x*step<width;x++){
+                    const p=offset(x,z);
+                    if(bytes[p+1]||bytes[p+2])continue;
+                    if(nx&&nz){
+                        const q=offset(Math.min(x,nx-1),Math.min(z,nz-1));
+                        bytes.copyWithin(p,q,q+5);
+                    }else if(step>2&&tile.files[2]){
+                        finer??=new Uint8Array(await catalogBuffer(tile.files[2]));
+                        const q=3+5*((z*step/2)*Math.ceil(finer[1]/2)+x*step/2);
+                        bytes.set(finer.subarray(q,q+5),p);
+                    }
+                }
+                return raw;
+            }));
             if(grids.size>48)grids.delete(grids.keys().next().value);
         }
-        return grids.get(url);
+        return grids.get(key);
     }
     function railInstances(rows){
         const groups=new Map();
@@ -1297,14 +1332,19 @@ function districtWorker(){
                 for(const n of neighbors){
                     const ox=dx+n.x-tile.x,oz=dz+n.z-tile.z;
                     const d=new DataView(await grid(n,step)),cols=Math.ceil(d.getUint8(1)/step);
-                    const alongZ=n.x!==tile.x;
+                    const alongZ=n.x+n.width===tile.x||tile.x+tile.width===n.x;
                     const edge=alongZ?(n.x<tile.x?Math.floor((n.width-1)/step):0)
                         :(n.z<tile.z?Math.floor((n.depth-1)/step):0);
                     for(let i=0;i<Math.ceil((alongZ?n.depth:n.width)/step);i++){
                         const col=alongZ?edge:i,row=alongZ?i:edge,p=3+5*(row*cols+col);
                         if(!d.getUint16(p+1,true))continue;
-                        const x=ox+col*step,z=oz+row*step;
-                        lookup.set(x*4096+z,[x,d.getUint8(p),z]);
+                        // Sample the touching edge in block coordinates. Neighbor
+                        // grid origins can differ where the live district was cut out.
+                        const x=alongZ?(n.x<tile.x?dx-1:dx+tile.width):ox+col*step;
+                        const z=alongZ?oz+row*step:(n.z<tile.z?dz-1:dz+tile.depth);
+                        const len=Math.min(step,(alongZ?n.depth:n.width)-i*step);
+                        const sample=[x,d.getUint8(p),z];
+                        for(let k=0;k<len;k++)lookup.set(x*4096+z+k*(alongZ?1:4096),sample);
                     }
                 }
                 const regions=new Set();
@@ -1313,7 +1353,7 @@ function districtWorker(){
                     for(const [x,z,gap] of tile.openSpans??[])if(gap>=Math.max(8,step*4))regions.add((z>>4)*8+(x>>4));
                 }
                 if(regions.size)rows=rows.filter(r=>!regions.has(((r[2]-dz)>>4)*8+((r[0]-dx)>>4)));
-                stitch(rows,step,lookup,source.facades,dx,dz,tile.palette);
+                stitch(rows,step,lookup,source.facades,dx,dz,tile.palette,tile);
                 if(regions.size){
                     const detail=detailColumns(await decode(tile,tile.files.structure?'structure':1),regions,dx,dz,tile.palette);
                     const railIds=new Set((tile.rails??[]).map(r=>tile.palette[r[3]]));
@@ -1462,11 +1502,11 @@ async function loadDistrictTiles(scene,step){
             const {tile,scene,step,key}=next;
             inFlight.add(key);
             try{
-                const files=t=>({structure:t.files.structure&&new URL(t.files.structure,document.baseURI).href,1:new URL(t.files[1],document.baseURI).href,[step]:new URL(t.files[Math.abs(step)],document.baseURI).href});
+                const files=t=>({structure:t.files.structure&&new URL(t.files.structure,document.baseURI).href,1:new URL(t.files[1],document.baseURI).href,2:t.files[2]&&new URL(t.files[2],document.baseURI).href,[step]:new URL(t.files[Math.abs(step)],document.baseURI).href});
                 const neighbors=step<=1?[]:tilesNear(scene,tile.x,tile.z,128,128).filter(n=>
-                    (n.x===tile.x&&(n.z+n.depth===tile.z||tile.z+tile.depth===n.z))||
-                    (n.z===tile.z&&(n.x+n.width===tile.x||tile.x+tile.width===n.x)))
-                    .map(n=>({x:n.x,z:n.z,width:n.width,depth:n.depth,files:files(n)}));
+                    (n.x<tile.x+tile.width&&tile.x<n.x+n.width&&(n.z+n.depth===tile.z||tile.z+tile.depth===n.z))||
+                    (n.z<tile.z+tile.depth&&tile.z<n.z+n.depth&&(n.x+n.width===tile.x||tile.x+tile.width===n.x)))
+                    .map(n=>({x:n.x,z:n.z,width:n.width,depth:n.depth,columns:n.columns,files:files(n)}));
                 const pack=await new Promise((resolve,reject)=>{
                     task.pending.set(worker,resolve);
                     worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);

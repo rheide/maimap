@@ -52,7 +52,10 @@ def facade_bands(faces, heights, size, step):
     return out
 
 
-def overviews(faces,size,materials,columns,steps=(2,4,8),facades=False):
+def overviews(faces,size,materials,columns,steps=(2,4,8),facades=False,*,width=None,depth=None):
+    # The on-disk grid is square. Padding outside the tile isn't missing terrain.
+    width=size if width is None else width
+    depth=size if depth is None else depth
     tops={}
     for x,y,z,f,_,__,mat,aux in faces:
         if f not in (2,6):continue
@@ -64,7 +67,7 @@ def overviews(faces,size,materials,columns,steps=(2,4,8),facades=False):
         heights={}
         for z in range(0,size,step):
             for x in range(0,size,step):
-                cells=[(i,j) for j in range(z,min(size,z+step)) for i in range(x,min(size,x+step))]
+                cells=[(i,j) for j in range(z,min(depth,z+step)) for i in range(x,min(width,x+step))]
                 values=[tops[c] for c in cells if c in tops]
                 if not values or any(not columns[(j+1)*(size+2)+i+1] for i,j in cells):
                     grid.extend(bytes(5));continue

@@ -207,7 +207,7 @@ class Rebuilder:
                         bits=self.scene['predictedChunks'].get(f'{cx//32},{cz//32}')
                         if bits and base64.b64decode(bits)[idx//8]&(1<<(idx%8)):coverage[(b+1)*130+a+1]=1
             materials=[c.rows[i] for i in palette]
-            bodies=overviews(landscape,128,materials,coverage,steps=(2,4,8,16),facades=True)
+            bodies=overviews(landscape,128,materials,coverage,steps=(2,4,8,16),facades=True,width=width,depth=depth)
             bodies[1]=stream_encoding(rows,128)[0][1]
             tile={**t,'palette':palette,'files':{},'columns':sum(coverage),'ymin':min((r[1] for r in rows),default=0),'ymax':1+max((r[1] for r in rows),default=0)}
             tile.pop('rails',None)

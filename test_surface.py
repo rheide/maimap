@@ -18,6 +18,24 @@ def expand(raw):
 
 
 class GeometryTest(unittest.TestCase):
+    def test_overview_partial_edges_exclude_padding_but_require_coverage(self):
+        from lod import overviews
+        mask=bytearray(130*130)
+        faces=[]
+        for z in range(77):
+            for x in range(77):
+                mask[(z+1)*130+x+1]=1
+                faces.append((x,62,z,2,1,1,0,0))
+        mask[131]=0
+        for step,body in overviews(faces,128,[{'kind':'water'}],mask,
+                                   (2,4,8,16),width=77,depth=77).items():
+            grid=gzip.decompress(body)
+            def cell(x,z):
+                return struct.unpack_from('<BHH',grid,3+5*((z//step)*(128//step)+x//step))
+            self.assertEqual(cell(76,76),(62,1,0))
+            self.assertEqual(cell(0,0),(0,0,0))
+            self.assertEqual(cell(96,76),(0,0,0))
+
     def test_bridge_patch_keeps_crossing_faces_and_separate_deck(self):
         from lod import publish_structures
         with TemporaryDirectory() as folder:

@@ -58,7 +58,7 @@ def compile_tile(task):
     extras={}
     if rails:extras['rails']=rails
     if spans:extras['openSpans']=spans
-    levels = overviews(landscape, TILE_SIZE, worker_catalog.rows, coverage, steps=(2,4,8,16),facades=True)
+    levels = overviews(landscape, TILE_SIZE, worker_catalog.rows, coverage, steps=(2,4,8,16),facades=True,width=width,depth=depth)
     return {
         'x':x,'z':z,'width':width,'depth':depth,**extras,
         'ymin':min(r[1] for r in faces),'ymax':1+max(r[1] for r in faces),
