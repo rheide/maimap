@@ -43,7 +43,7 @@ Pass a published map directory with `--site`, or set `MAP_SITE`. The default is 
 ./gen-surface-pic --site "$MAP_SITE" --view 'http://localhost:8139/?x=0&y=70&z=0&az=45&pitch=30&span=48' --pixels 1536 1024 -o detail.png
 ```
 
-`--tiles W H` specifies half-extents in 128-pixel tiles. Zoom zero gives 16 pixels per projected block and each zoom level halves that density. A viewer URL supplies the centre, heading, pitch, span and manual sun settings. Match the browser canvas aspect ratio for the same framing. The renderer reads the local map files and works offline.
+`--tiles W H` specifies half-extents in 128-pixel tiles. Zoom zero gives 16 pixels per projected block and each zoom level halves that density. For the Dynmap Surface perspective (`iso_SE_30_hires`), add `--dynmap-grid` with `--tiles` and `--zoom` to match the tile boundaries used by dynmap-timemachine. Each zoom level snaps independently. A viewer URL supplies the centre, heading, pitch, span and manual sun settings. Match the browser canvas aspect ratio for the same framing. The renderer reads the local map files and works offline.
 
 Install Python 3, FFmpeg and Electron (set `MAIMAP_ELECTRON` to the executable if needed). On a Linux server without a graphical session, install `xvfb-run` and Xvfb. The command serves the export on a temporary loopback port, renders in a hidden window, and encodes the PNG one band at a time.
 

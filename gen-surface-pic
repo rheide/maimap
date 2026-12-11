@@ -17,6 +17,28 @@ from urllib.parse import parse_qs, urlsplit
 ROOT = Path(__file__).resolve().parent
 
 
+def dynmap_center(center, azimuth, pitch, zoom):
+    """Project onto the 128px Dynmap grid used by dynmap-timemachine (16px/block)."""
+    a,t=map(math.radians,(azimuth,pitch))
+    right=(math.cos(a),0,-math.sin(a))
+    up=(-math.sin(a)*math.sin(t),math.cos(t),-math.cos(a)*math.sin(t))
+    # Retain Dynmap's published double-precision coefficients for its southeast
+    # Surface perspective. Even roundoff at a tile boundary can change ceil().
+    if azimuth%360==45 and pitch==30:
+        x,y,z=center
+        u=11.31370849898476*x-11.313708498984761*z
+        v=-5.6568542494923815*x+13.856406460551018*y-5.656854249492381*z
+    else:
+        u=16*sum(i*j for i,j in zip(right,center))
+        v=16*sum(i*j for i,j in zip(up,center))
+    stride=128*(1<<zoom)
+    # TimeMachine's Y tile index is relative to the upper edge of base tile 0.
+    du=(math.ceil(u/stride)*stride-u)/16
+    # Zoom tiles are named for their uppermost base tile and grow downward.
+    dv=(math.ceil((v-128)/stride)*stride+128-stride-v)/16
+    return [coord+du*r+dv*h for coord,r,h in zip(center,right,up)]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--site', type=Path, default=os.getenv('MAP_SITE'), help='published district directory (or set MAP_SITE)')
@@ -28,6 +50,7 @@ def main():
     parser.add_argument('--span', type=float, help='vertical span of the picture in projected blocks')
     parser.add_argument('--az', type=float, help='camera heading in degrees')
     parser.add_argument('--pitch', type=float, help='camera elevation in degrees (12–85)')
+    parser.add_argument('--dynmap-grid',action='store_true',help='align a --tiles/--zoom frame to the Dynmap Surface tile grid')
     parser.add_argument('--no-shadows', action='store_true')
     parser.add_argument('-o','--output',type=Path,help='PNG path (default: surface.png in the current directory)')
     args = parser.parse_args()
@@ -60,6 +83,9 @@ def main():
         sun=[camera('sunAz',225),camera('sunAlt',49)]
     except ValueError:parser.error('camera values must be numbers')
     if not all(map(math.isfinite,[*center,span,az,pitch,*sun])) or span<=0 or not 12<=pitch<=85:parser.error('invalid camera coordinates, span or pitch')
+    if args.dynmap_grid:
+        if not args.tiles or args.zoom is None or args.span is not None:parser.error('--dynmap-grid needs --tiles and --zoom and determines the span')
+        center=dynmap_center(center,az,pitch,args.zoom)
     electron=os.getenv('MAIMAP_ELECTRON') or shutil.which('electron') or shutil.which('electron42')
     if not electron or not shutil.which('ffmpeg'):parser.error('install Electron and FFmpeg (or set MAIMAP_ELECTRON)')
     output=(args.output or Path('surface.png')).expanduser().resolve()
