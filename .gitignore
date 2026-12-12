@@ -2,6 +2,7 @@ __pycache__/
 
 *.sqlite*
 *.jar
+/forge/.build/
 *-site/
 district-2000/
 on-demand-cache/

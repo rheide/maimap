@@ -17,7 +17,7 @@ bash forge/build.sh /path/to/mapped-forge.jar \
   /path/to/gson-2.8.0.jar /path/to/guava-21.0.jar
 ```
 
-The resulting `forge/maimap-bridge.jar` is an input to the all-in-one build. Install the packaged JAR for both hosted and bridge modes.
+The intermediate `forge/.build/maimap-bridge.jar` is only used during packaging. Install the packaged JAR for both hosted and bridge modes.
 
 ## Build the all-in-one JAR
 
@@ -30,6 +30,8 @@ bash forge/package.sh "$deps" both
 java -jar forge/maimap.jar --help
 java -jar forge/maimap-neoforge-1.21.1.jar --help
 ```
+
+The two release files are `forge/maimap.jar` and `forge/maimap-neoforge-1.21.1.jar`. Each works on both Linux and Windows x86-64. Distribute only the file for your Minecraft version.
 
 Substitute `forge` or `neoforge` for `both` in both scripts to build a single target. The NeoForge target does not require a 1.12.2 workspace. The Forge target skips the modern client download. Refresh the bridge with `forge/build.sh` after editing its sources.
 

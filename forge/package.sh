@@ -25,7 +25,7 @@ cd ..
 jar cfe maimap-engine.jar local.maimap.engine.Engine -C engine .
 cp "$root/forge/maimap.properties" .
 if [[ "$target" == both || "$target" == forge ]]; then
-    cp "$root/forge/maimap-bridge.jar" maimap.jar
+    cp "$root/forge/.build/maimap-bridge.jar" maimap.jar
     jar ufe maimap.jar local.maimap.MapService maimap-engine.jar maimap.properties
     cp maimap.jar "$root/forge/"
 fi

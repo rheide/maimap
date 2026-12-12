@@ -7,12 +7,13 @@ mappings="$(realpath "$2")"
 asm="$root/libraries/org/ow2/asm/asm-debug-all/5.2/asm-debug-all-5.2.jar"
 gson="$(realpath "$3")"
 guava="$(realpath "$4")"
+mkdir -p "$here/.build"
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir -p "$scratch/classes" "$scratch/tool"
 "${JAVAC:-javac}" --release 8 -proc:none -cp "$mapped:$gson:$guava:$root/minecraft_server.1.12.2.jar" -d "$scratch/classes" "$here"/src/local/maimap/*.java
 "${JAVAC:-javac}" --release 8 -cp "$asm" -d "$scratch/tool" "$here/Remap.java"
-"${JAVA:-java}" -cp "$asm:$scratch/tool" Remap "$mappings" "$mapped" "$scratch/classes" "$here/maimap-bridge.jar"
+"${JAVA:-java}" -cp "$asm:$scratch/tool" Remap "$mappings" "$mapped" "$scratch/classes" "$here/.build/maimap-bridge.jar"
 mkdir -p "$scratch/META-INF"
 cp "$here/../LICENSE" "$scratch/META-INF/LICENSE"
-"${JAR:-jar}" uf "$here/maimap-bridge.jar" -C "$scratch" META-INF/LICENSE
+"${JAR:-jar}" uf "$here/.build/maimap-bridge.jar" -C "$scratch" META-INF/LICENSE

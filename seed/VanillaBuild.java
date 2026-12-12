@@ -55,7 +55,7 @@ public final class VanillaBuild {
             out.write(bytes("MAIMAP01"));out.write(buffer(4).putInt(json.length).array());out.write(json);
             for(Path path:files.values())Files.copy(path,out);
         }
-        String form=source("seed/form.html").split("</style>",2)[0]+"</style>"+source("seed/public-form.html");
+        String form=source("seed/public-form.html");
         String worker=Files.readString(vm.resolve("build/libv86.js"))+"\n"+
             source("seed/worker.js").replace("/*GUEST_SCRIPT*/",JSON.toJson(source("seed/guest.sh")));
         String scripts=source("viewer.js").replace("init().catch(fail);","")+"\n"+source("seed/official.js")+
