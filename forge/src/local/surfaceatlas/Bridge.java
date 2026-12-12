@@ -41,6 +41,7 @@ public final class Bridge implements IWorldEventListener {
     private boolean warned;
     private java.io.File overworld;
     private MapService map;
+    private SaveJournal journal;
     // The bundled map reads disk saves directly. Never call a mod's packet
     // producer here, as it can fetch neighboring chunks from the world.
     private final boolean bundled=Bridge.class.getResource("/maimap-runtime.zip")!=null;
@@ -58,8 +59,14 @@ public final class Bridge implements IWorldEventListener {
     }
 
     @Mod.EventHandler
+    public void stopped(net.minecraftforge.fml.common.event.FMLServerStoppedEvent event) {
+        if(journal!=null)journal.stop();
+    }
+
+    @Mod.EventHandler
     public void start(FMLInitializationEvent event) {
         if (event.getSide().isServer()) {
+            if(bundled)journal=new SaveJournal(events.getParent());
             MinecraftForge.EVENT_BUS.register(this);
             return;
         }
@@ -76,7 +83,7 @@ public final class Bridge implements IWorldEventListener {
     public void load(WorldEvent.Load event) {
         World world = event.getWorld();
         if (!world.isRemote) {
-            world.addEventListener(this);
+            if(!bundled)world.addEventListener(this);
             if(world.provider.getDimension()==0)overworld=world.getSaveHandler().getWorldDirectory();
         }
     }
@@ -85,7 +92,7 @@ public final class Bridge implements IWorldEventListener {
     public void unload(WorldEvent.Unload event) {
         World world = event.getWorld();
         if (!world.isRemote) {
-            world.removeEventListener(this);
+            if(!bundled)world.removeEventListener(this);
             flush();
         }
     }
@@ -98,11 +105,15 @@ public final class Bridge implements IWorldEventListener {
     public void saved(ChunkDataEvent.Save event) {
         if (event.getWorld().isRemote) return;
         Chunk chunk=event.getChunk();
+        if(bundled){
+            journal.saved(event.getWorld().provider.getDimension(),chunk.x,chunk.z,System.currentTimeMillis());
+            return;
+        }
         NBTTagCompound data=event.getData().getCompoundTag("Level");
         int hash=data.getTagList("TileEntities",10).hashCode();
         synchronized (pending) {
             Integer previous=savedTiles.put(chunk,hash);
-            if (!bundled && previous==null && data.getTagList("TileEntities",10).tagCount()==0) return;
+            if (previous==null && data.getTagList("TileEntities",10).tagCount()==0) return;
             if (previous==null || previous!=hash)
                 pending.put(event.getWorld().provider.getDimension()+"\t"+chunk.x+"\t"+chunk.z,System.currentTimeMillis());
         }
@@ -167,7 +178,7 @@ public final class Bridge implements IWorldEventListener {
 
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent event) {
-        if (event.phase == TickEvent.Phase.END && ++ticks % 20 == 0) flush();
+        if (!bundled && event.phase == TickEvent.Phase.END && ++ticks % 20 == 0) flush();
     }
 
     // Sample the dimension provider itself. Both its period and the progression of
@@ -178,7 +189,7 @@ public final class Bridge implements IWorldEventListener {
         long dayTime,previousTimeStep,started;
         int samples,revision;
         boolean initialized,haveRate;
-        void sample(World world, Path directory) throws IOException {
+        void sample(World world, Path directory, SaveJournal journal) throws IOException {
             double angle=world.getCelestialAngle(0);
             if(!Double.isFinite(angle))return;
             long time=world.getWorldTime(),now=System.nanoTime(),step=time-dayTime;
@@ -203,10 +214,8 @@ public final class Bridge implements IWorldEventListener {
             signal.addProperty("revision",revision);signal.addProperty("sampledAt",System.currentTimeMillis());
             signal.addProperty("angle",angle);signal.addProperty("turnsPerSecond",rate);
             signal.addProperty("hasSky",world.provider.hasSkyLight());
-            Files.createDirectories(directory);
-            Path path=directory.resolve("clock-"+dim+".json"),tmp=path.resolveSibling(path.getFileName()+".tmp");
-            Files.write(tmp,signal.toString().getBytes(StandardCharsets.UTF_8));
-            Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
+            if(journal!=null)journal.clock(dim,signal);
+            else SaveJournal.writeClock(directory,dim,signal);
             started=now;samples=0;arc=0;
         }
     }
@@ -214,7 +223,7 @@ public final class Bridge implements IWorldEventListener {
     @SubscribeEvent
     public void clock(TickEvent.WorldTickEvent event){
         if(event.phase!=TickEvent.Phase.END||event.world.isRemote)return;
-        try{clocks.computeIfAbsent(event.world,key->new SunClock()).sample(event.world,events.getParent());}
+        try{clocks.computeIfAbsent(event.world,key->new SunClock()).sample(event.world,events.getParent(),journal);}
         catch(IOException failure){if(!warned){System.err.println("[Surface Atlas] "+failure);warned=true;}}
     }
 
