@@ -12,6 +12,10 @@ public final class StaticExport {
     final Path source,output;
     final JsonObject map,scene;
     final int x,z,size;
+    final Map<Integer,Integer> priorities=new HashMap<>();
+    String lastPack;
+    byte[] packed;
+    static final String MEMBER="pack-[0-9a-f]{64}[.]bin#[0-9]+-[0-9]+";
     final List<JsonArray> palettes=new ArrayList<>();
     final Map<Integer,Integer> ids=new LinkedHashMap<>();
 
@@ -22,6 +26,13 @@ public final class StaticExport {
         if(!map.has("catalogFiles")||map.getAsJsonArray("scenes").size()!=1)
             throw new IOException("Expected a published single-scene MaiMap site with a paged catalog");
         scene=map.getAsJsonArray("scenes").get(0).getAsJsonObject();
+        if(map.has("palettesGzip")){
+            byte[] raw=Base64.getDecoder().decode(str(map,"palettesGzip",""));
+            JsonArray palettes=JsonParser.parseString(text(unzip(raw))).getAsJsonArray();
+            JsonArray tiles=scene.getAsJsonArray("tiles");
+            if(palettes.size()!=tiles.size())throw new IOException("Invalid tile palettes");
+            for(int i=0;i<tiles.size();i++)tiles.get(i).getAsJsonObject().add("palette",palettes.get(i));
+        }
         int left=num(scene,"x"),top=num(scene,"z"),n=num(scene,"size");
         size=args.length==5?Integer.parseInt(args[4]):n;
         x=args.length==5?Math.subtractExact(Integer.parseInt(args[2]),size/2):left;
@@ -30,6 +41,20 @@ public final class StaticExport {
             throw new IOException("Requested square lies outside the published map");
     }
     byte[] asset(String file)throws IOException{
+        if(file.matches(MEMBER)){
+            int hash=file.indexOf('#'),dash=file.lastIndexOf('-');
+            String name=file.substring(0,hash);
+            if(!name.equals(lastPack)){
+                Path path=source.resolve(name);
+                if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))throw new IOException("Missing "+name);
+                byte[] body=Files.readAllBytes(path);
+                if(!name.equals("pack-"+hex(hash(body))+".bin"))throw new IOException("Digest mismatch: "+name);
+                lastPack=name;packed=body;
+            }
+            int from=Integer.parseInt(file.substring(hash+1,dash)),end=Integer.parseInt(file.substring(dash+1));
+            if(from>=end||end>packed.length)throw new IOException("Invalid member: "+file);
+            return Arrays.copyOfRange(packed,from,end);
+        }
         if(!file.matches(Web.ASSET)||!file.endsWith(".bin.gz")||
            !Files.isRegularFile(source.resolve(file),LinkOption.NOFOLLOW_LINKS))
             throw new IOException("Invalid or missing map asset: "+file);
@@ -49,6 +74,12 @@ public final class StaticExport {
                 if(t.has(key))out.add(key,t.get(key));
             for(Map.Entry<String,JsonElement> e:out.getAsJsonObject("files").entrySet()){
                 String file=e.getValue().getAsString();
+                if(file.matches(MEMBER)){
+                    String key=e.getKey();
+                    if(!key.matches("[0-9]+|structure"))throw new IOException("Invalid level");
+                    e.setValue(new JsonPrimitive(blob(output,key.equals("structure")?key:"lod-"+key,asset(file))));
+                    continue;
+                }
                 if(!file.matches("(lod-[0-9]+|structure)-[0-9a-f]{64}\\.bin\\.gz"))throw new IOException("Invalid tile filename");
                 if(!Files.exists(output.resolve(file)))Files.write(output.resolve(file),asset(file));
             }
@@ -56,6 +87,7 @@ public final class StaticExport {
             out=new TileCrop(this,t,new Tile(left,top,width,depth)).crop();
             if(out==null)return null;
         }
+        StaticPacks.prioritize(output,out,priorities);
         JsonArray palette=new JsonArray();
         for(JsonElement local:out.getAsJsonArray("palette"))
             palette.add(ids.computeIfAbsent(local.getAsInt(),key->ids.size()));
@@ -76,7 +108,10 @@ public final class StaticExport {
             "tiles",tiles,"ymin",low,"ymax",high,"minY",Math.min(low,0),"maxY",Math.max(high,256),
             "height",Math.max(low,Math.min(high,num(scene,"height"))),"focusSpan",Math.min(size,340));
         JsonObject catalog=new StaticCatalog(this,map.getAsJsonObject("catalogFiles")).build();
-        JsonObject data=obj("staticDemo",true,"scenes",Collections.singletonList(view),"catalogFiles",catalog);
+        new StaticPacks(output).pack(tiles,catalog);
+        for(JsonElement t:tiles)t.getAsJsonObject().remove("palette");
+        JsonObject data=obj("staticDemo",true,"packed",true,"scenes",Collections.singletonList(view),"catalogFiles",catalog);
+        data.addProperty("palettesGzip",Base64.getEncoder().encodeToString(gzip(bytes(JSON.toJson(palettes)))));
         String html=text(read(StaticExport.class.getResourceAsStream("/viewer.html")))
             .replace("/*VIEWER*/",text(read(StaticExport.class.getResourceAsStream("/viewer.js"))))
             .replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"));

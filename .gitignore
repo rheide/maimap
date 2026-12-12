@@ -43,11 +43,10 @@ models-*.bin.gz
 sprites-*.bin.gz
 *.live-capture.json.gz
 
+pack-*.bin
+
 # The static demo intentionally ships its immutable browser assets.
-!/demo/lod-*.bin.gz
-!/demo/structure-*.bin.gz
-!/demo/models-*.bin.gz
-!/demo/sprites-*.bin.gz
+!/demo/pack-*.bin
 
 *.live-render.json.gz
 *.live-render.state

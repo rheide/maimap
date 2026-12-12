@@ -232,7 +232,36 @@ function spriteMips(pixels){
     }
     return levels;
 }
+// Share compressed downloads between workers and keep only a bounded set.
+// Blob slices let each worker decompress just the requested member.
+function packReader(fetchBlob,limit){
+    const cache=new Map();
+    return url=>{
+        const key=url.split('#')[0];
+        let pending=cache.get(key);
+        if(pending)cache.delete(key);
+        else pending=fetchBlob(key).catch(error=>{
+            if(cache.get(key)===pending)cache.delete(key);
+            throw error;
+        });
+        cache.set(key,pending);
+        if(cache.size>limit)cache.delete(cache.keys().next().value);
+        return pending;
+    };
+}
+const readPack=packReader(async url=>{
+    const res=await fetch(url,{cache:'force-cache'});
+    if(!res.ok)throw Error('Map download failed ('+res.status+') '+url);
+    return res.blob();
+},compactMobile?12:48);
 async function catalogBuffer(url){
+    const range=/#(\d+)-(\d+)$/.exec(url);
+    if(range){
+        const blob=await readPack(url);
+        const start=Number(range[1]),end=Number(range[2]);
+        if(start>=end||end>blob.size)throw Error('Invalid map data range');
+        return new Response(blob.slice(start,end).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    }
     const response=await fetch(url,{cache:'force-cache'});
     if(!response.ok)throw Error('Catalog request failed ('+response.status+') '+url);
     return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -1312,7 +1341,18 @@ function districtWorker(){
     // Neighboring mobile sections share the decoded disk tile. Retain at most one.
     let lastDetailURL,lastDetailRows;
     self.onmessage=async({data:job})=>{
-        if(job.catalog){catalog=job.catalog;return}
+        if(job.catalog){
+            catalog=job.catalog;
+            if(job.port)readPack=packReader(url=>new Promise((resolve,reject)=>{
+                const reply=new MessageChannel();
+                reply.port1.onmessage=({data})=>{
+                    reply.port1.close();
+                    if(data.error)reject(Error(data.error));else resolve(data);
+                };
+                job.port.postMessage(url,[reply.port2]);
+            }),catalog.compactMobile?3:8);
+            return;
+        }
         try{
             const {tile,step,neighbors,dx,dz,autoGrid}=job;
             if(tile.wide){
@@ -1506,12 +1546,18 @@ async function loadDistrictTiles(scene,step){
     if(!loadingKey)return;
     if(!districtWorkers.length){
         const count=!compactMobile&&(navigator.hardwareConcurrency??2)>=4&&(navigator.deviceMemory??4)>=4&&data.catalogFiles?2:1;
-        const code=[catalogBuffer,decode,appearance,packMesh,packOverview,stitch,districtWorker].map(f=>f.toString()).join('\n')+'\ndistrictWorker();';
+        const code=[packReader,catalogBuffer,decode,appearance,packMesh,packOverview,stitch,districtWorker].map(f=>f.toString()).join('\n')+'\nlet readPack;districtWorker();';
         const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
         for(let i=0;i<count;i++){
             const worker=new Worker(url);
-            worker.postMessage({catalog:{materials:data.materials??[],images:{length:data.images.length},compactMobile,budget:(compactMobile?3:20)*1024*1024/count,
-                files:data.catalogFiles?{pageSize:data.catalogFiles.pageSize,pages:data.catalogFiles.pages.map(name=>new URL(name,document.baseURI).href)}:null}});
+            const channel=data.packed?new MessageChannel():null;
+            if(channel)channel.port1.onmessage=async({data:url,ports:[reply]})=>{
+                try{reply.postMessage(await readPack(url))}
+                catch(error){reply.postMessage({error:String(error)})}
+                finally{reply.close()}
+            };
+            worker.postMessage({port:channel?.port2,catalog:{materials:data.materials??[],images:{length:data.images.length},compactMobile,budget:(compactMobile?3:20)*1024*1024/count,
+                files:data.catalogFiles?{pageSize:data.catalogFiles.pageSize,pages:data.catalogFiles.pages.map(name=>new URL(name,document.baseURI).href)}:null}},channel?[channel.port2]:[]);
             districtWorkers.push(worker);
         }
         URL.revokeObjectURL(url);
@@ -1587,6 +1633,7 @@ async function loadScene(keepCamera=false){
 
         if(active!==scene||moving)return;
     }
+    if(!mesh&&data.packed&&span>=128&&scene.tiles.every(t=>t.files[8])&&targetStep()<8)coverageStep=8;
     if(active.tiles&&window.maimapDistrict)window.maimapDistrict.update();
     const step=desiredStep();
     const tiles=scene.tiles;
@@ -1927,7 +1974,25 @@ async function init(){
         const stream=response.body.pipeThrough(new DecompressionStream('gzip'));
         Object.assign(data,await new Response(stream).json());
     }
-    atlas=await textures();initShadow();
+    const openingAtlas=textures();
+    if(data.packed){
+        const scene=data.scenes[0];
+        const openingSpan=Number(mapParams().get('span')??scene.focusSpan);
+        if(openingSpan>=128&&scene.tiles.every(tile=>tile.files[8])){
+            const params=mapParams(),x=Number(params.get("x")??scene.x+scene.size/2),z=Number(params.get("z")??scene.z+scene.size/2);
+            const center=scene.tiles.find(t=>x>=t.x&&x<t.x+t.width&&z>=t.z&&z<t.z+t.depth)??scene.tiles[0];
+            for(const file of [center.files[8],data.catalogFiles.pages[0]])
+                readPack(new URL(file,document.baseURI).href).catch(()=>{});
+        }
+    }
+    const restorePalettes=async()=>{
+        if(!data.palettesGzip)return;
+        const bytes=Uint8Array.from(atob(data.palettesGzip),c=>c.charCodeAt(0));
+        delete data.palettesGzip;
+        const palettes=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
+        data.scenes[0].tiles.forEach((t,i)=>t.palette=palettes[i]);
+    };
+    [atlas]=await Promise.all([openingAtlas,restorePalettes()]);initShadow();
     area.hidden=data.scenes.length<2;
     data.scenes.forEach((s,i)=>area.add(new Option(s.name,i)));area.selectedIndex=Math.max(0,data.scenes.findIndex(s=>s.name==='Glassworks'));area.onchange=()=>loadScene().catch(fail);
     if(!data.seedMode){

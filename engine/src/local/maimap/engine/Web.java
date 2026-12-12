@@ -111,7 +111,7 @@ final class Web implements AutoCloseable {
             }else if(route.equals("clock.json"))body=bytes(JSON.toJson(clock()));
             else if(route.equals("players.json"))body=bytes(JSON.toJson(players()));
             else if(route.equals("live-revision.json"))file=site.resolve(route);
-            else if(route.matches(ASSET)){
+            else if(route.matches(ASSET)||route.matches("pack-[0-9a-f]{64}[.]bin")){
                 file=site.resolve(route);type="application/octet-stream";
                 headers.set("Cache-Control","public,max-age=31536000,immutable");
             }else code=404;

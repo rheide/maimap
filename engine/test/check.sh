@@ -18,3 +18,6 @@ done
 java -Xmx512m -cp ".:$engine" local.maimap.engine.Fixture "$client"
 "${JAVA8:-java}" -Xmx256m -cp ".:$engine" local.maimap.engine.Upgrade
 java -Xmx512m -cp ".:$engine" local.maimap.engine.Upgrade "$client"
+# Re-exporting the checked-in site also tests pack slicing and palette restoration.
+"${JAVA8:-java}" -Xmx256m -cp ".:$engine" local.maimap.engine.StaticExport "$root/demo" crop 1800 -13000 128
+java -Xmx256m -cp ".:$engine" local.maimap.engine.StaticExport crop second

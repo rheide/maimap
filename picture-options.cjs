@@ -73,7 +73,7 @@ async function render(job,capture){
         .replace('/*DATASET*/',()=>data).replace('/*VIEWER*/',()=>'window.requestAnimationFrame=()=>0;\n'+fs.readFileSync(path.join(__dirname,'viewer.js'),'utf8'));
     const server=http.createServer((req,res)=>{
         if(req.url==='/export.html'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(page);return}
-        if(!/^\/[a-z0-9-]+-[a-f0-9]{64}\.(bin|json)\.gz$/.test(req.url)){res.writeHead(404);res.end();return}
+        if(!/^\/pack-[a-f0-9]{64}\.bin$/.test(req.url)&&!/^\/[a-z0-9-]+-[a-f0-9]{64}\.(bin|json)\.gz$/.test(req.url)){res.writeHead(404);res.end();return}
         const stream=fs.createReadStream(path.join(site,req.url.slice(1)));
         stream.on('error',()=>{res.writeHead(404);res.end()});stream.pipe(res);
     });

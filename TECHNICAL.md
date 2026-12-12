@@ -74,6 +74,10 @@ Forge and NeoForge queue the dimension, coordinates and time of each saved chunk
 
 The browser polls `live-revision.json` every three seconds. Revisions include tile descriptors so a tab can skip intermediate updates. Model pages can grow while the viewer retains the current meshes. A changed sprite atlas or a change in tile coverage can require a page reload. Snapshot viewers stay pinned to their date.
 
+## Static downloads
+
+Static exports group compressed assets by detail level and location in content-addressed binary files. The viewer downloads each requested file as a Blob. URL fragments identify byte offsets locally. Workers share downloads and decompress the members they need. Wide views start with an 8-block grid while the final detail loads. Close links go straight to the requested detail. Tile palettes are stored as compressed JSON in the page. Re-exporting an existing static site verifies pack hashes.
+
 ## Screenshots
 
 Use Bash, Electron and FFmpeg. Set `MAIMAP_ELECTRON` to select an executable. On headless Linux install Xvfb and `xvfb-run`.

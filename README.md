@@ -34,7 +34,7 @@ java -jar maimap.jar --export /path/to/maimap/overworld ./my-map 1800 -13000 100
 
 Use the published directory containing `index.html` and a **new output folder**. The last three numbers are center X, center Z and size in blocks. Omit all three to export the full map. Both commands read the published terrain without starting Minecraft or generating chunks.
 
-Upload the output folder to a static web host. Serve `.bin.gz` files as binary files without a `Content-Encoding: gzip` header. To preview locally with JDK 18 or later, run `jwebserver -b 127.0.0.1 -p 8000 -d "$PWD/my-map"` and open [localhost](http://127.0.0.1:8000/). The browser needs HTTP access to the files. No MaiMap process, database, save, player feed or live connection is required. The export is a snapshot. Repeat the command with a new folder to refresh it.
+Upload the output folder to a static web host. Serve `pack-*.bin` as binary files. These files can be cached indefinitely because their names change with their contents. Let the browser revalidate `index.html` on each visit. No HTTP range support is needed. To preview locally with JDK 18 or later, run `jwebserver -b 127.0.0.1 -p 8000 -d "$PWD/my-map"` and open [localhost](http://127.0.0.1:8000/). The browser needs HTTP access to the files. No MaiMap process, database, save, player feed or live connection is required. The export is a snapshot. Repeat the command with a new folder to refresh it.
 
 ## MaiMap vs. Dynmap on Forge 1.12.2
 

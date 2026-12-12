@@ -85,15 +85,20 @@ final class StaticCatalog {
         // Geometry can be shared by rows on distant pages. Resolve transitive references first.
         SortedSet<Integer> needed=new TreeSet<>(export.ids.keySet());
         Set<Integer> seen=new HashSet<>();
+        Map<Integer,Integer> references=new HashMap<>();
         while(!needed.isEmpty()){
             int p=needed.first()/pageSize;JsonArray rows=header(page("pages",p));
             while(!needed.isEmpty()&&needed.first()/pageSize==p){
                 int id=needed.first();needed.remove(id);seen.add(id);
                 JsonObject row=rows.get(id%pageSize).getAsJsonObject();
+                if(row.has("geometryRef"))references.put(id,num(row,"geometryRef"));
                 if(row.has("geometryRef")&&!seen.contains(num(row,"geometryRef")))needed.add(num(row,"geometryRef"));
             }
         }
-        List<Integer> order=new ArrayList<>(seen);Collections.sort(order);
+        Map<Integer,Integer> levels=export.priorities;
+        references.forEach((id,ref)->levels.merge(ref,levels.getOrDefault(id,0),Math::max));
+        List<Integer> order=new ArrayList<>(seen);
+        order.sort(Comparator.comparingInt((Integer id)->-levels.getOrDefault(id,0)).thenComparingInt(id->id));
         List<Integer> old=new ArrayList<>(export.ids.keySet());
         export.ids.clear();
         for(int i:order)export.ids.put(i,export.ids.size());
