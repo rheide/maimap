@@ -25,7 +25,7 @@ async function prepare(job,edge){
     const tiled=Math.max(job.width,job.height)>edge;
     if(shadows&&tiled){
         target=base;span=scale*Math.max(job.width,job.height);
-        await loadDistrictTiles(active,span<=512?desiredStep():8);
+        await loadDistrictTiles(active,span<=512?desiredStep():Math.max(8,desiredStep()));
         mesh.sunCenter=base;mesh.sunRadius=Math.max(128,span+active.ymax-active.ymin);
         mesh.sunDirty=true;draw();
     }

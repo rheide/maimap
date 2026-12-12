@@ -418,7 +418,7 @@ function packMesh(rows,preview,catalog,template=false){
     }
     const buckets=new Map(),ranges=[];
     for(const row of rows){
-        const key=Math.floor(row[0]/24)+','+Math.floor(row[2]/24);
+        const key=catalog.wide?0:Math.floor(row[0]/24)+','+Math.floor(row[2]/24);
         if(!buckets.has(key))buckets.set(key,[]);
         buckets.get(key).push(row);
     }
@@ -939,6 +939,13 @@ function targetStep(){
     const manual=Number(el('detail').value);
     const pixels=canvas.clientHeight/span;
     if(manual)return manual===1&&active.tiles&&pixels<2?-1:manual;
+    // Keep the projected cell size similar as the footprint grows. Bound
+    // geometry on ultrawide displays and at grazing camera angles as well.
+    if(active.wide){
+        const area=span*span*canvas.clientWidth/canvas.clientHeight/Math.sin(pitch);
+        const spacing=Math.max(3/pixels,Math.sqrt(area/(compactMobile?45000:205000)));
+        for(const step of [256,128,64,32,16])if(spacing>=step/2&&active.wide[step])return step;
+    }
     if(active.tiles?.[0]?.files[16] && pixels<.1)return 16;
     if(active.tiles){
         // Limit the visible footprint on ultrawide and shallow camera views.
@@ -1266,12 +1273,41 @@ function districtWorker(){
         }
         return merge(merge(rows,false),true);
     }
+    // A wide page owns 64² surface samples, four neighbor height strips,
+    // and only the appearance fields needed to texture those faces.
+    function wideMesh(buffer,step,dx,dz){
+        const n=64,edge=n*n*7,view=new DataView(buffer);
+        const materials=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,edge+8*n)));
+        const rows=[];
+        for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+            const p=7*(j*n+i),mat=view.getUint32(p+1,true)-1;
+            if(mat<0)continue;
+            const y=view.getUint8(p),aux=view.getUint16(p+5,true),x=dx+i*step,z=dz+j*step;
+            rows.push([x,y,z,2,step,step,mat,aux]);
+            for(let side=0;side<4;side++){
+                const off=side===0?1:side===1?-1:side===2?n:-n;
+                const border=side===0?i===n-1:side===1?i===0:side===2?j===n-1:j===0;
+                const q=p+off*7;
+                const low=border?view.getUint16(edge+2*(side*n+(side<2?j:i)),true)-1:
+                    view.getUint32(q+1,true)?view.getUint8(q):-1;
+                if(low<0||low>=y)continue;
+                rows.push([x+(side===0?step-1:0),low+1,z+(side===2?step-1:0),
+                    side<2?side:side+2,step,y-low,mat,aux]);
+            }
+        }
+        return packMesh(mergeGridFaces(rows),true,{materials,images:catalog.images,wide:true});
+    }
     // Neighboring mobile sections share the decoded disk tile. Retain at most one.
     let lastDetailURL,lastDetailRows;
     self.onmessage=async({data:job})=>{
         if(job.catalog){catalog=job.catalog;return}
         try{
             const {tile,step,neighbors,dx,dz,autoGrid}=job;
+            if(tile.wide){
+                const pack=wideMesh(await catalogBuffer(tile.files[step]),step,dx,dz);
+                self.postMessage(pack,[pack.all.buffer,pack.centers.buffer]);
+                return;
+            }
             let source;
             if(tile.section){
                 if(lastDetailURL!==tile.files[1]){
@@ -1393,7 +1429,7 @@ function selectDistrictTiles(scene,step,margin=compactMobile?0:Math.max(24,pixel
     // Add a margin so a short drag can use already resident full-detail geometry.
     const projection=matrix(az,pitch,target,sx+margin,sy+margin,scene.size*2);
     const radius=sx+margin+(sy+margin+Math.max(Math.abs(target[1]),Math.abs(target[1]-256)))/Math.sin(pitch)+16;
-    const candidates=radius>scene.size?scene.tiles:tilesNear(scene,target[0]+scene.x,target[2]+scene.z,radius,radius);
+    const candidates=scene.wide?.[step]??(radius>scene.size?scene.tiles:tilesNear(scene,target[0]+scene.x,target[2]+scene.z,radius,radius));
     let visible=candidates.filter(t=>inView(tileBounds(t,scene),projection));
     if(compactMobile&&step===1)visible=visible.flatMap(detailSections).filter(t=>inView(tileBounds(t,scene),projection));
     return visible.map(tile=>({
@@ -1479,8 +1515,8 @@ async function loadDistrictTiles(scene,step){
             const {tile,scene,step,key}=next;
             inFlight.add(key);
             try{
-                const files=t=>({structure:t.files.structure&&new URL(t.files.structure,document.baseURI).href,1:new URL(t.files[1],document.baseURI).href,[step]:new URL(t.files[Math.abs(step)],document.baseURI).href});
-                const neighbors=step<=1?[]:tilesNear(scene,tile.x,tile.z,128,128).filter(n=>
+                const files=t=>t.wide?{[step]:new URL(t.files[step],document.baseURI).href}:({structure:t.files.structure&&new URL(t.files.structure,document.baseURI).href,1:new URL(t.files[1],document.baseURI).href,[step]:new URL(t.files[Math.abs(step)],document.baseURI).href});
+                const neighbors=step<=1||tile.wide?[]:tilesNear(scene,tile.x,tile.z,128,128).filter(n=>
                     (n.x<tile.x+tile.width&&tile.x<n.x+n.width&&(n.z+n.depth===tile.z||tile.z+tile.depth===n.z))||
                     (n.z<tile.z+tile.depth&&tile.z<n.z+n.depth&&(n.x+n.width===tile.x||tile.x+tile.width===n.x)))
                     .map(n=>({x:n.x,z:n.z,width:n.width,depth:n.depth,files:files(n)}));
@@ -1568,9 +1604,10 @@ function zoom(f){
             // Even if this wheel tick stays inside the original detail tier, stop
             // building close-ups until all currently visible terrain is represented.
             const grids=active.tiles[0].files;
-            coverageStep=grids[16]&&final===16?16:grids[8]?8:grids[4]?4:grids[2]?2:0;
+            if(active.wide?.[final])coverageStep=0;
+            else coverageStep=grids[16]&&final===16?16:grids[8]?8:grids[4]?4:grids[2]?2:0;
         }
-        if(coverageStep||desiredStep()!==activeStep)loadDistrictView(active).catch(fail);
+        if(coverageStep||active.wide?.[final]||desiredStep()!==activeStep)loadDistrictView(active).catch(fail);
     }else loadScene(true).catch(fail);
 }
 function pan(dx,dy){
@@ -1809,6 +1846,7 @@ async function checkLiveTiles(){
         for(const t of active.tiles){
             if(changed.some(u=>Math.abs(u.x-t.x)+Math.abs(u.z-t.z)<=128))t.liveKey=revision;
         }
+        if(patch.wide)active.wide=patch.wide;
         liveRevision=revision;
         if(changed.length)loadDistrictView(active).catch(fail);
     }catch(error){console.warn('Live district update will retry',error)}

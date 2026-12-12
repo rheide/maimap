@@ -17,6 +17,7 @@ from anvil import cached_chunk, level
 from archive_catalog import decode_materials, encode_materials
 from capture_preview import assemble
 from catalog_files import publish_catalog
+from wide_lod import publish_wide
 from district import LocalReads
 from geometry import Area
 from lod import overviews, open_spans, layered_columns
@@ -88,6 +89,7 @@ class Rebuilder:
             self.tiles.update(patch['tiles'])
             self.scene['tiles']=list(self.tiles.values())
             self.data['catalogFiles']=patch['catalogFiles']
+            if patch.get('wide'):self.scene['wide']=patch['wide']
             self.publish_revision(row[0])
         if self.data.get('liveRevision'):
             published=json.loads(gzip.decompress((site/self.data['liveRevision']).read_bytes()))['tiles']
@@ -251,10 +253,12 @@ class Rebuilder:
                     db.execute('insert or ignore into blobs values(?,?)',(digest,raw))
                 db.execute('update catalog set materials=?,images=? where id=1',(encode_materials(c.rows),compact(refs)))
                 self.data['catalogFiles']=publish_catalog(self.site,dict(materials=c.rows,images=c.assets))
-            patch=compact(dict(tiles=self.delta,catalogFiles=self.data['catalogFiles'])).encode()
+            self.scene['tiles']=list(self.tiles.values())
+            if self.scene.get('wide'):
+                publish_wide(self.scene,self.site,c.rows,changed=[t for t,_ in changes.values()])
+            patch=compact(dict(tiles=self.delta,catalogFiles=self.data['catalogFiles'],wide=self.scene.get('wide'))).encode()
             revision='live-'+hashlib.sha256(patch).hexdigest()+'.json.gz'
             publish(self.site/revision,gzip.compress(patch,mtime=0))
-            self.scene['tiles']=list(self.tiles.values())
             new_references=references({**self.data,'liveRevision':revision})
             retire(db,old_references-new_references,int(time.time()))
             db.execute('create table if not exists live_publication(id integer primary key,revision text not null)')

@@ -34,6 +34,12 @@ The command copies the relevant Anvil regions, registry, seed, configuration and
 
 For saved terrain only, run `python3 district.py --server "$MC_SERVER" --center 1856 -12848 --size 5000 --site saved-5000 --verify`. The running Minecraft server does not need to be stopped for either command. The bridge supplies its clock and records block changes. With live updates enabled, the map worker rebuilds affected terrain after Minecraft saves the edited chunk.
 
+## Wide views
+
+Published districts at least 2,048 blocks across have a terrain pyramid in the site directory. Each compressed page holds 64 × 64 samples, four edge-height strips and a surface palette. A worker can build its textured mesh without fetching neighboring pages or full block models. The viewer selects a 16, 32, 64, 128 or 256 block spacing using screen scale, projected area and a smaller mobile budget. Closer views still use the original tiles.
+
+Pages start on a common world grid. Each coarser sample chooses a real surface with the most frequent material and tint among its children, breaking ties by proximity to the median height. Thin structures can disappear at this scale. The source geometry remains in SQLite. The live publisher rebuilds affected pages, their boundary strips and parent pages. History manifests retain the original page hashes.
+
 ## Save an area as a PNG
 
 Pass a published map directory with `--site`, or set `MAP_SITE`. The default is a 1920 × 1080 PNG centred on the map, written to `surface.png` in the current directory.

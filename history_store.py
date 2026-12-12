@@ -37,6 +37,8 @@ def references(data):
     if data.get('liveRevision'):files.add(data['liveRevision'])
     for scene in data['scenes']:
         for tile in scene.get('tiles',[]):files.update(tile['files'].values())
+        for level in scene.get('wide',{}).values():
+            for page in level:files.update(page['files'].values())
     return files
 
 def captures(site):

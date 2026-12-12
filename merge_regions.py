@@ -11,6 +11,7 @@ import sqlite3
 
 from archive_catalog import decode_materials, encode_materials
 from catalog_files import publish_catalog
+from wide_lod import publish_wide
 from history_store import manifest, publication_lock, references
 from live_refresh import compact, publish
 from lod import overviews, publish_structures
@@ -190,6 +191,7 @@ class Merger:
             body=self.db.execute('select body from blobs where hash=?',(bytes.fromhex(h),)).fetchone()[0]
             images.append([name,base64.b64encode(body).decode()])
         self.db.execute('update catalog set materials=?,images=? where id=1',(encode_materials(self.materials),compact(self.images)))
+        publish_wide(s,self.stage,self.materials,base=self.site)
         catalog=publish_catalog(self.stage,dict(materials=self.materials,images=images))
         self.data['catalogFiles']=catalog
         patch=compact(dict(tiles={},catalogFiles=catalog)).encode()

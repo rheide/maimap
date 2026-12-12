@@ -12,6 +12,7 @@ from time import perf_counter
 
 from anvil import cached_chunk, level
 from catalog_files import publish_catalog
+from wide_lod import publish_wide
 from database import Writer, dataset
 from geometry import Area
 from lod import overviews, layered_columns, open_spans
@@ -149,6 +150,7 @@ def main():
     scene = dict(name='Glassworks district' if not args.dimension else f'Dimension {args.dimension}',dimension=args.dimension,x=x0,z=z0,size=args.size,tiles=tiles,
                  ymin=min(t['ymin'] for t in tiles),ymax=max(t['ymax'] for t in tiles),
                  height=(center['ymin']+center['ymax'])/2,focusSpan=max(190,center['ymax']-center['ymin']+45))
+    publish_wide(scene,args.site,atlas["materials"])
     catalog_files=publish_catalog(args.site,atlas)
     catalog_bytes=sum((args.site/name).stat().st_size for name in set(catalog_files['pages']+catalog_files['sprites']))
     if predictions is not None:scene['predictedChunks']=predictions
