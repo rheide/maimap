@@ -3,7 +3,7 @@ import argparse
 from collections import defaultdict
 from contextlib import closing,contextmanager
 from datetime import datetime,timezone,timedelta
-import fcntl
+from map_platform import exclusive
 import gzip
 import json
 import os
@@ -20,7 +20,7 @@ DATA=re.compile(r'<script id="data" type="application/json">(.*?)</script>',re.S
 @contextmanager
 def publication_lock(site):
     with site.with_suffix('.publish.lock').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
+        exclusive(lock,wait=True)
         yield
 
 def manifest(path):

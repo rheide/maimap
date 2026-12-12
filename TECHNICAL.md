@@ -23,16 +23,28 @@ The Forge registry ID stays unchanged for existing saves. When upgrading the opt
 
 ## Build the all-in-one JAR
 
-Build the Forge bridge above, then supply an unpacked relocatable, glibc Linux x86-64 CPython 3.12 prefix with SQLite, zlib, SSL and ctypes built into the executable. The tested build uses the uv-managed python-build-standalone distribution. A system interpreter with shared extension modules is unsuitable.
+Build on Linux. Compile the Forge bridge above, then supply an unpacked relocatable, glibc Linux x86-64 CPython 3.12 prefix with SQLite, zlib, SSL and ctypes built into the executable. The tested build uses the uv-managed python-build-standalone distribution. A system interpreter with shared extension modules is unsuitable.
 
 ```sh
-python3 forge/package.py "$HOME/.local/share/uv/python/cpython-3.12-linux-x86_64-gnu"
+curl -fL https://www.python.org/ftp/python/3.13.12/python-3.13.12-embed-amd64.zip -o /tmp/maimap-python-win.zip
+python3 forge/package.py "$HOME/.local/share/uv/python/cpython-3.12-linux-x86_64-gnu" /tmp/maimap-python-win.zip
 java -jar forge/maimap.jar --help
 ```
 
-The local artifact contains the viewer, an allowlist of map modules and the Python runtime. It contains no client JAR, world, modpack or world generator. Check the runtime distribution's third-party notices before redistributing binaries. The working directory must allow writing and executing the extracted interpreter. Normal shutdown removes the temporary runtime.
+Packaging verifies the [Windows embeddable archive checksum](https://www.python.org/downloads/release/python-31312/). The JAR contains the viewer, an allowlist of map modules and two runtimes. The JVM extracts only the matching runtime into a temporary directory under the Linux working directory or Windows temporary folder. Allow execution there. Normal shutdown removes the extracted files. The JAR contains no Minecraft assets or world generator. Check bundled runtime notices before redistributing binaries.
 
-The service runs outside the game JVM. The default is one extraction worker, with two allowed. The default 1,536 MiB address-space limit applies separately to the HTTP process, coordinator and each Python worker. Use an OS control group for an aggregate budget. The service serves a single 16–5,000 block square. The location table in each Anvil region filters missing chunks before extraction, including neighboring samples. It only consumes saved updates in the selected bounds. The bundled bridge queues coordinates on Forge chunk saves, without subscribing to per-block updates or hashing tile data. A low-priority thread coalesces saves and writes the journal and clock samples once a second. The game thread still samples dimension clocks. The hosted renderer competes for machine resources even though it runs outside the game JVM. Keep the lightweight bridge and separate capture tools for workflows that require client-side render passes. Only one service should manage rotation of a given server's journals.
+To test two successive integrated sessions without running Minecraft, use a fresh temporary working directory and a JDK that supports `--release 8`.
+
+```sh
+scratch=$(mktemp -d)
+cp forge/maimap.jar "$scratch/"
+javac --release 8 -cp forge/maimap.jar -d "$scratch" forge/SessionTest.java
+(cd "$scratch" && java -cp ".:maimap.jar" local.maimap.SessionTest)
+```
+
+On Windows, use `.;maimap.jar` as the classpath. The test opens two waiting pages on the same port in sequence and checks that map and journal locations are distinct. Singleplayer keys use the save folder name and a hash of the canonical save path. An explicit `clientJar` overrides classpath lookup.
+
+The service runs outside the game JVM. The default is one extraction worker, with two allowed. The default 1,536 MiB limit applies separately to the HTTP process, coordinator and each Python worker. Linux limits virtual address space. Windows uses a Job Object with a per-process committed memory limit and terminates its workers on host exit. The service serves a single 16–5,000 block square. The location table in each Anvil region filters missing chunks before extraction, including neighboring samples. It only consumes saved updates in the selected bounds. The bundled bridge queues coordinates on Forge chunk saves, without subscribing to per-block updates or hashing tile data. A low-priority thread coalesces saves and writes the journal and clock samples once a second. The game thread still samples dimension clocks. The hosted renderer competes for machine resources even though it runs outside the game JVM. Keep the lightweight bridge and separate capture tools for workflows that require client-side render passes. Only one service should manage rotation of a given server's journals.
 
 ## Pregenerate map tiles without expanding the server save
 

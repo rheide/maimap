@@ -16,6 +16,10 @@ def find_client():
     locations=[home/'.minecraft/versions/1.12.2/1.12.2.jar',
                home/'.local/share/PrismLauncher/libraries/com/mojang/minecraft/1.12.2/minecraft-1.12.2-client.jar',
                home/'.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/libraries/com/mojang/minecraft/1.12.2/minecraft-1.12.2-client.jar']
+    if os.name=='nt':
+        roaming=Path(os.environ.get('APPDATA',home/'AppData/Roaming'))
+        locations.extend([roaming/'.minecraft/versions/1.12.2/1.12.2.jar',
+                          roaming/'PrismLauncher/libraries/com/mojang/minecraft/1.12.2/minecraft-1.12.2-client.jar'])
     return next((p for p in locations if p.is_file()),None)
 
 

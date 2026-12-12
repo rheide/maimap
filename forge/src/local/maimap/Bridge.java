@@ -42,6 +42,7 @@ public final class Bridge implements IWorldEventListener {
     private boolean warned;
     private java.io.File overworld;
     private MapService map;
+    private boolean integrated;
     private SaveJournal journal;
     // The bundled map reads disk saves directly. Never call a mod's packet
     // producer here, as it can fetch neighboring chunks from the world.
@@ -62,21 +63,16 @@ public final class Bridge implements IWorldEventListener {
     @Mod.EventHandler
     public void stopped(net.minecraftforge.fml.common.event.FMLServerStoppedEvent event) {
         if(journal!=null)journal.stop();
+        journal=null;
+        clocks.clear();
+        savedTiles.clear();
+        warned=false;
     }
 
     @Mod.EventHandler
     public void start(FMLInitializationEvent event) {
-        if (event.getSide().isServer()) {
-            if(bundled){
-                try{
-                    map=MapService.configured();
-                    journal=new SaveJournal(map.bridgeDir());
-                    System.out.println("[MaiMap] Bridge directory: "+map.bridgeDir());
-                }catch(IOException | RuntimeException e){
-                    System.err.println("[MaiMap] Bridge disabled: "+e);
-                    return;
-                }
-            }
+        integrated=event.getSide().isClient();
+        if (!integrated || (bundled && !Boolean.getBoolean("maimap.capture"))) {
             MinecraftForge.EVENT_BUS.register(this);
             return;
         }
@@ -94,7 +90,19 @@ public final class Bridge implements IWorldEventListener {
         World world = event.getWorld();
         if (!world.isRemote) {
             if(!bundled)world.addEventListener(this);
-            if(world.provider.getDimension()==0)overworld=world.getSaveHandler().getWorldDirectory();
+            if(world.provider.getDimension()==0 && overworld==null){
+                overworld=world.getSaveHandler().getWorldDirectory();
+                if(bundled){
+                    try{
+                        map=MapService.configured(overworld,integrated);
+                        journal=new SaveJournal(map.bridgeDir());
+                        System.out.println("[MaiMap] Bridge directory: "+map.bridgeDir());
+                    }catch(IOException | RuntimeException e){
+                        map=null;
+                        System.err.println("[MaiMap] Bridge disabled: "+e);
+                    }
+                }
+            }
         }
     }
 
@@ -116,7 +124,7 @@ public final class Bridge implements IWorldEventListener {
         if (event.getWorld().isRemote) return;
         Chunk chunk=event.getChunk();
         if(bundled){
-            journal.saved(event.getWorld().provider.getDimension(),chunk.x,chunk.z,System.currentTimeMillis());
+            if(journal!=null)journal.saved(event.getWorld().provider.getDimension(),chunk.x,chunk.z,System.currentTimeMillis());
             return;
         }
         NBTTagCompound data=event.getData().getCompoundTag("Level");
@@ -232,7 +240,7 @@ public final class Bridge implements IWorldEventListener {
 
     @SubscribeEvent
     public void clock(TickEvent.WorldTickEvent event){
-        if(event.phase!=TickEvent.Phase.END||event.world.isRemote)return;
+        if(event.phase!=TickEvent.Phase.END||event.world.isRemote||(bundled&&journal==null))return;
         try{clocks.computeIfAbsent(event.world,key->new SunClock()).sample(event.world,events.getParent(),journal);}
         catch(IOException failure){if(!warned){System.err.println("[MaiMap] "+failure);warned=true;}}
     }

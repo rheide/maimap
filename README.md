@@ -26,17 +26,21 @@ Open [the local demo](http://127.0.0.1:8000/). Drag to pan, right-drag to orbit,
 
 ## Quick start with Forge
 
-On a **Linux x86-64 dedicated Forge 1.12.2 server**, the [experimental JAR](TECHNICAL.md#build-the-all-in-one-jar) starts the map automatically. It includes the runtime and web server. Players install nothing.
+Use the same [experimental `maimap.jar`](TECHNICAL.md#build-the-all-in-one-jar) with **Forge 1.12.2 and 64-bit Java 8 on x86-64 Windows or Linux**. The JAR includes the map runtime and web server. Remove any older MaiMap bridge JAR before installing it.
 
-1. Stop Forge, remove any older MaiMap bridge JAR, and put `maimap.jar` in `mods/`.
-2. **Check textures before first startup.** MaiMap searches the server account’s Minecraft and Prism Launcher installations for the 1.12.2 client JAR. If absent, copy the [sample config](forge/maimap.properties) to `config/maimap.properties` and set `clientJar` to your local client JAR path. Otherwise vanilla textures may be missing.
-3. Start Forge and open [the map](http://127.0.0.1:8139/) on the server machine. The page refreshes while the first map builds.
+| Where | How to start |
+|---|---|
+| Dedicated server | Stop Forge, put the JAR in the server’s `mods/` folder, then start Forge. Players install nothing. |
+| Singleplayer | Put the JAR in your Forge instance’s `mods/` folder and open a local world. Each save gets its own map. Leaving the world stops the map. Joining a remote server does not start one. |
+| Standalone | From the server directory, run `java -jar maimap.jar` against an existing Forge save. See [independent hosting](#run-independently-or-share-one-map). |
 
-Some custom mod models require [separate capture](TECHNICAL.md#automatic-recapture-across-the-published-overworld).
+**Textures.** Singleplayer looks for the running client’s assets. On a server, MaiMap checks Minecraft and Prism Launcher installations. If the server account lacks the 1.12.2 client JAR, copy the [sample config](forge/maimap.properties) to `config/maimap.properties` before the first render and set `clientJar` to your local copy. Some custom mod models need [separate capture](TECHNICAL.md#automatic-recapture-across-the-published-overworld).
+
+Open [the map](http://127.0.0.1:8139/) on the machine running MaiMap. The page refreshes while waiting for the first saved chunks. Windows testing used Wine. Full Forge singleplayer testing is pending.
 
 ### First-run defaults
 
-MaiMap creates `config/maimap.properties` if absent. Restart Forge after changing it.
+MaiMap creates `config/maimap.properties` if absent. Restart the map or reopen the world after changing it. Windows paths can use forward slashes, for example `clientJar=C:/Minecraft/1.12.2.jar`.
 
 | Setting | Default | What happens |
 |---|---|---|
@@ -48,7 +52,7 @@ MaiMap creates `config/maimap.properties` if absent. Restart Forge after changin
 | `workers`, `processMemoryMiB` | `1`, `1536` | One extraction worker. The memory limit applies per map process. |
 | `hourlyHistory`, `playersUrl` | `false`, empty | History and player markers are off. |
 
-To change bounds, choose a fresh `dataDir`. To reuse a command-line export, point it at the folder containing `index.html` and keep the matching SQLite database and JSON report alongside it.
+Singleplayer stores maps in `<dataDir>/singleplayer/<save-key>/`. Moving or renaming the save gives it a new key. To change bounds, choose a fresh `dataDir`. To reuse a command-line export, point it at the folder containing `index.html` and keep the matching SQLite database and JSON report alongside it.
 
 ## Run independently or share one map
 

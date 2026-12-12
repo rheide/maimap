@@ -26,6 +26,7 @@ from native_assets import archive
 from storage import stream_encoding, unpack_geometry
 from history_store import publication_lock,references,retire
 from bridge_spool import consume
+from map_platform import exclusive, replace
 
 DATA=re.compile(r'(<script id="data" type="application/json">)(.*?)(</script>)',re.S)
 
@@ -35,7 +36,7 @@ def compact(obj):
 def publish(path,body):
     with NamedTemporaryFile(dir=path.parent,delete=False) as f:
         f.write(body);name=f.name
-    Path(name).replace(path)
+    replace(Path(name),path)
 
 def saved_at(world,cx,cz):
     path=world/'region'/f'r.{cx//32}.{cz//32}.mca'
@@ -291,7 +292,6 @@ class Rebuilder:
 
 
 def main():
-    import fcntl
     p=argparse.ArgumentParser(description=__doc__)
     for arg in ('site','server'):p.add_argument('--'+arg,type=Path,required=True)
     p.add_argument('--world',type=Path);p.add_argument('--bridge-dir',type=Path);p.add_argument('--tints',type=Path)
@@ -299,7 +299,7 @@ def main():
     p.add_argument('--rotate-bridge-journals',action='store_true',help='Own the shared bridge spool and bound raw event retention')
     args=p.parse_args();site=args.site.resolve()
     with site.with_suffix('.live.lock').open('w') as lock,closing(sqlite3.connect(site.with_suffix('.live.sqlite'))) as db:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        exclusive(lock)
         engine=Rebuilder(site,args.server,args.world or args.server/'world',args.tints)
         engine.saved_reads=args.saved_reads
         engine.data['liveUpdates']=True

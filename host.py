@@ -1,12 +1,11 @@
 """Saved-world service for the Forge bundle and java -jar."""
 from contextlib import ExitStack
 from datetime import datetime, timezone
-import fcntl
+from map_platform import exclusive, limit_processes, stop_worker
 from functools import partial
 import json
 import os
 from pathlib import Path
-import resource
 import signal
 import subprocess
 import sys
@@ -51,15 +50,12 @@ class SavedHandler(Handler):
 
 
 def run_worker(stop,script,args):
-    cmd=[sys.executable,'-E','-s','-B',str(HERE/script),*map(str,args)]
-    with subprocess.Popen(cmd,stdin=subprocess.DEVNULL,start_new_session=True) as child:
+    cmd=[sys.executable,'-X','utf8','-E','-s','-B',str(HERE/script),*map(str,args)]
+    with subprocess.Popen(cmd,stdin=subprocess.DEVNULL,start_new_session=os.name!='nt') as child:
         while child.poll() is None:
             if stop.wait(.25):
                 try:
-                    os.killpg(child.pid,signal.SIGTERM)
-                    child.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    os.killpg(child.pid,signal.SIGKILL)
+                    stop_worker(child)
                 except ProcessLookupError:
                     pass
                 return False
@@ -102,11 +98,11 @@ def map_directory(options,world):
         raise ValueError('Expected an empty dataDir or a MaiMap map')
     if flat:
         lock=site.with_suffix('.host.lock').open('a')
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        exclusive(lock)
     else:
         lock=marker.open('a+')
         try:
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            exclusive(lock)
             lock.seek(0)
             old=lock.read()
             if old:
@@ -132,25 +128,18 @@ def main(options):
         return {'true':True,'false':False}[options.get(key,default).lower()]
 
     limit=number('processMemoryMiB',1536,256,8192)*1024**2
-    current,hard=resource.getrlimit(resource.RLIMIT_AS)
-    limit=min(v for v in (limit,current,hard) if v!=resource.RLIM_INFINITY)
-    resource.setrlimit(resource.RLIMIT_AS,(limit,limit))
+    limit_processes(limit)
     server=Path(options.get('server','.')).resolve()
     world=(server/options.get('world','world')).resolve()
     workers=number('workers',1,1,2)
     live=enabled('liveUpdates','true')
     snapshots=enabled('hourlyHistory','false')
     keep=number('keepHourlyHours',48,1,87600)
-    if not (world/'level.dat').is_file():raise ValueError(f'Missing save in {world}')
+    if not enabled('waitForSave','false') and not (world/'level.dat').is_file():raise ValueError(f'Missing save in {world}')
     bridge=(server/options.get('bridgeDir','maimap-bridge')).resolve()
     if bridge==world or world in bridge.parents:raise ValueError('Keep bridgeDir outside the save')
     site,lock=map_directory(options,world)
     existing=(site/'index.html').is_file()
-    if not existing:
-        size=number('size',512,16,5000)
-        spawn=level(world)['Data']
-        cx,cz=[int(spawn['Spawn'+axis] if options.get('center'+axis,'spawn')=='spawn'
-                   else options['center'+axis]) for axis in 'XZ']
     common=['--site',site,'--server',server,'--world',world]
     if options.get('clientJar'):
         os.environ['MAIMAP_CLIENT_JAR']=str(Path(options['clientJar']).resolve(strict=True))
@@ -179,8 +168,14 @@ def main(options):
             stack.callback(http.shutdown)
             print(f'[MaiMap] Serving saved terrain on {address}:{port}',flush=True)
         try:
+            while not (world/'level.dat').is_file():
+                if stop.wait(2):return
             entry=site/'index.html'
             if not existing:
+                size=number('size',512,16,5000)
+                spawn=level(world)['Data']
+                cx,cz=[int(spawn['Spawn'+axis] if options.get('center'+axis,'spawn')=='spawn'
+                           else options['center'+axis]) for axis in 'XZ']
                 bounds=(world,cx-size//2,cz-size//2,size,size,False)
                 while not any(existing_tasks([bounds])):
                     if stop.wait(10):return
