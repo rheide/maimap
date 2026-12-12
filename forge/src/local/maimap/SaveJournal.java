@@ -1,4 +1,4 @@
-package local.surfaceatlas;
+package local.maimap;
 
 import com.google.gson.JsonObject;
 import java.io.IOException;
@@ -13,7 +13,7 @@ final class SaveJournal {
     private final ConcurrentMap<String,Long> chunks=new ConcurrentHashMap<>();
     private final ConcurrentMap<Integer,JsonObject> clocks=new ConcurrentHashMap<>();
     private final ScheduledExecutorService writer=Executors.newSingleThreadScheduledExecutor(task->{
-        Thread t=new Thread(task,"Maimap journal");
+        Thread t=new Thread(task,"MaiMap journal");
         t.setDaemon(true);
         t.setPriority(Thread.MIN_PRIORITY);
         return t;
@@ -57,7 +57,7 @@ final class SaveJournal {
             }
             warned=false;
         }catch(IOException | RuntimeException e){
-            if(!warned)System.err.println("[Maimap] Journal write failed, will retry: "+e);
+            if(!warned)System.err.println("[MaiMap] Journal write failed, will retry: "+e);
             warned=true;
         }
     }
@@ -67,7 +67,7 @@ final class SaveJournal {
         writer.shutdown();
         try{
             if(!writer.awaitTermination(3,TimeUnit.SECONDS))
-                System.err.println("[Maimap] Journal still draining at shutdown");
+                System.err.println("[MaiMap] Journal still draining at shutdown");
         }catch(InterruptedException e){Thread.currentThread().interrupt();}
     }
 }

@@ -82,7 +82,7 @@ def render(game,world,registry,connected,regions):
     coords=sorted(points)
     with tempfile.TemporaryDirectory() as tmp:
         folder=Path(tmp)
-        request=game/'surface-atlas'/'capture-snapshot.txt'
+        request=game/'maimap-capture'/'capture-snapshot.txt'
         publish(request,b'\n'.join(lines.values())+b'\n')
         try:
             for attempt in range(2):
@@ -195,7 +195,7 @@ def main():
     if scene.get('dimension',0):parser.error('Use an overworld fixture and overworld map')
     registry={e['V']:e['K'] for e in level(args.world)['FML']['Registries']['minecraft:blocks']['ids']}
     with ExitStack() as stack:
-        for path in [site.with_suffix('.render.lock')]+[game/'surface-atlas'/'render.lock' for game in args.game]:
+        for path in [site.with_suffix('.render.lock')]+[game/'maimap-capture'/'render.lock' for game in args.game]:
             lock=stack.enter_context(path.open('a'))
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         db=stack.enter_context(closing(sqlite3.connect(site.with_suffix('.live.sqlite'),timeout=30)))

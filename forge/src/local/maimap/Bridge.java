@@ -1,4 +1,4 @@
-package local.surfaceatlas;
+package local.maimap;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -29,11 +29,12 @@ import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
-@Mod(modid="surfaceatlas_bridge",name="Surface Atlas Bridge",version="0.1.0",
+// Preserve the original registry ID in existing Forge saves.
+@Mod(modid="surfaceatlas_bridge",name="MaiMap",version="0.1.0",
      acceptableRemoteVersions="*",acceptedMinecraftVersions="[1.12.2]")
 public final class Bridge implements IWorldEventListener {
     private final Map<String,Long> pending = new LinkedHashMap<>();
-    private final Path events = Paths.get("surface-atlas","updates.tsv");
+    private final Path events = Paths.get("maimap-bridge","updates.tsv");
     private final Map<String,Change> changes = new LinkedHashMap<>();
     private final Path stateEvents = events.resolveSibling("block-updates.jsonl");
     private final Map<World,SunClock> clocks=new WeakHashMap<>();
@@ -70,20 +71,20 @@ public final class Bridge implements IWorldEventListener {
                 try{
                     map=MapService.configured();
                     journal=new SaveJournal(map.bridgeDir());
-                    System.out.println("[Maimap] Bridge directory: "+map.bridgeDir());
+                    System.out.println("[MaiMap] Bridge directory: "+map.bridgeDir());
                 }catch(IOException | RuntimeException e){
-                    System.err.println("[Maimap] Bridge disabled: "+e);
+                    System.err.println("[MaiMap] Bridge disabled: "+e);
                     return;
                 }
             }
             MinecraftForge.EVENT_BUS.register(this);
             return;
         }
-        if (Boolean.getBoolean("surfaceatlas.capture")) {
+        if (Boolean.getBoolean("maimap.capture")) {
             try {
-                MinecraftForge.EVENT_BUS.register(Class.forName("local.surfaceatlas.Capture").newInstance());
+                MinecraftForge.EVENT_BUS.register(Class.forName("local.maimap.Capture").newInstance());
             } catch (ReflectiveOperationException failure) {
-                throw new IllegalStateException("Failed to start Surface Atlas capture",failure);
+                throw new IllegalStateException("Failed to start MaiMap capture",failure);
             }
         }
     }
@@ -233,7 +234,7 @@ public final class Bridge implements IWorldEventListener {
     public void clock(TickEvent.WorldTickEvent event){
         if(event.phase!=TickEvent.Phase.END||event.world.isRemote)return;
         try{clocks.computeIfAbsent(event.world,key->new SunClock()).sample(event.world,events.getParent(),journal);}
-        catch(IOException failure){if(!warned){System.err.println("[Surface Atlas] "+failure);warned=true;}}
+        catch(IOException failure){if(!warned){System.err.println("[MaiMap] "+failure);warned=true;}}
     }
 
     private void flush() {
@@ -259,7 +260,7 @@ public final class Bridge implements IWorldEventListener {
                 pending.clear();
                 warned = false;
             } catch (IOException failure) {
-                if (!warned) System.err.println("[Surface Atlas] "+failure);
+                if (!warned) System.err.println("[MaiMap] "+failure);
                 warned = true;
             }
         }

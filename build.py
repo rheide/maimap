@@ -28,7 +28,7 @@ def main():
     p.add_argument('--size',type=int,default=96,choices=range(16,193),metavar='16..192')
     p.add_argument('--output',type=Path,default=HERE/'preview.html')
     p.add_argument('--workers',type=int,default=4,choices=range(1,33),metavar='1..32')
-    p.add_argument('--database',type=Path,help='Atlas SQLite file, defaults to OUTPUT.sqlite')
+    p.add_argument('--database',type=Path,help='MaiMap SQLite file, defaults to OUTPUT.sqlite')
     p.add_argument('--client-jar',type=Path,help='Minecraft 1.12.2 client assets')
     p.add_argument('--native-only',action='store_true',help='Disable all Dynmap asset definitions and bundled textures')
     p.add_argument('--dynmap-db',type=Path,help='Optional read-only baseline for this server’s world/t map')

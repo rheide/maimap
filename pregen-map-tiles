@@ -59,7 +59,7 @@ def main():
     parser.add_argument('--world',type=Path,help='save directory (default SERVER/world)')
     parser.add_argument('--center',type=int,nargs=2,required=True,metavar=('X','Z'))
     parser.add_argument('--size',type=int,default=128,metavar='16..5000')
-    parser.add_argument('--site',type=Path,required=True,help='Maimap output directory')
+    parser.add_argument('--site',type=Path,required=True,help='MaiMap output directory')
     parser.add_argument('--capture',type=Path,help='include existing matching render-worker captures')
     parser.add_argument('--workers',type=int,default=4)
     parser.add_argument('--java',default='/usr/lib/jvm/java-8-openjdk/jre/bin/java')

@@ -92,7 +92,7 @@ def refresh(site,game,world,registry,bounds,connected):
         folder=Path(tmp)
         groups=[]
         if coords:
-            request=game/'surface-atlas'/'capture-snapshot.txt'
+            request=game/'maimap-capture'/'capture-snapshot.txt'
             publish(request,body)
             try:
                 capture_positions(game,coords,folder/'blocks.json',snapshot=True)

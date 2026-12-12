@@ -1,4 +1,4 @@
-package local.surfaceatlas;
+package local.maimap;
 
 import com.google.gson.*;
 import java.lang.reflect.*;

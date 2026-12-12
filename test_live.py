@@ -93,7 +93,7 @@ class LivePublicationTest(unittest.TestCase):
                 patch('render_queue.snapshot',return_value=([(2,74,-1)],b'2 74 -1 fixture:panel 0\n')), \
                 patch('render_queue.capture_positions',side_effect=capture) as capture_mock:
             game=Path(tmp)
-            folder=game/'surface-atlas'
+            folder=game/'maimap-capture'
             folder.mkdir()
             changed,packet=render(game,None,{},set(),{(0,-1):((0,0,-16,15,255,-1),None)})
             visit.assert_called_once_with(game,2,-1)

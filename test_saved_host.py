@@ -31,3 +31,49 @@ class SavedMapTest(unittest.TestCase):
             (world/'region').mkdir()
             (world/'region/r.0.0.mca').write_bytes(bytes([0,0,1,1,0,0,2,0,0,0,4]))
             self.assertFalse(saved_chunks(world,0,0,48,16))
+
+
+class MapDirectoryTest(unittest.TestCase):
+    def setUp(self):
+        tmp=TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        self.world=self.root/'world'
+        self.base=self.root/'map'
+
+    def open(self,**options):
+        from host import map_directory
+        site,lock=map_directory(dict(dataDir=str(self.base),**options),self.world)
+        self.addCleanup(lock.close)
+        return site,lock
+
+    def publish(self,site):
+        site.mkdir(exist_ok=True)
+        for path in (site/'index.html',site.with_suffix('.sqlite'),site.with_suffix('.json')):
+            path.touch()
+
+    def test_initialize_then_reopen_with_changed_defaults(self):
+        site,lock=self.open()
+        self.assertEqual(site,self.base/'overworld')
+        self.publish(site)
+        lock.close()
+        self.assertEqual(self.open(size='1024',centerX='123')[0],site)
+
+    def test_open_export_in_place(self):
+        self.publish(self.base)
+        self.assertEqual(self.open()[0],self.base)
+        self.assertFalse((self.base/'overworld').exists())
+
+    def test_guard_against_partial_maps_and_wrong_world(self):
+        self.base.mkdir()
+        (self.base/'index.html').touch()
+        with self.assertRaisesRegex(ValueError,'Missing map file'):self.open()
+        self.base=self.root/'other'
+        self.open()[1].close()
+        self.world=self.root/'another-save'
+        with self.assertRaisesRegex(ValueError,'Different world'):self.open()
+
+    def test_do_not_initialize_in_save(self):
+        self.base=self.world/'region'
+        with self.assertRaisesRegex(ValueError,'outside the save'):self.open()
+        self.assertFalse(self.base.exists())

@@ -1,4 +1,4 @@
-package local.surfaceatlas;
+package local.maimap;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -41,7 +41,7 @@ public final class MapService {
     }
 
     Path bridgeDir(){
-        String path=options.getProperty("bridgeDir","surface-atlas").trim();
+        String path=options.getProperty("bridgeDir","maimap-bridge").trim();
         if(path.isEmpty())throw new IllegalArgumentException("Empty bridgeDir");
         return Paths.get(path).toAbsolutePath().normalize();
     }
@@ -53,12 +53,12 @@ public final class MapService {
             thread=new Thread(()->{
                 try {
                     int code=run();
-                    if(!stopping)System.err.println("[Maimap] Map process exited with status "+code);
-                }catch(Exception e){System.err.println("[Maimap] Cannot start map: "+e);}
-            },"Maimap supervisor");
+                    if(!stopping)System.err.println("[MaiMap] Map process exited with status "+code);
+                }catch(Exception e){System.err.println("[MaiMap] Cannot start map: "+e);}
+            },"MaiMap supervisor");
             thread.setDaemon(true);
             thread.start();
-        } catch(Exception e) {System.err.println("[Maimap] "+e);}
+        } catch(Exception e) {System.err.println("[MaiMap] "+e);}
     }
 
     private int run() throws Exception {
@@ -112,7 +112,7 @@ public final class MapService {
             }
             if(thread!=null && thread!=Thread.currentThread())thread.join(2000);
         }catch(InterruptedException e){Thread.currentThread().interrupt();}
-        catch(IOException e){System.err.println("[Maimap] "+e);}
+        catch(IOException e){System.err.println("[MaiMap] "+e);}
     }
 
     public static void main(String[] args)throws Exception {

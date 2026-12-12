@@ -42,7 +42,7 @@ class Writer:
                 # Only our own schema may be rebuilt.
                 appid=db.execute('PRAGMA application_id').fetchone()[0]
                 occupied=db.execute('SELECT count(*) FROM sqlite_master').fetchone()[0]
-                if occupied and appid!=0x53415431: raise ValueError('Not a Surface Atlas database')
+                if occupied and appid!=0x53415431: raise ValueError('Not a MaiMap database')
                 db.execute('BEGIN IMMEDIATE')
                 db.execute('PRAGMA application_id=1396790321')
                 db.execute('CREATE TABLE IF NOT EXISTS blobs(hash BLOB PRIMARY KEY, body BLOB NOT NULL) WITHOUT ROWID')

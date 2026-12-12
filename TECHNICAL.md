@@ -1,4 +1,4 @@
-# Maimap technical guide
+# MaiMap technical guide
 
 For installation, your first map, and the web server, start with the [user guide](README.md).
 
@@ -17,7 +17,9 @@ bash forge/build.sh /path/to/mapped-forge.jar \
   /path/to/gson-2.8.0.jar /path/to/guava-21.0.jar
 ```
 
-Copy the resulting `forge/surfaceatlas-bridge.jar` to the server’s `mods/` directory while Forge is stopped. Start Forge with the server directory as its working directory so its `surface-atlas/` journal is at the path used in the user guide.
+Copy the resulting `forge/maimap-bridge.jar` to the server’s `mods/` directory while Forge is stopped. Start Forge with the server directory as its working directory so its `maimap-bridge/` journal is at the path used in the user guide.
+
+The Forge registry ID stays unchanged for existing saves. When upgrading the optional capture worker, replace its JAR, use the `-Dmaimap.capture=true` flag and put its exchange files under `maimap-capture/`. The server journal is separate and defaults to `maimap-bridge/`.
 
 ## Build the all-in-one JAR
 
@@ -34,7 +36,7 @@ The service runs outside the game JVM. The default is one extraction worker, wit
 
 ## Pregenerate map tiles without expanding the server save
 
-For a Forge 1.12.2 overworld, run this command from Maimap:
+For a Forge 1.12.2 overworld, run this command from MaiMap:
 
 ```sh
 ./pregen-map-tiles --server "$MC_SERVER" --center 1856 -12848 --size 5000 \
@@ -43,7 +45,7 @@ For a Forge 1.12.2 overworld, run this command from Maimap:
 
 The centre uses block X and Z. Size is the side length in blocks (16–5000). To request a single chunk, use size 16 and centre it on `chunkX * 16 + 8, chunkZ * 16 + 8`. The capture argument is optional. For another world under the same pack, pass `--world /path/to/save`. The command needs Java 8, the matching installed Forge pack and writable scratch space beside the map output. Serve the completed directory with `python3 serve.py --site district-5000 --port 8140`.
 
-The command copies the relevant Anvil regions, registry, seed, configuration and saved structure metadata to a private working directory. One disposable Forge process fills missing chunks in batches with neighbouring chunks available for decoration. Maimap then copies only the newly generated chunk records into its private input, builds geometry and zoom levels and removes both temporary worlds. The map retains a bitset of predicted chunk coordinates. The JSON report beside the output lists saved columns, predicted columns and predicted chunks. Predictions reflect the installed pack and generation order at export time. Use a consistent backup as the input for a reproducible capture of a busy server.
+The command copies the relevant Anvil regions, registry, seed, configuration and saved structure metadata to a private working directory. One disposable Forge process fills missing chunks in batches with neighbouring chunks available for decoration. MaiMap then copies only the newly generated chunk records into its private input, builds geometry and zoom levels and removes both temporary worlds. The map retains a bitset of predicted chunk coordinates. The JSON report beside the output lists saved columns, predicted columns and predicted chunks. Predictions reflect the installed pack and generation order at export time. Use a consistent backup as the input for a reproducible capture of a busy server.
 
 For saved terrain only, run `python3 district.py --server "$MC_SERVER" --center 1856 -12848 --size 5000 --site saved-5000 --verify`. The running Minecraft server does not need to be stopped for either command. The bridge supplies its clock and records block changes. With live updates enabled, the map worker rebuilds affected terrain after Minecraft saves the edited chunk.
 
@@ -94,13 +96,13 @@ The current viewer pans with a drag, orbits with right-drag or Shift-drag, and z
 
 The bridge source retains opt-in client geometry capture. On a dedicated server it journals chunk changes and coalesced block states. Where a tile entity supplies a client update packet, the detailed local journal also records that packet. Render-time effects and block entities without a packet still require client support. The older installed bridge may have only the chunk journal.
 
-The **Sun position** panel sets light-source azimuth clockwise from north and elevation above the horizon. **Follow server sun** reads the matching dimension through `/clock.json?dimension=0`. The Forge bridge publishes a dimension heartbeat every 100 world ticks in `surface-atlas/clock-<dimension>.json`. Point `serve.py --bridge-dir` at that directory when it is mounted separately. The browser advances the sampled phase from a monotonic clock, synchronizes every 30 seconds, and eases small corrections over the next interval. Sun shadows switch off below the horizon. Baked vertex lighting retains its export-time appearance.
+The **Sun position** panel sets light-source azimuth clockwise from north and elevation above the horizon. **Follow server sun** reads the matching dimension through `/clock.json?dimension=0`. The Forge bridge publishes a dimension heartbeat every 100 world ticks in `maimap-bridge/clock-<dimension>.json`. Point `serve.py --bridge-dir` at that directory when it is mounted separately. The browser advances the sampled phase from a monotonic clock, synchronizes every 30 seconds, and eases small corrections over the next interval. Sun shadows switch off below the horizon. Baked vertex lighting retains its export-time appearance.
 
 Use `export.py --capture-block namespace:name --worker-game ... --area X Z WIDTH` to collect all saved instances of a registry entry. The private renderer must have the same save, installed mods, and resource pack. Position-specific vertex colors share a geometry definition when two blocks submit the same shape. The private renderer records textured triangles and quads submitted through the Minecraft tessellator in the solid and translucent tile-entity passes, including overlays on baked blocks. Direct OpenGL draws outside the tessellator are unsupported.
 
 A dated map snapshot references its own content-addressed catalog and terrain. Retain those files alongside the archived HTML to preserve old textures and models after a mod changes. Rebuild the latest catalog and refresh relevant position captures against the new pack when its appearance changes. The latest SQLite database is replaced on rebuild. New snapshots omit the live generator toggle. Archive the matching world-generation bundle separately to reproduce predictions for unexplored chunks.
 
-## Earlier Surface Atlas prototypes
+## Earlier MaiMap prototypes
 
 Open [the portable preview](preview.html) in a WebGL 2 browser. It contains five 96×96-block samples of the saved overworld. Glassworks opens on the blue-glass tower. Drag to orbit, shift-drag or right-drag to pan, and scroll to zoom. On touch screens, use one finger to orbit and two fingers to pan and zoom. Use the detail selector to compare the coarse geometry against the full model.
 
@@ -108,7 +110,7 @@ The same viewer can run on a machine without Minecraft, Java, or the world save.
 
 ## Run it
 
-From the Maimap directory, the following commands rebuild the samples and serve them on loopback.
+From the MaiMap directory, the following commands rebuild the samples and serve them on loopback.
 
 ```sh
 python3 build.py --server "$MC_SERVER" --verify-codecs --compact
@@ -220,11 +222,11 @@ A generic exporter would run against the matching Minecraft client and mod pack.
 
 ## District measurements and time snapshots
 
-The [comparison page](review/index.html) shows the two reported sites in Surface Atlas, Minecraft, and saved Dynmap imagery. The current build uses matching Minecraft client geometry for 2,196 blocks across those sites, including Ceramics, connected fences and leaves. Outside the captured positions it still uses the offline model resolver. Captures cover baked block geometry and first-frame texture pixels. Fluids, animation and custom dynamic draw calls still use separate rendering paths.
+The [comparison page](review/index.html) shows the two reported sites in MaiMap, Minecraft, and saved Dynmap imagery. The current build uses matching Minecraft client geometry for 2,196 blocks across those sites, including Ceramics, connected fences and leaves. Outside the captured positions it still uses the offline model resolver. Captures cover baked block geometry and first-frame texture pixels. Fluids, animation and custom dynamic draw calls still use separate rendering paths.
 
 The independent map server serves the latest 5,000 × 5,000 export on port 8139. The original `district-2000` serving path remains compatible with existing URLs and snapshots. The browser can generate unexplored chunks on the client. The optional server-side `/predict` route also produces a standalone 16 × 16 preview. It reads saved chunks directly and generates unexplored chunks in a disposable Forge world. Only map output is retained in `on-demand-cache`. The map process reads the installed server bridge's batched chunk notifications at `/updates.json`. With `--live-updates`, a separate worker queues dirty chunks in SQLite, waits for Anvil saves, then publishes changed geometry and overview grids. Open viewers poll the publication pointer every three seconds. Pass `--live-tints` with the export's matching block-tints.json. Position-dependent tile entity models continue to use their last render-worker capture. The optional `--players-url 'http://127.0.0.1:8123/up/world/world/{time}'` reads Dynmap's public positions. Select a name in Players to follow. Manual panning releases the camera.
 
-The Forge bridge runs on the server without a player-side installation. The same artifact has an optional client capture component for a separate render worker. With `-Dsurfaceatlas.capture=true`, write up to 128 world-space positions to `surface-atlas/capture-request.txt` in that client's working directory. The positions must be loaded. The worker writes `capture-result.json` and the referenced sprite PNGs. The standalone `capture_preview.py` displays a batch. The district builder accepts `--capture path/to/capture-result.json` and applies it at matching block positions in the saved world.
+The Forge bridge runs on the server without a player-side installation. The same artifact has an optional client capture component for a separate render worker. With `-Dmaimap.capture=true`, write up to 128 world-space positions to `maimap-capture/capture-request.txt` in that client's working directory. The positions must be loaded. The worker writes `capture-result.json` and the referenced sprite PNGs. The standalone `capture_preview.py` displays a batch. The district builder accepts `--capture path/to/capture-result.json` and applies it at matching block positions in the saved world.
 
 ```sh
 python3 district.py --server "$MC_SERVER" --size 2000 --site district-2000 \
@@ -263,7 +265,7 @@ python3 live_capture.py --site "$MAP_SITE" --world "$MC_WORLD" --game "$CAPTURE_
   --bounds 0 64 0 63 150 63 --watch
 ```
 
-Every 15 seconds the watcher compares saved tile entity data, block states and direct neighbors. It also selects blocks whose published models have directional parts, so Forge can determine joins between different block types. Restart the watcher after adding new directional model types to the catalog. After a change it stages the area in the private client, asks Forge for the geometry and queues map rebuilds. The result takes precedence over older captures. Keep the client running and reserve it for this watcher. The client uses a disposable save and needs access to its own surface-atlas directory. Keep the render state and model files beside the map archive. Remove the state marker to force a capture after a resource change. The marker tracks saved data, so purely client-side animations are sampled only when captured.
+Every 15 seconds the watcher compares saved tile entity data, block states and direct neighbors. It also selects blocks whose published models have directional parts, so Forge can determine joins between different block types. Restart the watcher after adding new directional model types to the catalog. After a change it stages the area in the private client, asks Forge for the geometry and queues map rebuilds. The result takes precedence over older captures. Keep the client running and reserve it for this watcher. The client uses a disposable save and needs access to its own maimap-capture directory. Keep the render state and model files beside the map archive. Remove the state marker to force a capture after a resource change. The marker tracks saved data, so purely client-side animations are sampled only when captured.
 
 ### Automatic recapture across the published overworld
 
@@ -273,6 +275,6 @@ Use the matching bridge build on the server and in each dedicated render client.
 python3 render_queue.py --site "$MAP_SITE" --world "$MC_WORLD" --game "$CAPTURE_GAME"
 ```
 
-Repeat `--game` with different client directories for parallelism. Use one scheduler per map. Stop the bounded watcher before switching to automatic capture. The scheduler owns the map's live render overlay. Keep it beside the live SQLite file. A private client can generate terrain in its disposable fixture when it moves. The scheduler reads the production save and writes only to Maimap and the private clients.
+Repeat `--game` with different client directories for parallelism. Use one scheduler per map. Stop the bounded watcher before switching to automatic capture. The scheduler owns the map's live render overlay. Keep it beside the live SQLite file. A private client can generate terrain in its disposable fixture when it moves. The scheduler reads the production save and writes only to MaiMap and the private clients.
 
 The bridge journals changed chunks and checks saved tile entity tags for changes that skipped the normal block callback. SQLite triggers enqueue work when the live publisher processes a saved update. The queue coalesces edits, retains work through restarts and retries failed requests. Workers compare each chunk and its neighbors against the last capture and render changed tile entities and directional models. A single writer combines results and schedules terrain publication. Existing areas refresh as edits arrive. The queue covers the current overworld export, including its clipped edge chunks. Keep the bridge journals and live database private.

@@ -25,7 +25,7 @@ public final class OrthoFixture {
                         }
                     }
                 }
-                System.out.println("[Maimap review] Orthographic camera calls: "+count);
+                System.out.println("[MaiMap review] Orthographic camera calls: "+count);
                 ClassWriter out=new ClassWriter(0);node.accept(out);return out.toByteArray();
             }
         });

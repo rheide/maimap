@@ -37,7 +37,7 @@ def positions(server,world,cameras):
     return sorted(result)
 
 def export_tints(game,output):
-    folder=game/'surface-atlas'
+    folder=game/'maimap-capture'
     output.parent.mkdir(parents=True,exist_ok=True)
     tint_request=folder/'tint-request'
     tint_request.touch()
@@ -52,8 +52,8 @@ def export_tints(game,output):
     return output
 
 def capture_batches(game,coords,snapshot=False):
-    folder=game/'surface-atlas';request=folder/'capture-request.txt'
-    if not folder.is_dir():raise ValueError('Render worker must be running with surfaceatlas.capture enabled')
+    folder=game/'maimap-capture';request=folder/'capture-request.txt'
+    if not folder.is_dir():raise ValueError('Render worker must be running with maimap.capture enabled')
     for offset in range(0,len(coords),128):
         if request.exists():raise RuntimeError('A capture request is already active')
         batch=coords[offset:offset+128]
@@ -72,7 +72,7 @@ def capture_batches(game,coords,snapshot=False):
 
 
 def capture_positions(game,coords,output,snapshot=False):
-    folder=game/'surface-atlas'
+    folder=game/'maimap-capture'
     output.parent.mkdir(parents=True,exist_ok=True)
     result=[block for batch in capture_batches(game,coords,snapshot) for block in batch]
     for name in {q['png'] for b in result for q in b['quads']}:
@@ -92,7 +92,7 @@ def visit(game,x,z,yaw=135,pitch=30):
     # Movement is supported by the explicitly configured, private saved-world fixture.
     marker='region-'+uuid.uuid4().hex
     screenshot=game/'screenshots'/(marker+'.png')
-    folder=game/'surface-atlas'
+    folder=game/'maimap-capture'
     request=folder/'capture-view.txt'
     if request.exists():raise RuntimeError('Render worker already has a pending camera request')
     with tempfile.NamedTemporaryFile('w',dir=folder,delete=False) as draft:
@@ -285,7 +285,7 @@ def capture_groups(world,game,bounds,names,output,billboards=False,flowing=False
                 placements.append([*pos,seen[key]])
         for name in images:
             if Path(name).name!=name:raise ValueError('Unexpected sprite path')
-            shutil.copyfile(game/'surface-atlas'/name,directory/name)
+            shutil.copyfile(game/'maimap-capture'/name,directory/name)
         (directory/'models.json').write_text(json.dumps(templates,separators=(',',':')))
         file=directory/'capture.json'
         file.write_text(json.dumps({'models':'models.json','placements':placements},separators=(',',':')))

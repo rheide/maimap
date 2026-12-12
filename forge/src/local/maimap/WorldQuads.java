@@ -1,4 +1,4 @@
-package local.surfaceatlas;
+package local.maimap;
 
 import java.io.IOException;
 import java.lang.reflect.Field;

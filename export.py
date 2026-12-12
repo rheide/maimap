@@ -207,7 +207,7 @@ def main():
             files['pack/forge.jar']=forge
             for folder in ('mods','libraries'):
                 for f in sorted((root/folder).rglob('*.jar')):
-                    if folder=='mods' and f.name.lower().startswith(('dynmap','surfaceatlas-bridge')):continue
+                    if folder=='mods' and f.name.lower().startswith(('dynmap','maimap','surfaceatlas-bridge')):continue
                     files['pack/'+f.relative_to(root).as_posix()]=f
             for relative in [*PACK_CONFIG,*args.config]:
                 cfg=(root/'config'/relative).resolve()
@@ -270,7 +270,7 @@ def write_page(output,vm,vanilla_bundle='vanilla.maimap',public=False):
     # All executable scripts are included in this HTML so file:// works offline.
     page=template.replace('<header>',form+'<header>').replace('/*DATASET*/','{"scenes":[],"materials":[],"images":[],"seedMode":true}').replace('/*VIEWER*/',(HERE/'viewer.js').read_text().replace('init().catch(fail);','')+'\n'+scripts)
     encoded=base64.b64encode(vm+b'\n'+worker.encode()).decode()
-    page=page.replace('/*WORKER_BASE64*/',encoded).replace('Surface Atlas','Maimap')
+    page=page.replace('/*WORKER_BASE64*/',encoded)
     if public:page=page.replace('"seedMode":true','"seedMode":true,"publicVanilla":true')
     (output/'index.html').write_text(page)
     if public:return

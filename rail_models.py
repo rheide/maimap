@@ -173,7 +173,7 @@ def export_paths(world,packs,bounds,game,output):
             c=chunk(world,x//16,z//16)
             d=next((t.get('instanceData') for t in c['TileEntities'] if (t['x'],t['y'],t['z'])==parent),None) if c else None
         if d and 'info' in d:anchors[parent]=d['info']
-    folder=game/'surface-atlas'
+    folder=game/'maimap-capture'
     request=folder/'rail-path-request.json'
     if request.exists():raise RuntimeError('The rail render worker is busy')
     with tempfile.NamedTemporaryFile('w',dir=folder,delete=False) as draft:

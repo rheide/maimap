@@ -1,4 +1,4 @@
-package local.surfaceatlas;
+package local.maimap;
 
 import java.awt.image.BufferedImage;
 import java.io.*;
@@ -68,7 +68,7 @@ final class SpecialQuads extends WorldVertexBufferUploader {
         GlStateManager.glGetTexImage(3553,0,0x80E1,0x8367,data);
         byte[] raw=new byte[bytes.capacity()];bytes.get(raw);
         String file=UUID.nameUUIDFromBytes(raw)+"-"+w+"x"+h+".png";
-        Path path=Paths.get("surface-atlas").resolve(file);
+        Path path=Paths.get("maimap-capture").resolve(file);
         if(!Files.exists(path)){
             int[] pixels=new int[w*h];data.get(pixels);
             BufferedImage image=new BufferedImage(w,h,BufferedImage.TYPE_INT_ARGB);

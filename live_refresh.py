@@ -312,7 +312,7 @@ def main():
         if not db.execute('select 1 from base').fetchone():
             db.execute('insert into base values(?)',(engine.scene.get('exportStarted',int(site.with_suffix('.json').stat().st_mtime*1000)-600000),));db.commit()
         since=db.execute('select stamp from base').fetchone()[0]
-        journal=(args.bridge_dir or args.server/'surface-atlas')/'updates.tsv'
+        journal=(args.bridge_dir or args.server/'maimap-bridge')/'updates.tsv'
         while True:
             try:
                 if args.rotate_bridge_journals:consume(db,journal.parent,engine.scene,since,time.time(),read_events)

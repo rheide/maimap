@@ -333,7 +333,7 @@ def main():
             http=stack.enter_context(ThreadingHTTPServer((address,args.port),handler))
             http.players=players
             http.predictions=predictions
-            http.bridge=args.bridge_dir or (args.generator_root/'surface-atlas' if args.generator_root else None)
+            http.bridge=args.bridge_dir or (args.generator_root/'maimap-bridge' if args.generator_root else None)
             selector.register(http,EVENT_READ)
             print(f'Listening on http://{address}:{http.server_port}/',flush=True)
         try:

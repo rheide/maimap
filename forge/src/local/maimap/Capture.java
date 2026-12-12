@@ -1,4 +1,4 @@
-package local.surfaceatlas;
+package local.maimap;
 
 import com.google.gson.Gson;
 import java.nio.charset.StandardCharsets;
@@ -40,7 +40,7 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 /** Loads only in an explicitly enabled renderer client. Player clients need no bridge. */
 public final class Capture {
-    private static final Path ROOT = Paths.get("surface-atlas");
+    private static final Path ROOT = Paths.get("maimap-capture");
     private int ticks;
     private static WorldQuads dispatcher;
     private static final Set<String> exportedSprites = new HashSet<>();
@@ -131,7 +131,7 @@ public final class Capture {
 
     // Only available in an explicitly configured standalone render worker.
     private void fixture(Minecraft mc) throws IOException {
-        String world = System.getProperty("surfaceatlas.fixture");
+        String world = System.getProperty("maimap.fixture");
         if (world==null) return;
         if (!openedFixture && mc.currentScreen instanceof GuiMainMenu) {
             openedFixture=true;
@@ -175,12 +175,12 @@ public final class Capture {
     public void tick(TickEvent.ClientTickEvent event) {
         if (event.phase!=TickEvent.Phase.END || ++ticks%10!=0) return;
         Minecraft minecraft = Minecraft.getMinecraft();
-        try { fixture(minecraft); } catch (Exception error) { System.err.println("[Surface Atlas] "+error); }
+        try { fixture(minecraft); } catch (Exception error) { System.err.println("[MaiMap] "+error); }
         RailPaths.poll(minecraft,ROOT);
         Path tintRequest=ROOT.resolve("tint-request");
         if(minecraft.player!=null && Files.isRegularFile(tintRequest)) {
             try { exportTints(minecraft,ROOT.resolve("block-tints.json"));Files.delete(tintRequest); }
-            catch(IOException failure) { System.err.println("[Surface Atlas] "+failure); }
+            catch(IOException failure) { System.err.println("[MaiMap] "+failure); }
         }
         Path request = ROOT.resolve("capture-request.txt");
         if (minecraft.world==null || !Files.isRegularFile(request)) return;
@@ -204,19 +204,19 @@ public final class Capture {
             publish(new Gson().toJson(result));
         } catch (Exception failure) {
             try { publish(new Gson().toJson(Collections.singletonMap("error",failure.toString()))); }
-            catch (IOException error) { System.err.println("[Surface Atlas] "+error); }
+            catch (IOException error) { System.err.println("[MaiMap] "+error); }
         } finally {
             // A client-only tile must never tick after the fixture server
             // restores its own block state, including after a partial batch.
             for (BlockPos pos:staged) minecraft.world.removeTileEntity(pos);
-            try { Files.deleteIfExists(request); } catch (IOException error) { System.err.println("[Surface Atlas] "+error); }
+            try { Files.deleteIfExists(request); } catch (IOException error) { System.err.println("[MaiMap] "+error); }
         }
     }
 
     // Stage a saved neighborhood in the private client world before asking Forge
     // for extended states. Never apply these packets to the integrated server.
     private static void applySnapshot(Minecraft mc, Path path, List<BlockPos> staged) throws IOException {
-        if (System.getProperty("surfaceatlas.fixture")==null || mc.getIntegratedServer()==null)
+        if (System.getProperty("maimap.fixture")==null || mc.getIntegratedServer()==null)
             throw new IOException("A private fixture is required");
         List<String> lines=Files.readAllLines(path,StandardCharsets.UTF_8);
         for (String line:lines) {
@@ -257,7 +257,7 @@ public final class Capture {
         result.put("renderType",stored.getRenderType().name());
         List<Object> faces = new ArrayList<>();
         result.put("quads",faces);
-        if (Boolean.getBoolean("surfaceatlas.worldquads")) {
+        if (Boolean.getBoolean("maimap.worldquads")) {
             try {
                 if (dispatcher==null) dispatcher=new WorldQuads(mc);
                 // Let the installed terrain dispatcher handle registered render types.

@@ -1,6 +1,6 @@
-# Maimap
+# MaiMap
 
-Maimap turns a Minecraft Forge 1.12.2 world into a 3D surface map you can open in a browser. It includes its own web server. You can publish an existing save first and add the server-side bridge later if you want the map to follow edits.
+MaiMap turns a Minecraft Forge 1.12.2 world into a 3D surface map you can open in a browser. It includes its own web server. You can publish an existing save first and add the server-side bridge later if you want the map to follow edits.
 
 ## Try the static demo
 
@@ -22,7 +22,7 @@ The experimental [Linux x86-64 build](TECHNICAL.md#build-the-all-in-one-jar) inc
 2. Set `clientJar` to your local Minecraft 1.12.2 client JAR for vanilla textures if you don't have the standard launcher or Prism installation. The server's installed mods supply additional assets. Some custom client-rendered models need a separate capture.
 3. Open [the local map](http://127.0.0.1:8139/). The initial map covers 512 × 512 blocks around spawn. The waiting page refreshes automatically. To share it on a trusted LAN, set `bind` to the server's LAN address and open that address in your browser. Choose a free `port` if another preview is running.
 
-**Start with Forge.** While the server is stopped, put `maimap.jar` in `mods/` and remove the lightweight `surfaceatlas-bridge.jar` if present. They have the same mod ID. Leave `mode=hosted`. Forge starts and stops the map with the dedicated server.
+**Start with Forge.** While the server is stopped, put `maimap.jar` in `mods/` and remove any lightweight bridge JAR first, including older `surfaceatlas-bridge.jar` builds. They have the same mod ID. Leave `mode=hosted`. Forge starts and stops the map with the dedicated server.
 
 **Run independently.** From the server directory, run the following command with the path to the built JAR.
 
@@ -32,21 +32,21 @@ java -jar /path/to/maimap.jar
 
 For live edits in this mode, install the same JAR in Forge and set `mode=bridge` so only the independent process serves the map. Set `world` to the save folder if it isn't called `world`. You can also supply a different properties file as the last command argument.
 
-**Connect the bridge.** Set `bridgeDir` to a shared folder for chunk save notifications and dimension clocks. The default is `surface-atlas` under the server directory. On a second machine, mount that folder read/write and set `bridgeDir` to the mount path in the independent process's properties file. Give the renderer read access to the save and mod files too. Only one renderer should consume the journal. No bridge network port is needed.
+**Connect the bridge.** Set `bridgeDir` to a shared folder for chunk save notifications and dimension clocks. The default is `maimap-bridge` under the server directory. On a second machine, mount that folder read/write and set `bridgeDir` to the mount path in the independent process's properties file. Give the renderer read access to the save and mod files too. Only one renderer should consume the journal. No bridge network port is needed.
 
-**Reuse a map.** Set `existingSite` to the published overworld directory containing `index.html`, with matching `.sqlite` and `.json` files beside that directory. Stop the previous updater first. Maimap uses the existing bounds and history, replaces the viewer on startup and disables generation. Leave this blank for a new map. Use a comma-separated list in `bind` to listen on multiple local addresses.
+**Choose a map folder.** Set `dataDir` to an empty directory for a new map or to your existing map directory to continue using its terrain and history. The default is `maimap`. For a map built with the command-line tools, point to the folder containing `index.html` and leave its matching SQLite database and JSON report alongside it. Stop any other updater first.
 
-Changes take effect on restart. To change the map bounds, set `centerX`, `centerZ` and `size` and choose a fresh `data` folder. The default database is `maimap/overworld.sqlite`. Set `hourlyHistory=true` to keep hourly snapshots and roll older ones up to daily.
+`centerX`, `centerZ` and `size` apply only when creating a map. Choose a new folder to change the bounds. Set `hourlyHistory=true` to keep hourly snapshots and roll older ones up to daily. Use a comma-separated list in `bind` to listen on multiple local addresses. Configuration changes take effect on restart.
 
 ## Run from source
 
-The following steps are an alternative for running Maimap with your own Python installation.
+The following steps are an alternative for running MaiMap with your own Python installation.
 
 ## 1. Generate your first map
 
-On the Linux machine that will build the map, use Python 3.11 or newer. Give it access to the Minecraft server directory, including the save and installed mods. For vanilla textures, make the Minecraft 1.12.2 client JAR available to the account running Maimap at `~/.minecraft/versions/1.12.2/1.12.2.jar`. Standard Linux Prism Launcher installations are also detected.
+On the Linux machine that will build the map, use Python 3.11 or newer. Give it access to the Minecraft server directory, including the save and installed mods. For vanilla textures, make the Minecraft 1.12.2 client JAR available to the account running MaiMap at `~/.minecraft/versions/1.12.2/1.12.2.jar`. Standard Linux Prism Launcher installations are also detected.
 
-From the Maimap repository, set these paths. Change `world` if your save uses a different folder name.
+From the MaiMap repository, set these paths. Change `world` if your save uses a different folder name.
 
 ```sh
 export MC_SERVER="$HOME/minecraft-server"
@@ -76,14 +76,14 @@ Open [the map on this machine](http://127.0.0.1:8139/). Drag to pan, right-drag 
 
 ## 3. Connect live updates to Minecraft (optional)
 
-1. Get the built `surfaceatlas-bridge.jar`. In a built Maimap checkout it lives at `forge/surfaceatlas-bridge.jar`. For a fresh source checkout, follow [building the bridge](TECHNICAL.md#build-the-forge-bridge).
+1. Get the built `maimap-bridge.jar`. In a built MaiMap checkout it lives at `forge/maimap-bridge.jar`. For a fresh source checkout, follow [building the bridge](TECHNICAL.md#build-the-forge-bridge).
 2. Stop the Forge server normally, copy the JAR into its `mods/` folder, and restart Forge. Only the server operator installs the bridge. Players can join with their usual clients.
-3. Stop the static map server from step 2. From the same Maimap directory and shell, start it again with live updates enabled.
+3. Stop the static map server from step 2. From the same MaiMap directory and shell, start it again with live updates enabled.
 
 ```sh
 python3 serve.py --site "$MAP_SITE" --port 8139 \
   --generator-root "$MC_SERVER" --live-world "$MC_WORLD" \
-  --bridge-dir "$MC_SERVER/surface-atlas" --live-updates
+  --bridge-dir "$MC_SERVER/maimap-bridge" --live-updates
 ```
 
 Reload the map once. After you change a block and Minecraft saves its chunk, an open browser refreshes the affected terrain. To check the connection, open [the bridge clock](http://127.0.0.1:8139/clock.json?dimension=0) and look for `"connected": true` while the overworld is running. For a map process on a separate machine, point the paths at mounted server files so it can read the current save, mods, and bridge journals.
@@ -102,6 +102,6 @@ For the seed explorer, modded block captures, screenshot commands, storage measu
 
 ## License
 
-Maimap’s original source code, documentation, and assets are licensed under [Creative Commons Attribution 4.0 International](LICENSE) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). If you share or adapt them, credit the Maimap contributors, link to the license, and indicate whether you made changes.
+MaiMap’s original source code, documentation, and assets are licensed under [Creative Commons Attribution 4.0 International](LICENSE) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). If you share or adapt them, credit the MaiMap contributors, link to the license, and indicate whether you made changes.
 
 Third-party components, including Minecraft and mod textures and models in the demo, retain their own terms. The project license grants no rights to third-party trademarks.

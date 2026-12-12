@@ -33,7 +33,7 @@ async function openRemoteBundle(path,signal){
 }
 async function openBundle(blob){
     const prefix=new Uint8Array(await blob.slice(0,12).arrayBuffer());
-    if(decoder.decode(prefix.slice(0,8))!=='MAIMAP01')throw Error('Choose an exported Maimap bundle.');
+    if(decoder.decode(prefix.slice(0,8))!=='MAIMAP01')throw Error('Choose an exported MaiMap bundle.');
     const length=new DataView(prefix.buffer).getUint32(8,true);
     if(length>32*1024*1024||length>blob.size-12)throw Error('Invalid bundle directory.');
     const {metadata,files}=JSON.parse(await blob.slice(12,length+12).text());

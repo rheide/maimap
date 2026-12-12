@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export an isometric PNG from a published Maimap district."""
+"""Export an isometric PNG from a published MaiMap district."""
 import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -50,7 +50,7 @@ def overworld_sun(ticks):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--site', type=Path, default=os.getenv('MAP_SITE'), help='published district directory (or set MAP_SITE)')
-    parser.add_argument('--view', help='use the camera and sun settings from a Maimap URL')
+    parser.add_argument('--view', help='use the camera and sun settings from a MaiMap URL')
     parser.add_argument('--center', nargs=3, type=float, metavar=('X','Y','Z'))
     parser.add_argument('--tiles', nargs=2, type=int, metavar=('W','H'), help='half-extents in 128-pixel tiles, as in gen-surface-pic')
     parser.add_argument('--zoom', type=int, choices=range(0,9), help='0 is 16 pixels per block, each level halves resolution')
@@ -70,7 +70,7 @@ def main():
     if not (site/'index.html').is_file():parser.error(f'No index.html in {site}')
     source=(site/'index.html').read_text()
     match=re.search(r'<script id="data" type="application/json">(.*?)</script>',source,re.S)
-    if not match:parser.error('site has no embedded Maimap dataset')
+    if not match:parser.error('site has no embedded MaiMap dataset')
     data=json.loads(match[1])
     if not data['scenes'] or not data['scenes'][0].get('tiles'):parser.error('--site must contain a published tiled district')
     scene=data['scenes'][0]

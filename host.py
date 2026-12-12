@@ -35,7 +35,7 @@ class SavedHandler(Handler):
         if route in ('/','/index.html'):
             if not self.server.ready:
                 return self.send_body(b'<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=5>'
-                    b'<title>Maimap</title><p>Waiting for saved terrain or building the first map. '
+                    b'<title>MaiMap</title><p>Waiting for saved terrain or building the first map. '
                     b'This page refreshes automatically.</p>',503)
             route='/index.html'
         if route.startswith('/timeline/') and DATE.fullmatch(route[10:]):
@@ -78,8 +78,48 @@ def history(stop,site,hours):
                 cleanup(site,now,hours,True)
                 previous=now.hour
         except Exception as error:
-            print('[Maimap] History retry:',error,flush=True)
+            print('[MaiMap] History retry:',error,flush=True)
         stop.wait(60)
+
+
+def map_directory(options,world):
+    """Lock one map. Accept older flat exports without moving their sidecar files."""
+    # Read previous releases' properties when upgrading an existing installation.
+    directory=options.get('dataDir',options.get('existingSite') or options.get('data','maimap'))
+    if not directory:raise ValueError('Empty dataDir')
+    base=Path(directory).resolve()
+    if base==world or world in base.parents:raise ValueError('Keep dataDir outside the save')
+    base.mkdir(parents=True,exist_ok=True)
+    flat=(base/'index.html').is_file()
+    site=base if flat else base/'overworld'
+    if site.is_symlink():raise ValueError('Invalid map directory')
+    marker=base/'maimap.json'
+    existing=(site/'index.html').is_file()
+    if existing:
+        for file in (site.with_suffix('.sqlite'),site.with_suffix('.json')):
+            if not file.is_file():raise ValueError(f'Missing map file {file}')
+    elif not marker.exists() and any(base.iterdir()):
+        raise ValueError('Expected an empty dataDir or a MaiMap map')
+    if flat:
+        lock=site.with_suffix('.host.lock').open('a')
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    else:
+        lock=marker.open('a+')
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            lock.seek(0)
+            old=lock.read()
+            if old:
+                settings=json.loads(old)
+                if settings.get('config',settings)['world']!=str(world):
+                    raise ValueError('Different world. Choose another dataDir.')
+            else:
+                json.dump(dict(world=str(world)),lock)
+                lock.flush()
+        except Exception:
+            lock.close()
+            raise
+    return site,lock
 
 
 def main(options):
@@ -97,44 +137,20 @@ def main(options):
     resource.setrlimit(resource.RLIMIT_AS,(limit,limit))
     server=Path(options.get('server','.')).resolve()
     world=(server/options.get('world','world')).resolve()
-    base=Path(options.get('data','maimap')).resolve()
-    size=number('size',512,16,5000)
     workers=number('workers',1,1,2)
     live=enabled('liveUpdates','true')
     snapshots=enabled('hourlyHistory','false')
     keep=number('keepHourlyHours',48,1,87600)
     if not (world/'level.dat').is_file():raise ValueError(f'Missing save in {world}')
-    bridge=(server/options.get('bridgeDir','surface-atlas')).resolve()
+    bridge=(server/options.get('bridgeDir','maimap-bridge')).resolve()
     if bridge==world or world in bridge.parents:raise ValueError('Keep bridgeDir outside the save')
-    existing=options.get('existingSite')
-    if existing:
-        site=Path(existing).resolve(strict=True)
-        if site==world or world in site.parents:raise ValueError('Keep existingSite outside the save')
-        for file in (site/'index.html',site.with_suffix('.sqlite'),site.with_suffix('.json')):
-            if not file.is_file():raise ValueError(f'Missing existing map file {file}')
-        lock=site.with_suffix('.host.lock').open('a')
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    else:
-        if base==world or world in base.parents:raise ValueError('Use a map directory outside the save')
-        base.mkdir(parents=True,exist_ok=True)
-        marker=base/'maimap.json'
-        if not marker.exists() and any(base.iterdir()):raise ValueError('Choose an empty data directory')
-        lock=marker.open('a+')
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        lock.seek(0)
-        config=dict(world=str(world),size=size,x=options.get('centerX','spawn'),z=options.get('centerZ','spawn'))
-        old=lock.read()
-        if old:
-            settings=json.loads(old)
-            if settings['config']!=config:raise ValueError('World or bounds changed. Choose another data directory.')
-            cx,cz=settings['center']
-        else:
-            spawn=level(world)['Data']
-            cx,cz=[int(spawn['Spawn'+axis.upper()] if config[axis]=='spawn' else config[axis]) for axis in 'xz']
-            json.dump(dict(config=config,center=[cx,cz]),lock)
-            lock.flush()
-        site=base/'overworld'
-    if site.is_symlink():raise ValueError('Invalid map directory')
+    site,lock=map_directory(options,world)
+    existing=(site/'index.html').is_file()
+    if not existing:
+        size=number('size',512,16,5000)
+        spawn=level(world)['Data']
+        cx,cz=[int(spawn['Spawn'+axis] if options.get('center'+axis,'spawn')=='spawn'
+                   else options['center'+axis]) for axis in 'XZ']
     common=['--site',site,'--server',server,'--world',world]
     if options.get('clientJar'):
         os.environ['MAIMAP_CLIENT_JAR']=str(Path(options['clientJar']).resolve(strict=True))
@@ -161,10 +177,10 @@ def main(options):
             servers.append(http)
             Thread(target=http.serve_forever,daemon=True).start()
             stack.callback(http.shutdown)
-            print(f'[Maimap] Serving saved terrain on {address}:{port}',flush=True)
+            print(f'[MaiMap] Serving saved terrain on {address}:{port}',flush=True)
         try:
             entry=site/'index.html'
-            if not existing and not entry.exists():
+            if not existing:
                 bounds=(world,cx-size//2,cz-size//2,size,size,False)
                 while not any(existing_tasks([bounds])):
                     if stop.wait(10):return

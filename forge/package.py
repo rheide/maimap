@@ -24,8 +24,8 @@ def package(runtime):
                     bundle.write(path,rel)
             for name in [m+'.py' for m in MODULES]+['viewer.html','viewer.js']:
                 bundle.write(HERE.parent/name,name)
-        with ZipFile(HERE/'surfaceatlas-bridge.jar') as bridge, ZipFile(HERE/'maimap.jar','w') as jar:
-            jar.writestr('META-INF/MANIFEST.MF','Manifest-Version: 1.0\r\nMain-Class: local.surfaceatlas.MapService\r\n\r\n')
+        with ZipFile(HERE/'maimap-bridge.jar') as bridge, ZipFile(HERE/'maimap.jar','w') as jar:
+            jar.writestr('META-INF/MANIFEST.MF','Manifest-Version: 1.0\r\nMain-Class: local.maimap.MapService\r\n\r\n')
             for name in bridge.namelist():
                 if name!='META-INF/MANIFEST.MF':jar.writestr(name,bridge.read(name))
             jar.write(HERE/'maimap.properties','maimap.properties')

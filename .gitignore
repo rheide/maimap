@@ -51,3 +51,10 @@ sprites-*.bin.gz
 *.live-render.json.gz
 *.live-render.state
 *.render.lock
+
+# MaiMap runtime directories and hosted map locks
+/maimap/
+/maimap-bridge/
+/maimap-capture/
+/.maimap-runtime-*/
+*.host.lock
