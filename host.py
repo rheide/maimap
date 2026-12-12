@@ -1,4 +1,5 @@
 """Saved-world service for the Forge bundle and java -jar."""
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import fcntl
 from functools import partial
@@ -103,25 +104,36 @@ def main(options):
     snapshots=enabled('hourlyHistory','false')
     keep=number('keepHourlyHours',48,1,87600)
     if not (world/'level.dat').is_file():raise ValueError(f'Missing save in {world}')
-    if base==world or world in base.parents:raise ValueError('Use a map directory outside the save')
-    base.mkdir(parents=True,exist_ok=True)
-    marker=base/'maimap.json'
-    if not marker.exists() and any(base.iterdir()):raise ValueError('Choose an empty data directory')
-    lock=marker.open('a+')
-    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    lock.seek(0)
-    config=dict(world=str(world),size=size,x=options.get('centerX','spawn'),z=options.get('centerZ','spawn'))
-    old=lock.read()
-    if old:
-        settings=json.loads(old)
-        if settings['config']!=config:raise ValueError('World or bounds changed. Choose another data directory.')
-        cx,cz=settings['center']
+    bridge=(server/options.get('bridgeDir','surface-atlas')).resolve()
+    if bridge==world or world in bridge.parents:raise ValueError('Keep bridgeDir outside the save')
+    existing=options.get('existingSite')
+    if existing:
+        site=Path(existing).resolve(strict=True)
+        if site==world or world in site.parents:raise ValueError('Keep existingSite outside the save')
+        for file in (site/'index.html',site.with_suffix('.sqlite'),site.with_suffix('.json')):
+            if not file.is_file():raise ValueError(f'Missing existing map file {file}')
+        lock=site.with_suffix('.host.lock').open('a')
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     else:
-        spawn=level(world)['Data']
-        cx,cz=[int(spawn['Spawn'+axis.upper()] if config[axis]=='spawn' else config[axis]) for axis in 'xz']
-        json.dump(dict(config=config,center=[cx,cz]),lock)
-        lock.flush()
-    site=base/'overworld'
+        if base==world or world in base.parents:raise ValueError('Use a map directory outside the save')
+        base.mkdir(parents=True,exist_ok=True)
+        marker=base/'maimap.json'
+        if not marker.exists() and any(base.iterdir()):raise ValueError('Choose an empty data directory')
+        lock=marker.open('a+')
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        lock.seek(0)
+        config=dict(world=str(world),size=size,x=options.get('centerX','spawn'),z=options.get('centerZ','spawn'))
+        old=lock.read()
+        if old:
+            settings=json.loads(old)
+            if settings['config']!=config:raise ValueError('World or bounds changed. Choose another data directory.')
+            cx,cz=settings['center']
+        else:
+            spawn=level(world)['Data']
+            cx,cz=[int(spawn['Spawn'+axis.upper()] if config[axis]=='spawn' else config[axis]) for axis in 'xz']
+            json.dump(dict(config=config,center=[cx,cz]),lock)
+            lock.flush()
+        site=base/'overworld'
     if site.is_symlink():raise ValueError('Invalid map directory')
     common=['--site',site,'--server',server,'--world',world]
     if options.get('clientJar'):
@@ -134,34 +146,46 @@ def main(options):
     Thread(target=parent,daemon=True).start()
     for sig in (signal.SIGINT,signal.SIGTERM):
         signal.signal(sig,lambda *_:stop.set())
-    address=(options.get('bind','127.0.0.1'),number('port',8139,1,65535))
-    with ThreadingHTTPServer(address,partial(SavedHandler,directory=str(site))) as http:
-        http.predictions=None
-        http.bridge=server/'surface-atlas'
-        http.players=PlayerFeed(options['playersUrl'],options.get('playersWorld','world'),0) if options.get('playersUrl') else None
-        http.ready=False
-        Thread(target=http.serve_forever,daemon=True).start()
-        print(f'[Maimap] Serving saved terrain on {address[0]}:{address[1]}',flush=True)
+    port=number('port',8139,1,65535)
+    addresses=[v.strip() for v in options.get('bind','127.0.0.1').split(',')]
+    if not all(addresses):raise ValueError('Empty bind address')
+    players=PlayerFeed(options['playersUrl'],options.get('playersWorld','world'),0) if options.get('playersUrl') else None
+    with ExitStack() as stack:
+        servers=[]
+        for address in addresses:
+            http=stack.enter_context(ThreadingHTTPServer((address,port),partial(SavedHandler,directory=str(site))))
+            http.predictions=None
+            http.bridge=bridge
+            http.players=players
+            http.ready=False
+            servers.append(http)
+            Thread(target=http.serve_forever,daemon=True).start()
+            stack.callback(http.shutdown)
+            print(f'[Maimap] Serving saved terrain on {address}:{port}',flush=True)
         try:
             entry=site/'index.html'
-            if not entry.exists():
+            if not existing and not entry.exists():
                 bounds=(world,cx-size//2,cz-size//2,size,size,False)
                 while not any(existing_tasks([bounds])):
                     if stop.wait(10):return
                 if not run_worker(stop,'district.py',common+['--saved-only','--center',cx,cz,'--size',size,'--workers',workers]):return
             data=json.loads(DATA.search(entry.read_text())[2])
-            if not data['scenes'][0].get('savedOnly'):raise ValueError('Expected a saved-only map')
+            if len(data['scenes'])!=1 or data['scenes'][0].get('dimension',0)!=0:
+                raise ValueError('Expected a single overworld map')
+            data['scenes'][0]['predict']=False
+            if not existing and not data['scenes'][0].get('savedOnly'):raise ValueError('Expected a saved-only map')
             data['liveUpdates']=live
             html=(HERE/'viewer.html').read_text().replace('/*VIEWER*/',(HERE/'viewer.js').read_text())
             publish(entry,html.replace('/*DATASET*/',compact(data)).encode())
-            http.ready=True
+            del data,html
+            for http in servers:http.ready=True
             if snapshots:Thread(target=history,args=(stop,site,keep),daemon=True).start()
             if live:
-                run_worker(stop,'live_refresh.py',common+['--rotate-bridge-journals'])
+                run_worker(stop,'live_refresh.py',common+['--bridge-dir',bridge,'--saved-reads','--rotate-bridge-journals'])
             else:stop.wait()
         finally:
             stop.set()
-            http.shutdown()
+
 
 
 if __name__=='__main__':

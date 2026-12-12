@@ -201,7 +201,7 @@ class Rebuilder:
             for bx in range((x-sx)//128,(x+width-1-sx)//128+1):
                 for bz in range((z-sz)//128,(z+depth-1-sz)//128+1):
                     c.capture_positions.update(self.position_captures.get((sx+128*bx,sz+128*bz),{}))
-            saved=saved_chunks(self.world,x,z,width,depth) if saved_only else None
+            saved=saved_chunks(self.world,x,z,width,depth) if saved_only or getattr(self,"saved_reads",False) else None
             area=Area(self.world,x,z,128,c,LocalReads(saved),width=width,depth=depth,air_reach=10)
             coverage=area.overview_coverage()
             mask={(a,b) for a in range(width) for b in range(depth) if coverage[(b+1)*130+a+1]
@@ -295,11 +295,13 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     for arg in ('site','server'):p.add_argument('--'+arg,type=Path,required=True)
     p.add_argument('--world',type=Path);p.add_argument('--bridge-dir',type=Path);p.add_argument('--tints',type=Path)
+    p.add_argument('--saved-reads',action='store_true',help='Skip missing chunk slots even in previously generated maps')
     p.add_argument('--rotate-bridge-journals',action='store_true',help='Own the shared bridge spool and bound raw event retention')
     args=p.parse_args();site=args.site.resolve()
     with site.with_suffix('.live.lock').open('w') as lock,closing(sqlite3.connect(site.with_suffix('.live.sqlite'))) as db:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         engine=Rebuilder(site,args.server,args.world or args.server/'world',args.tints)
+        engine.saved_reads=args.saved_reads
         engine.data['liveUpdates']=True
         entry=site/'index.html'
         initial=DATA.sub(lambda m:m[1]+compact(engine.data)+m[3],engine.html,count=1)
@@ -326,5 +328,6 @@ def main():
                 traceback.print_exc()
                 # Reopen the last committed manifest before retrying the durable queue.
                 engine=Rebuilder(site,args.server,args.world or args.server/'world',args.tints)
+                engine.saved_reads=args.saved_reads
             time.sleep(3)
 if __name__=='__main__':main()

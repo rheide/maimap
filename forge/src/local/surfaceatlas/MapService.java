@@ -12,7 +12,7 @@ import java.util.zip.*;
 public final class MapService {
     private static final String PAYLOAD="/maimap-runtime.zip";
     private final File config;
-    private final File save;
+    private File save;
     private final Properties options=new Properties();
     private volatile Process child;
     private volatile boolean stopping;
@@ -20,7 +20,7 @@ public final class MapService {
 
     private MapService(File file,File world) { config=file;save=world; }
 
-    private boolean configure() throws IOException {
+    private void configure() throws IOException {
         Path path=config.toPath().toAbsolutePath();
         if (!Files.exists(path)) {
             Files.createDirectories(path.getParent());
@@ -31,25 +31,34 @@ public final class MapService {
         try(Reader in=Files.newBufferedReader(path,StandardCharsets.UTF_8)){options.load(in);}
         String mode=options.getProperty("mode","hosted").trim();
         if (!mode.equals("bridge") && !mode.equals("hosted"))throw new IOException("Invalid mode in "+path);
-        return save==null || mode.equals("hosted");
+        bridgeDir();
     }
 
-    static MapService launch(File world) {
-        // The lightweight bridge build deliberately has no bundled payload.
-        if (MapService.class.getResource(PAYLOAD)==null)return null;
-        MapService service=new MapService(new File("config/maimap.properties"),world);
+    static MapService configured() throws IOException {
+        MapService service=new MapService(new File("config/maimap.properties"),null);
+        service.configure();
+        return service;
+    }
+
+    Path bridgeDir(){
+        String path=options.getProperty("bridgeDir","surface-atlas").trim();
+        if(path.isEmpty())throw new IllegalArgumentException("Empty bridgeDir");
+        return Paths.get(path).toAbsolutePath().normalize();
+    }
+
+    void launch(File world) {
+        if(!options.getProperty("mode","hosted").trim().equals("hosted"))return;
+        save=world;
         try {
-            if(!service.configure())return null;
-            service.thread=new Thread(()->{
+            thread=new Thread(()->{
                 try {
-                    int code=service.run();
-                    if(!service.stopping)System.err.println("[Maimap] Map process exited with status "+code);
+                    int code=run();
+                    if(!stopping)System.err.println("[Maimap] Map process exited with status "+code);
                 }catch(Exception e){System.err.println("[Maimap] Cannot start map: "+e);}
             },"Maimap supervisor");
-            service.thread.setDaemon(true);
-            service.thread.start();
-            return service;
-        } catch(Exception e) {System.err.println("[Maimap] "+e);return null;}
+            thread.setDaemon(true);
+            thread.start();
+        } catch(Exception e) {System.err.println("[Maimap] "+e);}
     }
 
     private int run() throws Exception {

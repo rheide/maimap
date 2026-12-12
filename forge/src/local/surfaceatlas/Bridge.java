@@ -48,7 +48,7 @@ public final class Bridge implements IWorldEventListener {
 
     @Mod.EventHandler
     public void ready(net.minecraftforge.fml.common.event.FMLServerStartedEvent event) {
-        if(overworld!=null)map=MapService.launch(overworld);
+        if(map!=null && overworld!=null)map.launch(overworld);
     }
 
     @Mod.EventHandler
@@ -66,7 +66,16 @@ public final class Bridge implements IWorldEventListener {
     @Mod.EventHandler
     public void start(FMLInitializationEvent event) {
         if (event.getSide().isServer()) {
-            if(bundled)journal=new SaveJournal(events.getParent());
+            if(bundled){
+                try{
+                    map=MapService.configured();
+                    journal=new SaveJournal(map.bridgeDir());
+                    System.out.println("[Maimap] Bridge directory: "+map.bridgeDir());
+                }catch(IOException | RuntimeException e){
+                    System.err.println("[Maimap] Bridge disabled: "+e);
+                    return;
+                }
+            }
             MinecraftForge.EVENT_BUS.register(this);
             return;
         }

@@ -32,6 +32,10 @@ java -jar /path/to/maimap.jar
 
 For live edits in this mode, install the same JAR in Forge and set `mode=bridge` so only the independent process serves the map. Set `world` to the save folder if it isn't called `world`. You can also supply a different properties file as the last command argument.
 
+**Connect the bridge.** Set `bridgeDir` to a shared folder for chunk save notifications and dimension clocks. The default is `surface-atlas` under the server directory. On a second machine, mount that folder read/write and set `bridgeDir` to the mount path in the independent process's properties file. Give the renderer read access to the save and mod files too. Only one renderer should consume the journal. No bridge network port is needed.
+
+**Reuse a map.** Set `existingSite` to the published overworld directory containing `index.html`, with matching `.sqlite` and `.json` files beside that directory. Stop the previous updater first. Maimap uses the existing bounds and history, replaces the viewer on startup and disables generation. Leave this blank for a new map. Use a comma-separated list in `bind` to listen on multiple local addresses.
+
 Changes take effect on restart. To change the map bounds, set `centerX`, `centerZ` and `size` and choose a fresh `data` folder. The default database is `maimap/overworld.sqlite`. Set `hourlyHistory=true` to keep hourly snapshots and roll older ones up to daily.
 
 ## Run from source
