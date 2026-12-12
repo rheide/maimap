@@ -1833,7 +1833,9 @@ async function checkLiveTiles(){
         const {revision}=await res.json();
         if(!revision||revision===liveRevision||!/^live-[0-9a-f]{64}\.json\.gz$/.test(revision))return;
         const patch=JSON.parse(new TextDecoder().decode(await catalogBuffer(revision)));
-        if(JSON.stringify(patch.catalogFiles)!==JSON.stringify(data.catalogFiles)){
+        const known=active.savedOnly && new Set(active.tiles.map(t=>t.x+','+t.z));
+        if((known && Object.keys(patch.tiles).some(k=>!known.has(k))) ||
+           JSON.stringify(patch.catalogFiles)!==JSON.stringify(data.catalogFiles)){
             syncCameraUrl();location.reload();return;
         }
         const changed=[];

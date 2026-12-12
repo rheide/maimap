@@ -1,0 +1,168 @@
+"""Saved-world service for the Forge bundle and java -jar."""
+from datetime import datetime, timezone
+import fcntl
+from functools import partial
+import json
+import os
+from pathlib import Path
+import resource
+import signal
+import subprocess
+import sys
+from threading import Event, Thread
+from urllib.parse import urlsplit
+
+from anvil import level
+from district import existing_tasks
+from history_store import DATE, OBJECT, hourly, cleanup
+from live_refresh import DATA, compact, publish
+from serve import Handler, PlayerFeed, ThreadingHTTPServer
+
+HERE=Path(__file__).resolve().parent
+
+
+class SavedHandler(Handler):
+    def do_POST(self):
+        self.send_error(404)
+
+    def do_HEAD(self):
+        self.send_error(405)
+
+    def do_GET(self):
+        route=urlsplit(self.path).path
+        site=Path(self.directory)
+        if route in ('/','/index.html'):
+            if not self.server.ready:
+                return self.send_body(b'<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=5>'
+                    b'<title>Maimap</title><p>Waiting for saved terrain or building the first map. '
+                    b'This page refreshes automatically.</p>',503)
+            route='/index.html'
+        if route.startswith('/timeline/') and DATE.fullmatch(route[10:]):
+            if (site/'snapshots').is_symlink() or any((site/'snapshots'/(route[10:]+ext)).is_symlink()
+                                                      for ext in ('.json.gz','.html')):
+                return self.send_error(404)
+        elif route not in ('/timeline.json','/clock.json','/players.json'):
+            if route not in ('/index.html','/live-revision.json') and not OBJECT.fullmatch(route[1:]):
+                return self.send_error(404)
+            path=site/route[1:]
+            if path.is_symlink() or not path.is_file():return self.send_error(404)
+        super().do_GET()
+
+
+def run_worker(stop,script,args):
+    cmd=[sys.executable,'-E','-s','-B',str(HERE/script),*map(str,args)]
+    with subprocess.Popen(cmd,stdin=subprocess.DEVNULL,start_new_session=True) as child:
+        while child.poll() is None:
+            if stop.wait(.25):
+                try:
+                    os.killpg(child.pid,signal.SIGTERM)
+                    child.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    os.killpg(child.pid,signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                return False
+        if child.returncode:
+            raise RuntimeError(f'{script} exited with status {child.returncode}')
+        return True
+
+
+def history(stop,site,hours):
+    previous=None
+    while not stop.is_set():
+        now=datetime.now(timezone.utc)
+        try:
+            hourly(site,now)
+            if previous!=now.hour:
+                cleanup(site,now,hours,True)
+                previous=now.hour
+        except Exception as error:
+            print('[Maimap] History retry:',error,flush=True)
+        stop.wait(60)
+
+
+def main(options):
+    def number(key,default,low,high):
+        value=int(options.get(key,default))
+        if not low<=value<=high:raise ValueError(f'{key} must be {low}..{high}')
+        return value
+
+    def enabled(key,default):
+        return {'true':True,'false':False}[options.get(key,default).lower()]
+
+    limit=number('processMemoryMiB',1536,256,8192)*1024**2
+    current,hard=resource.getrlimit(resource.RLIMIT_AS)
+    limit=min(v for v in (limit,current,hard) if v!=resource.RLIM_INFINITY)
+    resource.setrlimit(resource.RLIMIT_AS,(limit,limit))
+    server=Path(options.get('server','.')).resolve()
+    world=(server/options.get('world','world')).resolve()
+    base=Path(options.get('data','maimap')).resolve()
+    size=number('size',512,16,5000)
+    workers=number('workers',1,1,2)
+    live=enabled('liveUpdates','true')
+    snapshots=enabled('hourlyHistory','false')
+    keep=number('keepHourlyHours',48,1,87600)
+    if not (world/'level.dat').is_file():raise ValueError(f'Missing save in {world}')
+    if base==world or world in base.parents:raise ValueError('Use a map directory outside the save')
+    base.mkdir(parents=True,exist_ok=True)
+    marker=base/'maimap.json'
+    if not marker.exists() and any(base.iterdir()):raise ValueError('Choose an empty data directory')
+    lock=marker.open('a+')
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    lock.seek(0)
+    config=dict(world=str(world),size=size,x=options.get('centerX','spawn'),z=options.get('centerZ','spawn'))
+    old=lock.read()
+    if old:
+        settings=json.loads(old)
+        if settings['config']!=config:raise ValueError('World or bounds changed. Choose another data directory.')
+        cx,cz=settings['center']
+    else:
+        spawn=level(world)['Data']
+        cx,cz=[int(spawn['Spawn'+axis.upper()] if config[axis]=='spawn' else config[axis]) for axis in 'xz']
+        json.dump(dict(config=config,center=[cx,cz]),lock)
+        lock.flush()
+    site=base/'overworld'
+    if site.is_symlink():raise ValueError('Invalid map directory')
+    common=['--site',site,'--server',server,'--world',world]
+    if options.get('clientJar'):
+        os.environ['MAIMAP_CLIENT_JAR']=str(Path(options['clientJar']).resolve(strict=True))
+    if options.get('tints'):common+=['--tints',Path(options['tints']).resolve(strict=True)]
+    stop=Event()
+    def parent():
+        while os.read(0,1):pass
+        stop.set()
+    Thread(target=parent,daemon=True).start()
+    for sig in (signal.SIGINT,signal.SIGTERM):
+        signal.signal(sig,lambda *_:stop.set())
+    address=(options.get('bind','127.0.0.1'),number('port',8139,1,65535))
+    with ThreadingHTTPServer(address,partial(SavedHandler,directory=str(site))) as http:
+        http.predictions=None
+        http.bridge=server/'surface-atlas'
+        http.players=PlayerFeed(options['playersUrl'],options.get('playersWorld','world'),0) if options.get('playersUrl') else None
+        http.ready=False
+        Thread(target=http.serve_forever,daemon=True).start()
+        print(f'[Maimap] Serving saved terrain on {address[0]}:{address[1]}',flush=True)
+        try:
+            entry=site/'index.html'
+            if not entry.exists():
+                bounds=(world,cx-size//2,cz-size//2,size,size,False)
+                while not any(existing_tasks([bounds])):
+                    if stop.wait(10):return
+                if not run_worker(stop,'district.py',common+['--saved-only','--center',cx,cz,'--size',size,'--workers',workers]):return
+            data=json.loads(DATA.search(entry.read_text())[2])
+            if not data['scenes'][0].get('savedOnly'):raise ValueError('Expected a saved-only map')
+            data['liveUpdates']=live
+            html=(HERE/'viewer.html').read_text().replace('/*VIEWER*/',(HERE/'viewer.js').read_text())
+            publish(entry,html.replace('/*DATASET*/',compact(data)).encode())
+            http.ready=True
+            if snapshots:Thread(target=history,args=(stop,site,keep),daemon=True).start()
+            if live:
+                run_worker(stop,'live_refresh.py',common+['--rotate-bridge-journals'])
+            else:stop.wait()
+        finally:
+            stop.set()
+            http.shutdown()
+
+
+if __name__=='__main__':
+    main(dict(arg.split('=',1) for arg in sys.argv[1:]))

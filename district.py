@@ -8,7 +8,7 @@ from itertools import islice
 import json
 import multiprocessing
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, time
 
 from anvil import cached_chunk, level
 from catalog_files import publish_catalog
@@ -23,9 +23,40 @@ HERE = Path(__file__).resolve().parent
 TILE_SIZE = 128
 
 
+def saved_chunks(world,x,z,width,depth,halo=11):
+    """Read only the Anvil location tables, including neighboring faces."""
+    left,right=(x-halo)//16,(x+width+halo-1)//16
+    top,bottom=(z-halo)//16,(z+depth+halo-1)//16
+    found=set()
+    for rz in range(top//32,bottom//32+1):
+        for rx in range(left//32,right//32+1):
+            try:
+                with (world/'region'/f'r.{rx}.{rz}.mca').open('rb') as region:
+                    header=region.read(4096)
+            except FileNotFoundError:
+                continue
+            for cz in range(max(top,rz*32),min(bottom+1,rz*32+32)):
+                for cx in range(max(left,rx*32),min(right+1,rx*32+32)):
+                    i=4*(cz%32*32+cx%32)
+                    if i+4<=len(header) and header[i+3] and int.from_bytes(header[i:i+3],'big')>=2:
+                        found.add((cx,cz))
+    return found
+
+
+def existing_tasks(tasks):
+    for task in tasks:
+        world,x,z,width,depth,_=task
+        saved=saved_chunks(world,x,z,width,depth)
+        if any(x//16<=a<=(x+width-1)//16 and z//16<=b<=(z+depth-1)//16 for a,b in saved):
+            yield (*task,saved)
+
+
 class LocalReads:
+    def __init__(self,saved=None):
+        self.saved=saved
+
     def map(self, _, tasks):
-        return map(cached_chunk, tasks)
+        return (cached_chunk(t) for t in tasks if self.saved is None or t[1:3] in self.saved)
 
 
 def init_worker(server, registry, capture, world, tints):
@@ -34,13 +65,13 @@ def init_worker(server, registry, capture, world, tints):
 
 
 def compile_tile(task):
-    world, x, z, width, depth, verify = task
+    world, x, z, width, depth, verify = task[:6]
     # Each tile owns a compact palette. Global asset IDs are assigned by the coordinator.
     worker_catalog.ids.clear()
     worker_catalog.rows.clear()
     worker_catalog.shape_ids.clear()
     start = perf_counter()
-    area = Area(world, x, z, TILE_SIZE, worker_catalog, LocalReads(), width=width, depth=depth, air_reach=10)
+    area = Area(world, x, z, TILE_SIZE, worker_catalog, LocalReads(*task[6:]), width=width, depth=depth, air_reach=10)
     scan_seconds = perf_counter() - start
     faces, _ = area.extract(1)
     if not faces:
@@ -98,8 +129,11 @@ def main():
     parser.add_argument('--tints',type=Path,help='Block colors from the matching Minecraft render worker')
     parser.add_argument('--capture',type=Path,help='Use matching Minecraft client-rendered models at captured positions')
     parser.add_argument('--prediction-index',type=Path,help='Region bitsets identifying seed-predicted chunks in the export')
+    parser.add_argument('--saved-only',action='store_true')
     parser.add_argument('--verify',action='store_true')
     args = parser.parse_args()
+    if args.saved_only and args.prediction_index:parser.error('Saved-only maps cannot use predictions')
+    export_started=int(time()*1000)
     started = perf_counter()
     world = args.world or args.server/'world'
     registry = {r['V']:r['K'] for r in level(world)['FML']['Registries']['minecraft:blocks']['ids']}
@@ -114,6 +148,7 @@ def main():
         predicted_chunks,predicted_columns=prediction_coverage(predictions,x0,z0,args.size)
     tasks = ((world,x0+i,z0+j,min(TILE_SIZE,args.size-i),min(TILE_SIZE,args.size-j),args.verify)
              for j in range(0,args.size,TILE_SIZE) for i in range(0,args.size,TILE_SIZE))
+    if args.saved_only:tasks=existing_tasks(tasks)
     db = args.site.with_suffix('.sqlite')
     stats = []
     with ProcessPoolExecutor(args.workers,mp_context=multiprocessing.get_context('spawn'),
@@ -154,10 +189,11 @@ def main():
     catalog_files=publish_catalog(args.site,atlas)
     catalog_bytes=sum((args.site/name).stat().st_size for name in set(catalog_files['pages']+catalog_files['sprites']))
     if predictions is not None:scene['predictedChunks']=predictions
-    scene['predict']=not args.dimension and (args.site/'seed/district-client.js').is_file()
+    if args.saved_only:scene.update(savedOnly=True,name='Overworld',exportStarted=export_started)
+    scene['predict']=not args.saved_only and not args.dimension and (args.site/'seed/district-client.js').is_file()
     encoded = json.dumps(dict(scenes=[scene],catalogFiles=catalog_files),separators=(',',':')).replace('<','\\u003c')
     html = (HERE/'viewer.html').read_text().replace('/*VIEWER*/',(HERE/'viewer.js').read_text()).replace('/*DATASET*/',encoded)
-    if (args.site/'seed/district-client.js').is_file():
+    if scene['predict'] and (args.site/'seed/district-client.js').is_file():
         html=html.replace('</body>','<script src="seed/district-client.js"></script></body>')
     temp=args.site/'index.html.tmp'
     temp.write_text(html)

@@ -39,6 +39,23 @@ public final class Bridge implements IWorldEventListener {
     private final Map<World,SunClock> clocks=new WeakHashMap<>();
     private int ticks;
     private boolean warned;
+    private java.io.File overworld;
+    private MapService map;
+    // The bundled map reads disk saves directly. Never call a mod's packet
+    // producer here, as it can fetch neighboring chunks from the world.
+    private final boolean bundled=Bridge.class.getResource("/maimap-runtime.zip")!=null;
+
+    @Mod.EventHandler
+    public void ready(net.minecraftforge.fml.common.event.FMLServerStartedEvent event) {
+        if(overworld!=null)map=MapService.launch(overworld);
+    }
+
+    @Mod.EventHandler
+    public void stopping(net.minecraftforge.fml.common.event.FMLServerStoppingEvent event) {
+        flush();
+        if(map!=null)map.stop();
+        map=null;overworld=null;
+    }
 
     @Mod.EventHandler
     public void start(FMLInitializationEvent event) {
@@ -58,7 +75,10 @@ public final class Bridge implements IWorldEventListener {
     @SubscribeEvent
     public void load(WorldEvent.Load event) {
         World world = event.getWorld();
-        if (!world.isRemote) world.addEventListener(this);
+        if (!world.isRemote) {
+            world.addEventListener(this);
+            if(world.provider.getDimension()==0)overworld=world.getSaveHandler().getWorldDirectory();
+        }
     }
 
     @SubscribeEvent
@@ -82,7 +102,7 @@ public final class Bridge implements IWorldEventListener {
         int hash=data.getTagList("TileEntities",10).hashCode();
         synchronized (pending) {
             Integer previous=savedTiles.put(chunk,hash);
-            if (previous==null && data.getTagList("TileEntities",10).tagCount()==0) return;
+            if (!bundled && previous==null && data.getTagList("TileEntities",10).tagCount()==0) return;
             if (previous==null || previous!=hash)
                 pending.put(event.getWorld().provider.getDimension()+"\t"+chunk.x+"\t"+chunk.z,System.currentTimeMillis());
         }
@@ -95,7 +115,7 @@ public final class Bridge implements IWorldEventListener {
         int dimension = world.provider.getDimension();
         synchronized (pending) {
             pending.put(dimension+"\t"+(pos.getX()>>4)+"\t"+(pos.getZ()>>4),System.currentTimeMillis());
-            changes.put(dimension+"/"+pos.toLong(),new Change(world,pos.toImmutable(),newState));
+            if (!bundled) changes.put(dimension+"/"+pos.toLong(),new Change(world,pos.toImmutable(),newState));
         }
     }
 
@@ -119,7 +139,8 @@ public final class Bridge implements IWorldEventListener {
             if (!state.getBlock().hasTileEntity(state)) return update;
             update.addProperty("tileChanged",true);
             try {
-                TileEntity tile = world.isBlockLoaded(pos) ? world.getTileEntity(pos) : null;
+                Chunk loaded=world.getChunkProvider().getLoadedChunk(pos.getX()>>4,pos.getZ()>>4);
+                TileEntity tile=loaded==null?null:loaded.getTileEntity(pos,Chunk.EnumCreateEntityType.CHECK);
                 SPacketUpdateTileEntity packet = tile == null ? null : tile.getUpdatePacket();
                 if (packet == null) {
                     update.addProperty("needsRefresh",true);
@@ -214,7 +235,7 @@ public final class Bridge implements IWorldEventListener {
                     update.addProperty("time",now);
                     states.append(update).append('\n');
                 }
-                Files.write(stateEvents,states.toString().getBytes(StandardCharsets.UTF_8),
+                if (!bundled) Files.write(stateEvents,states.toString().getBytes(StandardCharsets.UTF_8),
                             StandardOpenOption.CREATE,StandardOpenOption.APPEND);
                 changes.clear();
                 pending.clear();

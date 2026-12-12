@@ -14,6 +14,30 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory demo
 
 Open [the local demo](http://127.0.0.1:8000/). Drag to pan, right-drag to orbit, and scroll to zoom. **Fit district** shows the full square. You can also copy the folder to a static web host. All textures, models, and terrain are included.
 
+## Run the all-in-one JAR
+
+The experimental [Linux x86-64 build](TECHNICAL.md#build-the-all-in-one-jar) includes the web server, map renderer and runtime. It reads saved Forge 1.12.2 overworld chunks only. Unexplored areas stay blank until Minecraft saves them. Players need no client mod.
+
+1. Choose one launch method below. Both use [config/maimap.properties](forge/maimap.properties), created on first run. Copy the sample there first if you want to customize the initial map.
+2. Set `clientJar` to your local Minecraft 1.12.2 client JAR for vanilla textures if you don't have the standard launcher or Prism installation. The server's installed mods supply additional assets. Some custom client-rendered models need a separate capture.
+3. Open [the local map](http://127.0.0.1:8139/). The initial map covers 512 × 512 blocks around spawn. The waiting page refreshes automatically. To share it on a trusted LAN, set `bind` to the server's LAN address and open that address in your browser. Choose a free `port` if another preview is running.
+
+**Start with Forge.** While the server is stopped, put `maimap.jar` in `mods/` and remove the lightweight `surfaceatlas-bridge.jar` if present. They have the same mod ID. Leave `mode=hosted`. Forge starts and stops the map with the dedicated server.
+
+**Run independently.** From the server directory, run the following command with the path to the built JAR.
+
+```sh
+java -jar /path/to/maimap.jar
+```
+
+For live edits in this mode, install the same JAR in Forge and set `mode=bridge` so only the independent process serves the map. Set `world` to the save folder if it isn't called `world`. You can also supply a different properties file as the last command argument.
+
+Changes take effect on restart. To change the map bounds, set `centerX`, `centerZ` and `size` and choose a fresh `data` folder. The default database is `maimap/overworld.sqlite`. Set `hourlyHistory=true` to keep hourly snapshots and roll older ones up to daily.
+
+## Run from source
+
+The following steps are an alternative for running Maimap with your own Python installation.
+
 ## 1. Generate your first map
 
 On the Linux machine that will build the map, use Python 3.11 or newer. Give it access to the Minecraft server directory, including the save and installed mods. For vanilla textures, make the Minecraft 1.12.2 client JAR available to the account running Maimap at `~/.minecraft/versions/1.12.2/1.12.2.jar`. Standard Linux Prism Launcher installations are also detected.

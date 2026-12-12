@@ -2,6 +2,7 @@
 from functools import lru_cache
 import json
 import math
+import os
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -9,6 +10,8 @@ SIDES=('east','west','up','down','south','north')
 
 
 def find_client():
+    if configured:=os.environ.get('MAIMAP_CLIENT_JAR'):
+        return Path(configured)
     home=Path.home()
     locations=[home/'.minecraft/versions/1.12.2/1.12.2.jar',
                home/'.local/share/PrismLauncher/libraries/com/mojang/minecraft/1.12.2/minecraft-1.12.2-client.jar',

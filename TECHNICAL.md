@@ -19,6 +19,19 @@ bash forge/build.sh /path/to/mapped-forge.jar \
 
 Copy the resulting `forge/surfaceatlas-bridge.jar` to the server’s `mods/` directory while Forge is stopped. Start Forge with the server directory as its working directory so its `surface-atlas/` journal is at the path used in the user guide.
 
+## Build the all-in-one JAR
+
+Build the Forge bridge above, then supply an unpacked relocatable, glibc Linux x86-64 CPython 3.12 prefix with SQLite, zlib, SSL and ctypes built into the executable. The tested build uses the uv-managed python-build-standalone distribution. A system interpreter with shared extension modules is unsuitable.
+
+```sh
+python3 forge/package.py "$HOME/.local/share/uv/python/cpython-3.12-linux-x86_64-gnu"
+java -jar forge/maimap.jar --help
+```
+
+The local artifact contains the viewer, an allowlist of map modules and the Python runtime. It contains no client JAR, world, modpack or world generator. Check the runtime distribution's third-party notices before redistributing binaries. The working directory must allow writing and executing the extracted interpreter. Normal shutdown removes the temporary runtime.
+
+The service runs outside the game JVM. The default is one extraction worker, with two allowed. The default 1,536 MiB address-space limit applies separately to the HTTP process, coordinator and each Python worker. Use an OS control group for an aggregate budget. The service serves a single 16–5,000 block square. The location table in each Anvil region filters missing chunks before extraction, including neighboring samples. It only consumes saved updates in the selected bounds. The bundled bridge omits tile packet callbacks and uses chunk journals. Keep the lightweight bridge and separate capture tools for workflows that require client-side render passes. Only one service should manage rotation of a given server's journals.
+
 ## Pregenerate map tiles without expanding the server save
 
 For a Forge 1.12.2 overworld, run this command from Maimap:

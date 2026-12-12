@@ -18,7 +18,7 @@ from archive_catalog import decode_materials, encode_materials
 from capture_preview import assemble
 from catalog_files import publish_catalog
 from wide_lod import publish_wide
-from district import LocalReads
+from district import LocalReads, saved_chunks
 from geometry import Area
 from lod import overviews, open_spans, layered_columns
 from materials import Catalog
@@ -174,12 +174,22 @@ class Rebuilder:
         self.load_catalog()
         c=self.catalog;cached_chunk.cache_clear()
         changes={}
-        for k,t in self.tiles.items():
+        candidates=self.tiles.copy()
+        saved_only=self.scene.get('savedOnly')
+        if saved_only:
+            sx,sz,size=self.scene['x'],self.scene['z'],self.scene['size']
+            for a,b in chunks:
+                for x in range(sx+max(0,(a*16-sx)//128)*128,min(sx+size,a*16+16),128):
+                    for z in range(sz+max(0,(b*16-sz)//128)*128,min(sz+size,b*16+16),128):
+                        candidates.setdefault(f'{x},{z}',dict(x=x,z=z,width=min(128,sx+size-x),
+                            depth=min(128,sz+size-z),palette=[]))
+        for k,t in candidates.items():
             x,z=t['x'],t['z'];width,depth=t['width'],t['depth']
             boxes=[(a*16-11,b*16-11,a*16+27,b*16+27) for a,b in chunks
                    if a*16-11<x+width and a*16+27>x and b*16-11<z+depth and b*16+27>z]
             if not boxes:continue
-            old=unpack_geometry(gzip.decompress((self.site/t['files']['1']).read_bytes()))
+            if k not in self.tiles:boxes=[(x,z,x+width,z+depth)]
+            old=[] if k not in self.tiles else unpack_geometry(gzip.decompress((self.site/t['files']['1']).read_bytes()))
             palette=t['palette'][:];local={gid:i for i,gid in enumerate(palette)}
             # Restore positioned captures already published at this spot, including rail placements.
             c.capture_positions.clear()
@@ -191,7 +201,8 @@ class Rebuilder:
             for bx in range((x-sx)//128,(x+width-1-sx)//128+1):
                 for bz in range((z-sz)//128,(z+depth-1-sz)//128+1):
                     c.capture_positions.update(self.position_captures.get((sx+128*bx,sz+128*bz),{}))
-            area=Area(self.world,x,z,128,c,LocalReads(),width=width,depth=depth,air_reach=10)
+            saved=saved_chunks(self.world,x,z,width,depth) if saved_only else None
+            area=Area(self.world,x,z,128,c,LocalReads(saved),width=width,depth=depth,air_reach=10)
             coverage=area.overview_coverage()
             mask={(a,b) for a in range(width) for b in range(depth) if coverage[(b+1)*130+a+1]
                   and any(l<=x+a<r and n<=z+b<s for l,n,r,s in boxes)}
@@ -240,6 +251,8 @@ class Rebuilder:
                 t['liveVersion']=hashlib.sha256(compact(t).encode()).hexdigest()
                 self.tiles[k]=t;self.delta[k]=t
                 meta={n:v for n,v in t.items() if n not in ('files','layered')}
+                if k not in self.scene_ids:
+                    self.scene_ids[k]=db.execute('insert into scenes(meta) values(?)',(compact(meta),)).lastrowid
                 i=self.scene_ids[k];db.execute('update scenes set meta=? where id=?',(compact(meta),i))
                 for step,body in changes.get(k,(None,{}))[1].items():
                     digest=hashlib.sha256(body).digest()
@@ -295,7 +308,7 @@ def main():
         # The immutable base archive represents the world as of its export.
         db.executescript('create table if not exists cursor(inode,offset);create table if not exists dirty(x,z,first,latest,primary key(x,z));create table if not exists base(stamp);')
         if not db.execute('select 1 from base').fetchone():
-            db.execute('insert into base values(?)',(int(site.with_suffix('.json').stat().st_mtime*1000)-600000,));db.commit()
+            db.execute('insert into base values(?)',(engine.scene.get('exportStarted',int(site.with_suffix('.json').stat().st_mtime*1000)-600000),));db.commit()
         since=db.execute('select stamp from base').fetchone()[0]
         journal=(args.bridge_dir or args.server/'surface-atlas')/'updates.tsv'
         while True:
