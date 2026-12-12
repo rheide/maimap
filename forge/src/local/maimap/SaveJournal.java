@@ -19,6 +19,25 @@ final class SaveJournal {
         return t;
     });
     private boolean warned;
+    private int ticks;
+    private volatile String positions="";
+    private String written="";
+    private long lastWrite;
+
+    boolean samplePlayers(){return ticks++%40==0;}
+    void players(String chunks){positions=chunks;}
+
+    // Replace the latest anonymous chunk positions, never append player history.
+    private void flushPlayers()throws IOException{
+        String sample=positions;
+        long now=System.currentTimeMillis();
+        if(written.equals(sample)&&(sample.isEmpty()||now-lastWrite<15000))return;
+        Files.createDirectories(directory);
+        Path file=directory.resolve("nearby.tsv"),temp=file.resolveSibling("nearby.tsv.tmp");
+        Files.write(temp,sample.getBytes(StandardCharsets.UTF_8));
+        Files.move(temp,file,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
+        written=sample;lastWrite=now;
+    }
 
     SaveJournal(Path directory){
         this.directory=directory;
@@ -55,6 +74,7 @@ final class SaveJournal {
                 writeClock(directory,sample.getKey(),sample.getValue());
                 clocks.remove(sample.getKey(),sample.getValue());
             }
+            flushPlayers();
             warned=false;
         }catch(IOException | RuntimeException e){
             if(!warned)System.err.println("[MaiMap] Journal write failed, will retry: "+e);
@@ -63,6 +83,7 @@ final class SaveJournal {
     }
 
     void stop(){
+        positions="";
         writer.execute(this::flush);
         writer.shutdown();
         try{

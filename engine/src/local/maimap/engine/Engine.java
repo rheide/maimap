@@ -26,6 +26,7 @@ public final class Engine {
     }
     boolean drain;
     Predictions predictions;
+    final Nearby nearby;
     Storage store;
     Surface surface;
     int x,z,size,cols;
@@ -49,6 +50,7 @@ public final class Engine {
         if(workers<1||workers>2)throw new IOException("workers must be 1 or 2");
         live=Boolean.parseBoolean(options.getProperty("liveUpdates","true"));
         history=new History(options);
+        nearby=new Nearby(this);
         template=template();
         pool=Executors.newFixedThreadPool(workers);
         web=new Web(site,bridge,options);
@@ -114,7 +116,7 @@ public final class Engine {
                     surface=new Surface(world,models);
                     x=db.settings.get("x").getAsInt();z=db.settings.get("z").getAsInt();
                     size=db.settings.get("size").getAsInt();cols=(size+127)/128;
-                    if(predictions!=null)predictions.index();
+                    nearby.index();
                     if(drain){
                         db.settings.addProperty("built",true);
                         while(stop.getCount()!=0&&predictions.consume()){}
@@ -134,7 +136,7 @@ public final class Engine {
                     while(!stop.await(2,TimeUnit.SECONDS)){
                         if(predictions!=null)predictions.consume();
                         try{
-                            if(live)poll();
+                            if(live){poll();nearby.expand();}
                             maintain();
                         }catch(IOException e){
                             // Never advance the durable journal cursor on an incomplete region read.
@@ -155,7 +157,10 @@ public final class Engine {
                 if(predictions!=null&&prior!=null&&prior.has("coverage"))
                     batch.put(id,pool.submit(()->predictions.combine(id,num(prior,"x"),num(prior,"z"),
                         num(prior,"width"),num(prior,"depth"),null)));
-                else batch.put(id,pool.submit(()->surface.render(x+a,z+b,Math.min(128,size-a),Math.min(128,size-b))));
+                else if(prior!=null)
+                    batch.put(id,pool.submit(()->surface.render(num(prior,"x"),num(prior,"z"),num(prior,"width"),num(prior,"depth"))));
+                else if(id>=0)
+                    batch.put(id,pool.submit(()->surface.render(x+a,z+b,Math.min(128,size-a),Math.min(128,size-b))));
             }
             List<Tile> ready=new ArrayList<>();
             try{
@@ -188,8 +193,8 @@ public final class Engine {
                     int cx=Integer.parseInt(fields[2]),cz=Integer.parseInt(fields[3]);
                     int a=cx*16-x,b=cz*16-z,h=Surface.H;
                     Set<Integer> extra=new LinkedHashSet<>();
-                    if(predictions!=null)predictions.dirty(a,b,extra);
-                    int extent=predictions==null?size:cols*128;
+                    nearby.dirty(a,b,extra);
+                    int extent=cols*128;
                     if(!extra.isEmpty()||a<extent+h&&a+16+h>0&&b<extent+h&&b+16+h>0){
                         if(now-stamp<1500||Anvil.timestamp(save,cx,cz)<stamp&&now-stamp<30000)break;
                         dirty.addAll(extra);

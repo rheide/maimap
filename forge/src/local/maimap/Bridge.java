@@ -202,6 +202,12 @@ public final class Bridge implements IWorldEventListener {
     @SubscribeEvent
     public void clock(TickEvent.WorldTickEvent event){
         if(event.phase!=TickEvent.Phase.END||event.world.isRemote||(bundled&&journal==null))return;
+        if(journal!=null&&event.world.provider.getDimension()==0&&journal.samplePlayers()){
+            StringBuilder positions=new StringBuilder();
+            for(EntityPlayer p:event.world.playerEntities)
+                positions.append((int)Math.floor(p.posX/16)).append('\t').append((int)Math.floor(p.posZ/16)).append('\n');
+            journal.players(positions.toString());
+        }
         try{clocks.computeIfAbsent(event.world,key->new SunClock()).sample(event.world.getCelestialAngle(0),event.world.getWorldTime(),
             event.world.provider.getDimension(),event.world.provider.hasSkyLight(),events.getParent(),journal);}
         catch(IOException failure){if(!warned){System.err.println("[MaiMap] "+failure);warned=true;}}

@@ -113,7 +113,7 @@ final class ArchiveUpdates implements AutoCloseable {
         }
         publish();
         while(!app.stop.await(2,TimeUnit.SECONDS)){
-            if(app.live)poll();
+            if(app.live){poll();expandNearby();}
             if(app.predictions!=null)consume();
             app.maintain();
         }
@@ -233,6 +233,41 @@ final class ArchiveUpdates implements AutoCloseable {
         }
         return out;
     }
+    void expandNearby()throws Exception{
+        Nearby around=app.nearby;
+        if(!around.refresh(0,0))return;
+        Set<String> changed=new LinkedHashSet<>();
+        Iterator<Long> it=around.pending.iterator();
+        for(int n=0;n<128&&changed.size()<8&&it.hasNext()&&app.stop.getCount()!=0;n++){
+            long k=it.next();it.remove();
+            int x=(int)(k>>32),z=(int)k;
+            List<int[]> gaps=Collections.singletonList(new int[]{x,z,x+128,z+128});
+            for(JsonObject old:bins.getOrDefault(key(x>>7,z>>7),Collections.emptyList()))
+                gaps=subtract(gaps,old);
+            if(gaps.isEmpty())continue;
+            Tile real;
+            try{
+                for(int j=z;j<z+128&&!gaps.isEmpty();j+=16)for(int i=x;i<x+128;i+=16)
+                    if(!around.saved(i>>4,j>>4))gaps=subtract(gaps,obj("x",i,"z",j,"width",16,"depth",16));
+                if(gaps.isEmpty())continue;
+                real=surface.extract(x,z,128,128);
+            }catch(IOException e){
+                System.err.println("[MaiMap] Cannot read nearby terrain: "+e);
+                continue;
+            }
+            if(real!=null)insertAreas(gaps,real,changed);
+        }
+        if(!changed.isEmpty()){
+            expandBounds();revision(changed);db.commit();publish();
+        }
+    }
+    void insertAreas(List<int[]> areas,Tile source,Set<String> changed)throws Exception{
+        for(int[] r:areas){
+            Tile piece=new Tile(r[0],r[1],r[2]-r[0],r[3]-r[1]);
+            Predictions.fill(piece,source);
+            if(!piece.rows.isEmpty())insert(piece,changed);
+        }
+    }
     boolean consume()throws Exception{
         Path file=app.predictions.next();if(file==null)return false;
         Set<String> changed=new LinkedHashSet<>();
@@ -245,11 +280,7 @@ final class ArchiveUpdates implements AutoCloseable {
             if(areas.isEmpty())return;
             Tile real=surface.extract(t.x,t.z,t.width,t.depth);
             if(real!=null){Predictions.fill(real,t);t=real;}
-            for(int[] r:areas){
-                Tile piece=new Tile(r[0],r[1],r[2]-r[0],r[3]-r[1]);
-                Predictions.fill(piece,t);
-                if(!piece.rows.isEmpty())insert(piece,changed);
-            }
+            insertAreas(areas,t,changed);
         });
         if(!changed.isEmpty()){
             expandBounds();

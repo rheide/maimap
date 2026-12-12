@@ -78,5 +78,33 @@ public class Fixture {
             if(unzip(tile.levels.get(1))[0]!='J')throw new AssertionError("Detail");
             System.out.println("Fixture passed with "+m.images.size()+" sprites and "+m.rows.size()+" models");
         }
+        checkNearby(source,args[0]);
+    }
+    static void checkNearby(WorldSource source,String client)throws Exception{
+        Engine app=new Engine(new String[]{"dataDir=nearby-test","webEnabled=false","historyEnabled=false"});
+        Files.createDirectories(app.site);
+        Files.createDirectories(app.bridge);
+        try(Models m=new Models(Paths.get("."),client,source.version);
+            Storage db=new Storage(app.site,m,obj("world","test"))){
+            app.surface=new Surface(source,m);
+            app.store=db;
+            // One saved chunk straddles four map tiles outside the initial bounds.
+            app.x=app.z=4104;app.size=128;app.cols=1;
+            Files.write(app.nearby.signal,bytes("-1000\t-1000\n"));
+            app.nearby.expand();
+            if(!db.tiles.isEmpty())throw new AssertionError("Rendered nonexistent chunks");
+            Files.write(app.nearby.signal,bytes("0\t0\n0\t0\n-1000\t-1000\n"));
+            app.nearby.expand();
+            int columns=db.tiles.values().stream().mapToInt(t->num(t,"columns")).sum();
+            if(columns!=256||db.tiles.size()!=4)throw new AssertionError("Expected one full chunk, got "+columns);
+            for(com.google.gson.JsonObject t:db.tiles.values())
+                if(app.nearby.missing(t,num(t,"x"),num(t,"z")))throw new AssertionError("Repeated complete chunk");
+            Set<Integer> dirty=new HashSet<>();
+            app.nearby.dirty(-app.x,-app.z,dirty);
+            if(!dirty.equals(db.tiles.keySet()))throw new AssertionError("Save missed expanded tiles");
+            app.render(dirty);
+            app.publish();
+            System.out.println("Nearby saved-only coverage and update checks passed");
+        }finally{app.pool.shutdownNow();app.web.close();}
     }
 }

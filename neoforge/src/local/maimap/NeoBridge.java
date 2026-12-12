@@ -43,6 +43,14 @@ public final class NeoBridge {
     private void tick(LevelTickEvent.Post event){
         var sink=journal;
         if(sink==null||!(event.getLevel() instanceof ServerLevel level)||level.dimension()!=Level.OVERWORLD)return;
+        if(sink.samplePlayers()){
+            StringBuilder positions=new StringBuilder();
+            for(var player:level.players()){
+                var p=player.chunkPosition();
+                positions.append(p.x).append('\t').append(p.z).append('\n');
+            }
+            sink.players(positions.toString());
+        }
         try{
             clock.sample(level.getTimeOfDay(0),level.getDayTime(),0,level.dimensionType().hasSkyLight(),null,sink);
         }catch(java.io.IOException e){System.err.println("[MaiMap] Clock: "+e);}

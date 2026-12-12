@@ -63,7 +63,6 @@ final class Predictions {
     final String identity;
     final WorldSource.Legacy world;
     final Engine app;
-    final Map<Long,Integer> extra=new HashMap<>();
     Predictions(Engine app,WorldSource.Legacy world)throws IOException{
         this.app=app;this.world=world;
         identity=identity(Anvil.level(world.path));queue=queue(app.site,identity);
@@ -128,24 +127,6 @@ final class Predictions {
             }
     }
     static long key(int x,int z){return ArchiveUpdates.key(x,z);}
-    int nextId=-1;
-    void index(){
-        for(int id:app.store.tiles.keySet())if(id<0)nextId=Math.min(nextId,id-1);
-        app.store.tiles.forEach((id,t)->{if(id<0)extra.put(key(num(t,"x"),num(t,"z")),id);});
-    }
-    int id(int i,int j,boolean create){
-        if(i>=0&&j>=0&&i<app.cols&&j<app.cols)return j*app.cols+i;
-        long k=key(app.x+i*128,app.z+j*128);
-        if(!create)return extra.getOrDefault(k,0);
-        return extra.computeIfAbsent(k,v->nextId--);
-    }
-    void dirty(int a,int b,Set<Integer> ids){
-        for(int j=(b-Surface.H)>>7;j<=(b+15+Surface.H)>>7;j++)
-            for(int i=(a-Surface.H)>>7;i<=(a+15+Surface.H)>>7;i++){
-                int id=id(i,j,false);
-                if(id<0)ids.add(id);
-            }
-    }
     Tile saved(int x,int z,int w,int d)throws IOException{
         Tile t=app.surface.extract(x,z,w,d);
         return t!=null?t:new Tile(x,z,w,d);
@@ -181,7 +162,7 @@ final class Predictions {
         read(file,app.surface.models,t->{
             for(int j=(t.z-app.z)>>7;j<=(t.z+t.depth-1-app.z)>>7;j++)
                 for(int i=(t.x-app.x)>>7;i<=(t.x+t.width-1-app.x)>>7;i++){
-                    int id=id(i,j,true),x=app.x+128*i,z=app.z+128*j;
+                    int id=app.nearby.id(i,j,true),x=app.x+128*i,z=app.z+128*j;
                     int w=Math.min(128,t.x+t.width-x),d=Math.min(128,t.z+t.depth-z);
                     if(id>=0){w=Math.max(w,Math.min(128,app.size-128*i));d=Math.max(d,Math.min(128,app.size-128*j));}
                     app.store.save(id,combine(id,x,z,w,d,t));

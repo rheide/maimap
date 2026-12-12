@@ -80,6 +80,7 @@ MaiMap creates `config/maimap.properties` if absent. Restart the map or reopen t
 | `bind`, `port` | `127.0.0.1`, `8139` | Local access only. For LAN access, set `bind` to the server’s LAN IP. |
 | `dataDir` | `maimap` | Reopens the existing map or creates one in an empty folder. |
 | `centerX`, `centerZ`, `size` | `spawn`, `spawn`, `512` | New maps cover 512 × 512 blocks around overworld spawn. |
+| `playerRadius` | `8` | With live updates, fill missing saved terrain within eight chunks of each overworld player, including outside the initial square. Set to 0 to disable or choose 1–32. |
 | `liveUpdates`, `bridgeDir` | `true`, `maimap-bridge` | Follows saved changes. Unexplored chunks stay blank unless you run pregen. |
 | `workers`, `processMemoryMiB` | `1`, `768` | One extraction worker. Up to two workers share this Java heap limit. |
 | `playersUrl` | empty | Player markers are off. |
@@ -87,6 +88,8 @@ MaiMap creates `config/maimap.properties` if absent. Restart the map or reopen t
 In singleplayer, open [the viewer](http://127.0.0.1:8139/) on the same computer while the world is open. Look for `[MaiMap]` in the instance’s `logs/latest.log` for the exact map folder, listening address and startup errors. The default database is `maimap/singleplayer/<save-key>/overworld.sqlite` and the viewer files are in the adjacent `overworld/` folder. Moving or renaming the save gives it a new key. To change bounds, choose a fresh `dataDir`. For an existing 1.12.2 map, set `dataDir` to the directory containing `index.html`. Keep its matching SQLite archive and sidecars alongside it. The Java writer updates the published tiles in place. Use `readOnly=true` only when you want a viewer without updates.
 
 ## Live updates and timeline
+
+The bridge replaces `nearby.tsv` with current player chunk coordinates, without names or a movement history. The map worker fills gaps in tile-sized batches. Missing chunks wait for a Minecraft save. This never starts world generation.
 
 MaiMap follows Minecraft’s chunk saves. Several edits in one chunk can appear together after the next save. Allow a few more seconds for the map to read the saved data, rebuild affected tiles and publish them. The browser checks every three seconds while the tab is visible. Snapshot timing is independent of live updates.
 
