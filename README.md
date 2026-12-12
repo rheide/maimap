@@ -1,6 +1,10 @@
 # MaiMap
 
-MaiMap turns a Minecraft Forge 1.12.2 world into a 3D surface map you can open in a browser. It includes its own web server. You can publish an existing save first and add the server-side bridge later if you want the map to follow edits.
+MaiMap turns a saved Forge 1.12.2 or NeoForge 1.21.1 overworld into a 3D surface map you can open in a browser. It includes its own web server. You can publish an existing save first and add the server-side bridge later if you want the map to follow edits.
+
+## AI slop disclaimer
+
+All MaiMap project code is LLM-generated. Expect bugs. Back up your world and test on a copy before deploying. Third-party libraries and Minecraft assets belong to their respective authors.
 
 ## Try the static demo
 
@@ -24,19 +28,26 @@ Open [the local demo](http://127.0.0.1:8000/). Drag to pan, right-drag to orbit,
 | Lighting | Adjust the sun or follow world time | Configured shadows and day/night views |
 | Players | Optional Dynmap player feed | Built-in player markers |
 
-## Quick start with Forge
+## Quick start with Forge or NeoForge
 
-Use the same [experimental `maimap.jar`](TECHNICAL.md#build-the-all-in-one-jar) with **Forge 1.12.2 and 64-bit Java 8 on x86-64 Windows or Linux**. The JAR includes the map runtime and web server. Install only one MaiMap JAR. The universal build includes both runtimes. For a [smaller download](TECHNICAL.md#smaller-builds), choose `maimap-linux.jar`, `maimap-windows.jar` or `maimap-slim.jar` (requires Python 3.11+). Remove any older MaiMap bridge JAR first.
+Choose one [experimental build](TECHNICAL.md#build-the-all-in-one-jar). Both include the map engine and web server. They use the Java installation already running Minecraft. No Python installation is needed.
+
+| Minecraft | Loader | Java | File |
+|---|---|---|---|
+| 1.12.2 | Forge | 8 | `maimap.jar` |
+| 1.21.1 | NeoForge | 21 | `maimap-neoforge-1.21.1.jar` |
+
+Use 64-bit Java on x86-64 Linux or Windows. Remove older MaiMap JARs first. Test on a copy. The Java renderer supports saved overworld terrain and resource-pack JSON models. Custom renderers, modded block states and biome colors can differ from the game. The static demo uses the older capture tools.
 
 | Where | How to start |
 |---|---|
-| Dedicated server | Stop Forge, put the JAR in the server’s `mods/` folder, then start Forge. Players install nothing. |
-| Singleplayer | Put the JAR in your Forge instance’s `mods/` folder and open a local world. Each save gets its own map. Leaving the world stops the map. Joining a remote server does not start one. |
-| Standalone | From the server directory, run `java -jar maimap.jar` against an existing Forge save. See [independent hosting](#run-independently-or-share-one-map). |
+| Dedicated server | Stop the server, put the matching JAR in `mods/`, then start the server. Players install nothing. |
+| Singleplayer | Put the JAR in your modded instance’s `mods/` folder and open a local world. Each save gets its own map. Leaving the world stops the map. Joining a remote server does not start one. |
+| Standalone | From the server directory, run `java -jar maimap.jar` against an existing save, substituting your JAR filename. See [independent hosting](#run-independently-or-share-one-map). |
 
-**Textures.** Singleplayer looks for the running client’s assets. On a server, MaiMap checks Minecraft and Prism Launcher installations. If the server account lacks the 1.12.2 client JAR, copy the [sample config](forge/maimap.properties) to `config/maimap.properties` before the first render and set `clientJar` to your local copy. Some custom mod models need [separate capture](TECHNICAL.md#automatic-recapture-across-the-published-overworld).
+**Textures.** Singleplayer looks for the running client’s assets. On a server, MaiMap checks Minecraft and Prism Launcher installations. If the server account lacks the matching Minecraft client JAR, copy the [sample config](forge/maimap.properties) to `config/maimap.properties` before the first render and set `clientJar` to your local copy.
 
-Open [the map](http://127.0.0.1:8139/) on the machine running MaiMap. The page refreshes while waiting for the first saved chunks. Windows testing used Wine. Full Forge singleplayer testing is pending.
+Open [the map](http://127.0.0.1:8139/) on the machine running MaiMap. The page refreshes while waiting for the first saved chunks. The Java builds have been tested standalone on Linux. In-game and Windows verification is pending.
 
 ### First-run defaults
 
@@ -44,38 +55,39 @@ MaiMap creates `config/maimap.properties` if absent. Restart the map or reopen t
 
 | Setting | Default | What happens |
 |---|---|---|
-| `mode` | `hosted` | The map starts and stops with Forge. |
+| `mode` | `hosted` | The map starts and stops with the game server. |
+| `webEnabled` | `true` | Set to `false` to render without an HTTP listener. |
 | `bind`, `port` | `127.0.0.1`, `8139` | Local access only. For LAN access, set `bind` to the server’s LAN IP. |
 | `dataDir` | `maimap` | Reopens the existing map or creates one in an empty folder. |
 | `centerX`, `centerZ`, `size` | `spawn`, `spawn`, `512` | New maps cover 512 × 512 blocks around overworld spawn. |
 | `liveUpdates`, `bridgeDir` | `true`, `maimap-bridge` | Follows saved changes. Unexplored chunks stay blank until Minecraft saves them. |
-| `workers`, `processMemoryMiB` | `1`, `1536` | One extraction worker. The memory limit applies per map process. |
+| `workers`, `processMemoryMiB` | `1`, `768` | One extraction worker. Up to two workers share this Java heap limit. |
 | `hourlyHistory`, `playersUrl` | `false`, empty | History and player markers are off. |
 
-Singleplayer stores maps in `<dataDir>/singleplayer/<save-key>/`. Moving or renaming the save gives it a new key. To change bounds, choose a fresh `dataDir`. To reuse a command-line export, point it at the folder containing `index.html` and keep the matching SQLite database and JSON report alongside it.
+Singleplayer stores maps in `<dataDir>/singleplayer/<save-key>/`. Moving or renaming the save gives it a new key. To change bounds, choose a fresh `dataDir`. **Existing Python exports open read-only.** Use a fresh `dataDir` for live Java rendering. Keep the old map and its database together.
 
 ## Run independently or share one map
 
-To run the renderer independently, use `java -jar /path/to/maimap.jar` from the server directory. Set `world` if your save folder differs from `world`. For live edits, install the same JAR in Forge with `mode=bridge`. A remote renderer needs read access to the save and mods and read/write access to the shared `bridgeDir`.
+To run the renderer independently, use `java -jar /path/to/maimap.jar` from the server directory. Set `world` if your save folder differs from `world`. For live edits, install the same JAR on the game server with `mode=bridge`. A remote renderer needs read access to the save and mods and read/write access to the shared `bridgeDir`.
 
-To keep a map online when Minecraft stops, leave Forge in `hosted` mode and run a second, read-only web server from the MaiMap checkout. **Only one process should update the map.**
+To keep a map online when Minecraft stops, leave the mod in `hosted` mode and start a second copy of the JAR with a separate properties file. **Only one process should update the map.**
 
 | | Hosted JAR | Standalone reader |
 |---|---|---|
 | Example port | 8139 | 8140 |
 | Shows published terrain and history | Yes | Yes |
 | Writes updates and optional snapshots | Yes | No |
-| Available while Forge is offline | No | Yes, with the last published map |
+| Available while Minecraft is offline | No | Yes, with the last published map |
 
 ```sh
-python3 serve.py --site /path/to/maimap/overworld --port 8140
+java -jar maimap.jar config/maimap-reader.properties
 ```
 
-Use the directory containing `index.html`, normally `<dataDir>/overworld`. The standalone JAR takes an exclusive lock, so use `serve.py` for the second server.
+Set `readOnly=true`, `port=8140` and the same `dataDir` in the reader file. Use the matching JAR filename. The reader needs only the published site.
 
-## Run from source
+## Legacy 1.12.2 tools
 
-The following steps are an alternative for running MaiMap with your own Python installation.
+The separate Python workflow below supports the older maps, modded render captures and seed explorer. Use a different output directory from the Java renderer.
 
 ### 1. Generate your first map
 

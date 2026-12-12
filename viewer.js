@@ -24,6 +24,14 @@ async function decode(scene,step,raw){
     }
     const d=new DataView(raw), rows=[];
     const row=(p,x,y,z)=>[x+d.getUint8(p),y+d.getUint8(p+1),z+d.getUint8(p+2),d.getUint8(p+3),d.getUint8(p+4),d.getUint8(p+5),d.getUint16(p+6,true),d.getUint16(p+8,true)];
+    // J and G store signed world heights and 32-bit palette indices.
+    if(d.getUint8(0)===74){
+        const n=(d.byteLength-1)/15,field=(r,i)=>d.getUint8(1+i*n+r);
+        if(!Number.isInteger(n))throw Error('Truncated detail tile');
+        const word=(r,i)=>field(r,i)|(field(r,i+1)<<8),int=(r,i)=>word(r,i)|(word(r,i+2)<<16);
+        for(let r=0;r<n;r++)rows.push([field(r,0),int(r,1),field(r,5),field(r,6),field(r,7),field(r,8),int(r,9)>>>0,word(r,13)]);
+        return rows;
+    }
     if(d.getUint8(0)===83){
         const n=(d.byteLength-1)/10, field=(r,i)=>d.getUint8(1+i*n+r);
         for(let r=0;r<n;r++){
@@ -32,24 +40,28 @@ async function decode(scene,step,raw){
         }
         return rows;
     }
-    if(d.getUint8(0)===76){
+    const extended=d.getUint8(0)===71;
+    if(extended||d.getUint8(0)===76){
+        const yAt=p=>extended?d.getInt32(p,true):d.getUint8(p);
+        const matAt=p=>extended?d.getUint32(p+4,true):d.getUint16(p+1,true);
+        const bytes=extended?10:5;
         const size=d.getUint8(1),stride=d.getUint8(2),cols=Math.ceil(size/stride);
         const width=scene.width??size,depth=scene.depth??size;
-        const slot=(x,z)=>3+5*(z*cols+x);
+        const slot=(x,z)=>3+bytes*(z*cols+x);
         for(let j=0;j<cols;j++)for(let i=0;i<cols;i++){
-            const p=slot(i,j),m=d.getUint16(p+1,true);if(!m)continue;
-            const x=i*stride,z=j*stride,y=d.getUint8(p),w=Math.min(width-x,stride),h=Math.min(depth-z,stride),aux=d.getUint16(p+3,true);
+            const p=slot(i,j),m=matAt(p);if(!m)continue;
+            const x=i*stride,z=j*stride,y=yAt(p),w=Math.min(width-x,stride),h=Math.min(depth-z,stride),aux=d.getUint16(p+bytes-2,true);
             if(w<=0||h<=0)continue;
             rows.push([x,y,z,2,w,h,m-1,aux]);
             if(scene.palette)continue; // District sides are stitched after loading adjacent groups.
             for(const [f,di,dj] of [[0,1,0],[1,-1,0],[4,0,1],[5,0,-1]]){
                 const ni=i+di,nj=j+dj;if(ni<0||nj<0||ni>=cols||nj>=cols)continue;
-                const q=slot(ni,nj),low=d.getUint8(q);
-                if(d.getUint16(q+1,true)&&y>low)rows.push([x+(f===0?w-1:0),low+1,z+(f===4?h-1:0),f,f<2?h:w,y-low,m-1,aux]);
+                const q=slot(ni,nj),low=yAt(q);
+                if(matAt(q)&&y>low)rows.push([x+(f===0?w-1:0),low+1,z+(f===4?h-1:0),f,f<2?h:w,y-low,m-1,aux]);
             }
         }
         const bands=new Map();
-        for(let p=3+cols*cols*5;p<d.byteLength;p+=9){
+        for(let p=3+cols*cols*bytes;p<d.byteLength;p+=9){
             const key=(d.getUint8(p)*256+d.getUint8(p+1))*8+d.getUint8(p+2);
             let list=bands.get(key);
             if(!list)bands.set(key,list=[]);
@@ -1057,7 +1069,7 @@ function packOverview(rows,catalog){
             blended.push(x,y,z,template.first+template.solid+i/3);centers.push(x+c[i],y+c[i+1],z+c[i+2]);
         }
     }
-    const Index=used/64<=65536?Uint16Array:Uint32Array;
+    const Index=rows.some(([x,y,z])=>y<0||y>65535||x<0||z<0||x>65535||z>65535)?Float32Array:used/64<=65536?Uint16Array:Uint32Array;
     const groups=[],motionGroups=[],placements=new Index([...batches.values(),...motion.values()].reduce((n,a)=>n+a.length,0));
     let offset=0;
     for(const [quads,instances] of batches){
@@ -1080,7 +1092,7 @@ function uploadOverview(pack){
     reserveQuadElements(Math.max(1,...pack.groups.map(g=>g.quads)));
     const vbo=gl.createBuffer(),ebo=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,vbo);gl.bufferData(gl.ARRAY_BUFFER,pack.placements,gl.STATIC_DRAW);
-    return {table,vao,vbo,ebo,fieldSize:pack.placements.BYTES_PER_ELEMENT,type:pack.placements.BYTES_PER_ELEMENT===2?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT,batches:pack.groups,motionBatches:pack.motionGroups,blended:pack.blended,centers:pack.points,groups:[]};
+    return {table,vao,vbo,ebo,fieldSize:pack.placements.BYTES_PER_ELEMENT,type:pack.placements instanceof Float32Array?gl.FLOAT:pack.placements.BYTES_PER_ELEMENT===2?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT,batches:pack.groups,motionBatches:pack.motionGroups,blended:pack.blended,centers:pack.points,groups:[]};
 }
 function drawOverview(part,transparent,picking=false){
     gl.bindVertexArray(part.vao);gl.uniform1i(uniforms.useTemplates,1);
@@ -1349,14 +1361,14 @@ function districtWorker(){
                     const edge=alongZ?(n.x<tile.x?Math.floor((n.width-1)/step):0)
                         :(n.z<tile.z?Math.floor((n.depth-1)/step):0);
                     for(let i=0;i<Math.ceil((alongZ?n.depth:n.width)/step);i++){
-                        const col=alongZ?edge:i,row=alongZ?i:edge,p=3+5*(row*cols+col);
-                        if(!d.getUint16(p+1,true))continue;
+                        const col=alongZ?edge:i,row=alongZ?i:edge,extended=d.getUint8(0)===71,p=3+(extended?10:5)*(row*cols+col);
+                        if(!(extended?d.getUint32(p+4,true):d.getUint16(p+1,true)))continue;
                         // Sample the touching edge in block coordinates. Neighbor
                         // grid origins can differ where the live district was cut out.
                         const x=alongZ?(n.x<tile.x?dx-1:dx+tile.width):ox+col*step;
                         const z=alongZ?oz+row*step:(n.z<tile.z?dz-1:dz+tile.depth);
                         const len=Math.min(step,(alongZ?n.depth:n.width)-i*step);
-                        const sample=[x,d.getUint8(p),z];
+                        const sample=[x,extended?d.getInt32(p,true):d.getUint8(p),z];
                         for(let k=0;k<len;k++)lookup.set(x*4096+z+k*(alongZ?1:4096),sample);
                     }
                 }
@@ -1428,7 +1440,7 @@ function selectDistrictTiles(scene,step,margin=compactMobile?0:Math.max(24,pixel
     const sy=span/2,sx=sy*canvas.clientWidth/canvas.clientHeight;
     // Add a margin so a short drag can use already resident full-detail geometry.
     const projection=matrix(az,pitch,target,sx+margin,sy+margin,scene.size*2);
-    const radius=sx+margin+(sy+margin+Math.max(Math.abs(target[1]),Math.abs(target[1]-256)))/Math.sin(pitch)+16;
+    const radius=sx+margin+(sy+margin+Math.max(Math.abs(target[1]-(scene.minY??0)),Math.abs(target[1]-(scene.maxY??256))))/Math.sin(pitch)+16;
     const candidates=scene.wide?.[step]??(radius>scene.size?scene.tiles:tilesNear(scene,target[0]+scene.x,target[2]+scene.z,radius,radius));
     let visible=candidates.filter(t=>inView(tileBounds(t,scene),projection));
     if(compactMobile&&step===1)visible=visible.flatMap(detailSections).filter(t=>inView(tileBounds(t,scene),projection));
@@ -1567,7 +1579,7 @@ async function loadScene(keepCamera=false){
             if([x,y,z,requestedSpan,heading,inclination].every(Number.isFinite)){
                 const worldX=scene.predict?clamp(x,-29999984,29999984)-scene.x:clamp(x-scene.x,0,scene.size);
                 const worldZ=scene.predict?clamp(z,-29999984,29999984)-scene.z:clamp(z-scene.z,0,scene.size);
-                target=[worldX,clamp(y,0,256),worldZ];
+                target=[worldX,clamp(y,scene.minY??0,scene.maxY??256),worldZ];
                 span=clamp(requestedSpan,3,scene.size*3);
                 az=radians(heading%360);pitch=radians(clamp(inclination,12,85));
             }
@@ -1834,7 +1846,7 @@ async function checkLiveTiles(){
         if(!revision||revision===liveRevision||!/^live-[0-9a-f]{64}\.json\.gz$/.test(revision))return;
         const patch=JSON.parse(new TextDecoder().decode(await catalogBuffer(revision)));
         const known=active.savedOnly && new Set(active.tiles.map(t=>t.x+','+t.z));
-        if((known && Object.keys(patch.tiles).some(k=>!known.has(k))) ||
+        if(patch.reload || (known && Object.keys(patch.tiles).some(k=>!known.has(k))) ||
            JSON.stringify(patch.catalogFiles)!==JSON.stringify(data.catalogFiles)){
             syncCameraUrl();location.reload();return;
         }

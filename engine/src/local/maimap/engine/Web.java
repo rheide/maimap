@@ -1,0 +1,138 @@
+package local.maimap.engine;
+
+import com.sun.net.httpserver.*;
+import com.google.gson.*;
+import java.io.*;
+import java.net.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+import static local.maimap.engine.IO.*;
+
+/** Serve published files only. There is deliberately no generation endpoint. */
+final class Web implements AutoCloseable {
+    static final String DATE="\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\dZ";
+    static final String ASSET="(?:(?:lod-\\d+|models|sprites|structure)-[0-9a-f]{64}\\.bin|(?:catalog|live)-[0-9a-f]{64}\\.json)\\.gz";
+    final Path site,bridge,history;
+    final Properties config;
+    final List<HttpServer> servers=new ArrayList<>();
+    final ExecutorService pool=new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(64),new ThreadPoolExecutor.CallerRunsPolicy());
+    volatile String status="Waiting for saved terrain";
+    Web(Path site,Path bridge,Properties config){
+        this.site=site;this.bridge=bridge;this.config=config;
+        history=site.resolve("snapshots");
+    }
+    void start()throws IOException{
+        if(!Boolean.parseBoolean(config.getProperty("webEnabled","true")))return;
+        int port=Integer.parseInt(config.getProperty("port","8139"));
+        for(String address:config.getProperty("bind","127.0.0.1").split(",")){
+            if(address.trim().isEmpty())throw new IOException("Missing bind address");
+            HttpServer server=HttpServer.create(new InetSocketAddress(address.trim(),port),64);
+            servers.add(server);
+            server.createContext("/",this::handle);
+            server.setExecutor(pool);server.start();
+            System.out.println("[MaiMap] Listening on "+server.getAddress());
+        }
+    }
+    List<String> dates()throws IOException{
+        List<String> result=new ArrayList<>();
+        if(Files.isDirectory(history))try(DirectoryStream<Path> paths=Files.newDirectoryStream(history)){
+            for(Path path:paths){
+                String name=path.getFileName().toString();
+                if(name.matches(DATE+"\\.json\\.gz"))result.add(name.substring(0,20));
+            }
+        }
+        Collections.sort(result);return result;
+    }
+    JsonObject clock(){
+        try{
+            JsonObject c=parse(text(Files.readAllBytes(bridge.resolve("clock-0.json"))));
+            long age=System.currentTimeMillis()-c.get("sampledAt").getAsLong();
+            if(age>=-1000&&age<=30000){
+                c.addProperty("connected",true);c.addProperty("ageMs",Math.max(0,age));return c;
+            }
+        }catch(IOException|RuntimeException ignored){}
+        return obj("connected",false);
+    }
+    long checked;
+    JsonObject sample;
+    synchronized JsonObject players(){
+        String feed=config.getProperty("playersUrl","");
+        long now=System.currentTimeMillis();
+        if(feed.isEmpty())return obj("enabled",false,"players",new JsonArray());
+        if(sample!=null&&now-checked<1500)return sample;
+        checked=now;
+        try{
+            URL url=new URL(feed.replace("{time}",""+now));
+            HttpURLConnection conn=(HttpURLConnection)url.openConnection();
+            conn.setReadTimeout(2000);conn.setConnectTimeout(2000);
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            try(InputStream in=conn.getInputStream()){
+                int n;byte[] buf=new byte[8192];
+                while((n=in.read(buf))!=-1){
+                    if(out.size()+n>4194304)throw new IOException("Feed too large");
+                    out.write(buf,0,n);
+                }
+            }
+            JsonArray players=new JsonArray();
+            for(JsonElement e:parse(text(out.toByteArray())).getAsJsonArray("players")){
+                JsonObject p=e.getAsJsonObject();
+                if(!config.getProperty("playersWorld","world").equals(str(p,"world","")))continue;
+                players.add(obj("name",str(p,"account",str(p,"name","")),"dimension",0,
+                    "x",p.get("x").getAsDouble(),"y",p.get("y").getAsDouble(),"z",p.get("z").getAsDouble()));
+            }
+            return sample=obj("enabled",true,"connected",true,"players",players);
+        }catch(Exception e){return sample=obj("enabled",true,"connected",false,"players",new JsonArray());}
+    }
+    void handle(HttpExchange req)throws IOException{
+        try{
+            String route=req.getRequestURI().getPath().substring(1);
+            boolean head=req.getRequestMethod().equals("HEAD");
+            String type="application/json";
+            byte[] body=null;
+            Path file=null;
+            int code=200;
+            Headers headers=req.getResponseHeaders();
+            headers.set("Cache-Control","no-store");
+            headers.set("X-Content-Type-Options","nosniff");
+            if(!head&&!req.getRequestMethod().equals("GET"))code=404;
+            else if(route.isEmpty()||route.equals("index.html")){
+                type="text/html; charset=utf-8";
+                file=site.resolve("index.html");
+                if(!Files.isRegularFile(file)){
+                    file=null;code=503;
+                    body=bytes("<!doctype html><meta http-equiv=refresh content=4><title>MaiMap</title>"+status);
+                }
+            }else if(route.equals("timeline.json"))body=bytes(JSON.toJson(dates()));
+            else if(route.matches("timeline/"+DATE)){
+                file=history.resolve(route.substring(9)+".json.gz");
+                headers.set("Content-Encoding","gzip");
+            }else if(route.equals("clock.json"))body=bytes(JSON.toJson(clock()));
+            else if(route.equals("players.json"))body=bytes(JSON.toJson(players()));
+            else if(route.equals("live-revision.json"))file=site.resolve(route);
+            else if(route.matches(ASSET)){
+                file=site.resolve(route);type="application/octet-stream";
+                headers.set("Cache-Control","public,max-age=31536000,immutable");
+            }else code=404;
+            if(file!=null&&!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))code=404;
+            if(code==404){req.sendResponseHeaders(code,-1);return;}
+            headers.set("Content-Type",type);
+            // Open once so the length and contents agree across atomic index replacements.
+            try(FileInputStream in=file==null?null:new FileInputStream(file.toFile())){
+                long length=in==null?body.length:in.getChannel().size();
+                headers.set("Content-Length",""+length);
+                req.sendResponseHeaders(code,head?-1:length);
+                if(!head){
+                    OutputStream out=req.getResponseBody();
+                    if(in==null)out.write(body);
+                    else{
+                        byte[] buf=new byte[32768];int n;
+                        while((n=in.read(buf))!=-1)out.write(buf,0,n);
+                    }
+                }
+            }
+        }finally{req.close();}
+    }
+    public void close(){for(HttpServer s:servers)s.stop(0);pool.shutdownNow();}
+}

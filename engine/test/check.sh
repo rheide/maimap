@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+client="$(realpath "$1")"
+tmp="$(mktemp -d)"
+trap 'rm -rf -- "$tmp"' EXIT
+cd "$tmp"
+for file in maimap.jar maimap-neoforge-1.21.1.jar; do
+    mkdir "$file.test"
+    (cd "$file.test" && jar xf "$root/forge/$file" maimap-engine.jar)
+done
+cmp maimap.jar.test/maimap-engine.jar maimap-neoforge-1.21.1.jar.test/maimap-engine.jar
+engine=maimap.jar.test/maimap-engine.jar
+javac --release 8 -proc:none -cp "$engine" -d . "$root"/engine/test/*.java
+java -Xmx512m -cp ".:$engine" local.maimap.engine.Fixture "$client"
+"${JAVA8:-java}" -Xmx256m -cp ".:$engine" local.maimap.engine.Upgrade
+java -Xmx512m -cp ".:$engine" local.maimap.engine.Upgrade "$client"

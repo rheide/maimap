@@ -1,0 +1,249 @@
+package local.maimap.engine;
+
+import java.io.*;
+import java.nio.channels.*;
+import java.nio.file.*;
+import java.time.*;
+import java.time.format.*;
+import java.util.*;
+import java.util.concurrent.*;
+import com.google.gson.*;
+import static local.maimap.engine.IO.*;
+
+public final class Engine {
+    final Properties options=new Properties();
+    final Path server,save,site,bridge;
+    final int workers;
+    final boolean live,history;
+    final Web web;
+    final ExecutorService pool;
+    final CountDownLatch stop=new CountDownLatch(1);
+    final String template;
+    Storage store;
+    Surface surface;
+    int x,z,size,cols;
+    String lastHour;
+
+    Engine(String[] args)throws IOException{
+        for(String arg:args){
+            int i=arg.indexOf('=');
+            options.setProperty(arg.substring(0,i),arg.substring(i+1));
+        }
+        server=Paths.get(options.getProperty("server",".")).toRealPath();
+        save=server.resolve(options.getProperty("world","world")).toFile().getCanonicalFile().toPath();
+        bridge=server.resolve(options.getProperty("bridgeDir","maimap-bridge")).toFile().getCanonicalFile().toPath();
+        Path base=Paths.get(options.getProperty("dataDir","maimap")).toFile().getCanonicalFile().toPath();
+        site=Files.isRegularFile(base.resolve("index.html"))?base:base.resolve("overworld");
+        if(Files.isSymbolicLink(site.resolve("snapshots"))||Files.isSymbolicLink(site.resolveSibling(site.getFileName()+".sqlite")))
+            throw new IOException("Invalid map directory");
+        if(site.startsWith(save)||bridge.startsWith(save)||Files.isSymbolicLink(site))
+            throw new IOException("Keep dataDir and bridgeDir outside the save");
+        workers=Integer.parseInt(options.getProperty("workers","1"));
+        if(workers<1||workers>2)throw new IOException("workers must be 1 or 2");
+        live=Boolean.parseBoolean(options.getProperty("liveUpdates","true"));
+        history=Boolean.parseBoolean(options.getProperty("hourlyHistory","false"));
+        template=text(read(Engine.class.getResourceAsStream("/viewer.html")))
+            .replace("/*VIEWER*/",text(read(Engine.class.getResourceAsStream("/viewer.js"))));
+        pool=Executors.newFixedThreadPool(workers);
+        web=new Web(site,bridge,options);
+    }
+    int center(String key,int fallback){
+        String value=options.getProperty(key,"spawn");
+        return value.equals("spawn")?fallback:Integer.parseInt(value);
+    }
+    void run()throws Exception{
+        boolean reader=Boolean.parseBoolean(options.getProperty("readOnly","false"));
+        if(!reader&&!Files.exists(site.resolve("index.html"))&&!Files.exists(site.resolveSibling(site.getFileName()+".sqlite"))&&Files.isDirectory(site)){
+            try(DirectoryStream<Path> entries=Files.newDirectoryStream(site)){
+                if(entries.iterator().hasNext())throw new IOException("Expected an empty map directory");
+            }
+        }
+        if(!reader)Files.createDirectories(site);
+        Path index=site.resolve("index.html");
+        try(Web service=web){
+            if(reader||Files.exists(index)&&!manifest(index).has("surfaceFormat")){
+                if(!Files.isRegularFile(index))throw new IOException("No published map at "+site);
+                System.out.println("[MaiMap] Serving read-only. Live Java rendering requires a Java map.");
+                web.start();stop.await();return;
+            }
+            Path lock=site.resolveSibling(site.getFileName()+".host.lock");
+            try(FileChannel channel=FileChannel.open(lock,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+                FileLock exclusive=channel.tryLock()){
+                if(exclusive==null)throw new IOException("Map already has a writer");
+                web.start();
+                while(!Files.isRegularFile(save.resolve("level.dat"))){
+                    if(!Boolean.parseBoolean(options.getProperty("waitForSave","false")))throw new IOException("No save in "+save);
+                    if(stop.await(1,TimeUnit.SECONDS))return;
+                }
+                WorldSource world=WorldSource.open(save);
+                size=Integer.parseInt(options.getProperty("size","512"));
+                if(size<1||size>65536)throw new IOException("Invalid map size");
+                JsonObject settings=obj("world",hex(hash(bytes(save.toString()))),"size",size,
+                    "x",center("centerX",world.spawnX)-size/2,"z",center("centerZ",world.spawnZ)-size/2);
+                try(Models models=new Models(server,options.getProperty("clientJar",""),world.version);
+                    Storage db=new Storage(site,models,settings)){
+                    store=db;
+                    surface=new Surface(world,models);
+                    x=db.settings.get("x").getAsInt();z=db.settings.get("z").getAsInt();
+                    size=db.settings.get("size").getAsInt();cols=(size+127)/128;
+                    if(!db.settings.has("built")){
+                        // A full render supersedes older journal entries. Retain concurrent saves.
+                        Path journal=bridge.resolve("updates.tsv");
+                        if(Files.exists(journal))db.settings.addProperty("cursor",Files.size(journal));
+                        Set<Integer> all=new LinkedHashSet<>();
+                        for(int i=0;i<cols*cols;i++)all.add(i);
+                        render(all);
+                        if(stop.getCount()==0)return;
+                        db.settings.addProperty("built",true);
+                    }
+                    publish();
+                    while(!stop.await(2,TimeUnit.SECONDS)){
+                        try{
+                            if(live)poll();
+                            maintain();
+                        }catch(IOException e){
+                            // Never advance the durable journal cursor on an incomplete region read.
+                            System.err.println("[MaiMap] Will retry: "+e);
+                        }
+                    }
+                }
+            }
+        }finally{pool.shutdownNow();}
+    }
+    void render(Set<Integer> ids)throws Exception{
+        Iterator<Integer> it=ids.iterator();
+        while(it.hasNext()&&stop.getCount()!=0){
+            Map<Integer,Future<Tile>> batch=new LinkedHashMap<>();
+            while(it.hasNext()&&batch.size()<workers){
+                int id=it.next(),a=id%cols*128,b=id/cols*128;
+                batch.put(id,pool.submit(()->surface.render(x+a,z+b,Math.min(128,size-a),Math.min(128,size-b))));
+            }
+            List<Tile> ready=new ArrayList<>();
+            try{
+                for(Future<Tile> f:batch.values())ready.add(f.get());
+            }catch(ExecutionException e){
+                if(e.getCause() instanceof IOException)throw (IOException)e.getCause();
+                throw e;
+            }
+            int i=0;
+            for(int id:batch.keySet())store.save(id,ready.get(i++));
+        }
+    }
+    void poll()throws Exception{
+        Path journal=bridge.resolve("updates.tsv");
+        if(!Files.isRegularFile(journal))return;
+        Set<Integer> dirty=new LinkedHashSet<>();
+        long start=store.settings.has("cursor")?store.settings.get("cursor").getAsLong():0,end;
+        try(RandomAccessFile f=new RandomAccessFile(journal.toFile(),"r")){
+            if(f.length()==start)return;
+            if(f.length()<start)start=0;
+            f.seek(start);end=start;
+            long now=System.currentTimeMillis();
+            for(int n=0;n<4096&&dirty.size()<32;n++){
+                String line=f.readLine();if(line==null)break;
+                long next=f.getFilePointer();f.seek(next-1);
+                if(f.read()!='\n')break;
+                String[] fields=line.split("\t");
+                if(fields.length==4&&fields[1].equals("0"))try{
+                    long stamp=Long.parseLong(fields[0]);
+                    int cx=Integer.parseInt(fields[2]),cz=Integer.parseInt(fields[3]);
+                    int a=cx*16-x,b=cz*16-z,h=Surface.H;
+                    if(a<size+h&&a+16+h>0&&b<size+h&&b+16+h>0){
+                        if(now-stamp<1500||Anvil.timestamp(save,cx,cz)<stamp&&now-stamp<30000)break;
+                        for(int j=Math.max(0,b-h)/128;j<=Math.min(size-1,b+15+h)/128;j++)
+                            for(int i=Math.max(0,a-h)/128;i<=Math.min(size-1,a+15+h)/128;i++)dirty.add(j*cols+i);
+                    }
+                }catch(NumberFormatException ignored){}
+                end=next;
+            }
+        }
+        if(start==end)return;
+        render(dirty);
+        if(stop.getCount()==0)return;
+        store.settings.addProperty("cursor",end);
+        if(!dirty.isEmpty()){
+            try{publish();}
+            catch(IOException e){store.settings.addProperty("cursor",start);throw e;}
+        }
+        else{
+            store.sql("UPDATE map_state SET settings=?",JSON.toJson(store.settings));
+            store.db.commit();
+        }
+    }
+    void publish()throws Exception{
+        JsonObject files=store.commit();
+        Path index=site.resolve("index.html");
+        if(store.tiles.isEmpty()){Files.deleteIfExists(index);return;}
+        int min=Integer.MAX_VALUE,max=Integer.MIN_VALUE;
+        for(JsonObject t:store.tiles.values()){
+            min=Math.min(min,t.get("ymin").getAsInt());max=Math.max(max,t.get("ymax").getAsInt());
+        }
+        JsonObject scene=obj("name","Overworld","dimension",0,"x",x,"z",z,"size",size,"height",(min+max)/2,
+            "focusSpan",size,"ymin",min,"ymax",max,"minY",Math.min(min,surface.world.bottom),
+            "maxY",Math.max(max,surface.world.top),"tiles",store.tiles.values(),"predict",false,"savedOnly",true);
+        JsonObject data=obj("surfaceFormat",1,"catalogFiles",files,"scenes",Collections.singletonList(scene),"liveUpdates",live);
+        String digest=hex(hash(bytes(JSON.toJson(data))));
+        byte[] patch=gzip(bytes(JSON.toJson(obj("reload",true,"digest",digest))));
+        String revision="live-"+hex(hash(patch))+".json.gz";
+        data.addProperty("liveRevision",revision);
+        atomic(site.resolve(revision),patch);
+        atomic(index,bytes(template.replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
+        atomic(site.resolve("live-revision.json"),bytes(JSON.toJson(obj("revision",revision))));
+        System.out.println("[MaiMap] Published "+store.tiles.size()+" saved tiles in "+site);
+        maintain();
+    }
+    static final DateTimeFormatter STAMP=DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH-mm-ss'Z'").withZone(ZoneOffset.UTC);
+    void maintain()throws IOException{
+        if(store.tiles.isEmpty())return;
+        Instant now=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS);
+        String date=STAMP.format(now);
+        if(date.equals(lastHour))return;
+        if(history)snapshot(now,date);
+        collect();
+        lastHour=date;
+    }
+    void snapshot(Instant now,String date)throws IOException{
+        Files.createDirectories(web.history);
+        Path out=web.history.resolve(date+".json.gz");
+        if(!Files.exists(out))atomic(out,gzip(bytes(JSON.toJson(manifest(site.resolve("index.html"))))));
+        int hours=Math.max(1,Integer.parseInt(options.getProperty("keepHourlyHours","48")));
+        String cutoff=STAMP.format(now.minusSeconds(hours*3600L));
+        Set<String> days=new HashSet<>();
+        for(String stamp:web.dates())if(stamp.compareTo(cutoff)<0&&!days.add(stamp.substring(0,10)))
+            Files.deleteIfExists(web.history.resolve(stamp+".json.gz"));
+    }
+    void collect()throws IOException{
+        // Never sweep another publisher's files. Allow a day for stale browser tabs.
+        Set<String> keep=new HashSet<>();
+        retain(manifest(site.resolve("index.html")),keep);
+        for(String date:web.dates())
+            retain(parse(text(unzip(Files.readAllBytes(web.history.resolve(date+".json.gz"))))),keep);
+        long cutoff=System.currentTimeMillis()-86400000L;
+        try(DirectoryStream<Path> paths=Files.newDirectoryStream(site,"*.gz")){
+            for(Path p:paths){
+                String name=p.getFileName().toString();
+                if(name.matches(Web.ASSET)&&!keep.contains(name)&&Files.getLastModifiedTime(p).toMillis()<cutoff)
+                    Files.deleteIfExists(p);
+            }
+        }
+    }
+    void retain(JsonObject data,Set<String> keep)throws IOException{
+        if(!data.has("surfaceFormat"))throw new IOException("Unexpected history format");
+        if(data.has("liveRevision"))keep.add(data.get("liveRevision").getAsString());
+        for(String key:new String[]{"pages","sprites"})
+            for(JsonElement v:data.getAsJsonObject("catalogFiles").getAsJsonArray(key))keep.add(v.getAsString());
+        for(JsonElement scene:data.getAsJsonArray("scenes"))
+            for(JsonElement tile:scene.getAsJsonObject().getAsJsonArray("tiles"))
+                tile.getAsJsonObject().getAsJsonObject("files").entrySet().forEach(e->keep.add(e.getValue().getAsString()));
+    }
+    public static void main(String[] args)throws Exception{
+        Engine engine=new Engine(args);
+        Thread pipe=new Thread(()->{
+            try{while(System.in.read()!=-1){}}
+            catch(IOException ignored){}
+            finally{engine.stop.countDown();}
+        },"MaiMap parent monitor");
+        pipe.setDaemon(true);pipe.start();
+        engine.run();
+    }
+}

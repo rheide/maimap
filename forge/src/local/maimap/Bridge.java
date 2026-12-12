@@ -199,49 +199,11 @@ public final class Bridge implements IWorldEventListener {
         if (!bundled && event.phase == TickEvent.Phase.END && ++ticks % 20 == 0) flush();
     }
 
-    // Sample the dimension provider itself. Both its period and the progression of
-    // its world time can differ from the overworld, even on the same server tick.
-    private static final class SunClock {
-        final String session=UUID.randomUUID().toString();
-        double previous,arc,rate;
-        long dayTime,previousTimeStep,started;
-        int samples,revision;
-        boolean initialized,haveRate;
-        void sample(World world, Path directory, SaveJournal journal) throws IOException {
-            double angle=world.getCelestialAngle(0);
-            if(!Double.isFinite(angle))return;
-            long time=world.getWorldTime(),now=System.nanoTime(),step=time-dayTime;
-            double turn=angle-previous;
-            turn-=Math.floor(turn+.5);
-            boolean jump=initialized && ((Math.abs(step-previousTimeStep)>100 && step!=0) ||
-                (Math.abs(turn)>.04 && Math.abs(turn)>10*Math.abs(rate)/20));
-            if(!initialized||jump){
-                started=now;samples=0;arc=0;rate=0;haveRate=false;
-                if(jump)revision++;
-            }else{arc+=turn;samples++;}
-            boolean publish=!initialized||jump||samples>=100;
-            initialized=true;previous=angle;dayTime=time;previousTimeStep=step;
-            if(!publish)return;
-            if(samples>0){
-                double measured=arc*1e9/Math.max(1L,now-started);
-                rate=measured==0||!haveRate?measured:(rate*.35+measured*.65);haveRate=true;
-            }
-            int dim=world.provider.getDimension();
-            JsonObject signal=new JsonObject();
-            signal.addProperty("dimension",dim);signal.addProperty("session",session);
-            signal.addProperty("revision",revision);signal.addProperty("sampledAt",System.currentTimeMillis());
-            signal.addProperty("angle",angle);signal.addProperty("turnsPerSecond",rate);
-            signal.addProperty("hasSky",world.provider.hasSkyLight());
-            if(journal!=null)journal.clock(dim,signal);
-            else SaveJournal.writeClock(directory,dim,signal);
-            started=now;samples=0;arc=0;
-        }
-    }
-
     @SubscribeEvent
     public void clock(TickEvent.WorldTickEvent event){
         if(event.phase!=TickEvent.Phase.END||event.world.isRemote||(bundled&&journal==null))return;
-        try{clocks.computeIfAbsent(event.world,key->new SunClock()).sample(event.world,events.getParent(),journal);}
+        try{clocks.computeIfAbsent(event.world,key->new SunClock()).sample(event.world.getCelestialAngle(0),event.world.getWorldTime(),
+            event.world.provider.getDimension(),event.world.provider.hasSkyLight(),events.getParent(),journal);}
         catch(IOException failure){if(!warned){System.err.println("[MaiMap] "+failure);warned=true;}}
     }
 

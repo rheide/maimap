@@ -17,23 +17,43 @@ bash forge/build.sh /path/to/mapped-forge.jar \
   /path/to/gson-2.8.0.jar /path/to/guava-21.0.jar
 ```
 
-Copy the resulting `forge/maimap-bridge.jar` to the server’s `mods/` directory while Forge is stopped. Start Forge with the server directory as its working directory so its `maimap-bridge/` journal is at the path used in the user guide.
+For the legacy capture workflow only, copy the resulting `forge/maimap-bridge.jar` to the server’s `mods/` directory while Forge is stopped. Start Forge with the server directory as its working directory so its `maimap-bridge/` journal is at the path used in the user guide.
 
 The Forge registry ID stays unchanged for existing saves. When upgrading the optional capture worker, replace its JAR, use the `-Dmaimap.capture=true` flag and put its exchange files under `maimap-capture/`. The server journal is separate and defaults to `maimap-bridge/`.
 
 ## Build the all-in-one JAR
 
-Build on Linux. Compile the Forge bridge above, then supply an unpacked relocatable, glibc Linux x86-64 CPython 3.12 prefix with SQLite, zlib, SSL and ctypes built into the executable. The tested build uses the uv-managed python-build-standalone distribution. A system interpreter with shared extension modules is unsuitable.
+Use Bash, curl, sha256sum and a JDK 21 on Linux. For the 1.12.2 package, build the bridge above first. The dependency script verifies pinned hashes. Its NeoForge path downloads the official 1.21.1 client and mappings into a local development directory and remaps the compile classpath. Neither Minecraft nor the development classpath goes into the mod.
 
 ```sh
-curl -fL https://www.python.org/ftp/python/3.13.12/python-3.13.12-embed-amd64.zip -o /tmp/maimap-python-win.zip
-python3 forge/package.py "$HOME/.local/share/uv/python/cpython-3.12-linux-x86_64-gnu" /tmp/maimap-python-win.zip
+deps="$HOME/.cache/maimap-build"
+bash forge/dependencies.sh "$deps" both
+bash forge/package.sh "$deps" both
 java -jar forge/maimap.jar --help
+java -jar forge/maimap-neoforge-1.21.1.jar --help
 ```
 
-Packaging verifies the [Windows embeddable archive checksum](https://www.python.org/downloads/release/python-31312/). The JAR contains the viewer, an allowlist of map modules and two runtimes. The JVM extracts only the matching runtime into a temporary directory under the Linux working directory or Windows temporary folder. Allow execution there. Normal shutdown removes the extracted files. The JAR contains no Minecraft assets or world generator. Check bundled runtime notices before redistributing binaries.
+Substitute `forge` or `neoforge` for `both` in both scripts to build a single target. The NeoForge target does not require a 1.12.2 workspace. The Forge target skips the modern client download. Refresh the bridge with `forge/build.sh` after editing its sources.
 
-To test two successive integrated sessions without running Minecraft, use a fresh temporary working directory and a JDK that supports `--release 8`.
+The old bundle included CPython to run the Anvil reader, rendering, storage, live publication and HTTP service. Both new packages contain the same Java 8 engine JAR, viewer, Gson, SLF4J and the Linux and Windows x86-64 SQLite JDBC binaries. The outer JAR starts a separate JVM using the current Java installation. Allow native library loading from the JVM temporary directory. The 768 MiB default limits heap, not total process memory. One or two extraction workers share that heap. HTTP and SQLite stay outside the game JVM.
+
+## Adding Minecraft versions
+
+* Keep loader APIs in the [Forge](forge/src/local/maimap/Bridge.java) or [NeoForge](neoforge/src/local/maimap/NeoBridge.java) entry point. The NeoForge adapter targets 21.1.172 on Java 21. Both share the supervisor, asynchronous save journal and clock sampler. Events carry only dimension, chunk coordinates and time. The map process opens saved regions read-only. It has no Minecraft classpath and cannot request chunks from a server.
+* Add save adapters in [WorldSource](engine/src/local/maimap/engine/WorldSource.java) and asset handling in [Models](engine/src/local/maimap/engine/Models.java). Data versions 1343 and 3955 cover the two current targets. Unsupported saves fail explicitly. The legacy reader expects the Forge registry. Modern palette decoding supports full chunks, padded long arrays, signed section Y and waterlogging. Region compression supports gzip, zlib and uncompressed chunks. LZ4, complete biome tinting, arbitrary custom renderers and the legacy capture pipeline are outside this first port.
+* Both readers feed the same [surface extractor](engine/src/local/maimap/engine/Surface.java). Keep new adapters within the same material and geometry contract. Future game versions that fit this contract require no schema or viewer changes. Genuinely new rendering primitives may require an extension.
+
+### Surface format 1
+
+The SQLite application ID and tables for blobs, scenes, LODs and catalog follow the earlier layout. A `map_state` row records bounds, a save path fingerprint and the committed journal offset. The single writer replaces changed tiles and assigns stable catalog indices. The browser reads content-addressed gzip files. Its manifest includes vertical bounds and tile palettes. Older published sites stay read-only.
+
+* Detail marker `J` uses 15 byte planes in little-endian field order. Each row contains local X (u8), absolute Y (i32), local Z, side, width and depth or height (u8 each), local material (u32) and auxiliary data (u16).
+* Grid marker `G` is followed by tile size and stride (u8 each), then row-major cells containing Y (i32), local material plus one (u32, zero for absent) and auxiliary data (u16). Current strides are 2, 4, 8 and 16. The older wide-area page generator is still a separate tool.
+* Keep asset indices stable across saves. A changed PNG gets a new digest. Snapshot manifests keep the original files reachable. The writer captures the first published view per UTC hour when enabled, retains one per older day and allows one day before collecting unreferenced assets. A live revision reloads the page at the current camera position. Use a fresh directory for a complete rebake after asset changes.
+
+### Local checks
+
+Run the session test in an empty directory. It starts two waiting pages on the same port in sequence. It requires no Minecraft process.
 
 ```sh
 scratch=$(mktemp -d)
@@ -42,42 +62,13 @@ javac --release 8 -cp forge/maimap.jar -d "$scratch" forge/SessionTest.java
 (cd "$scratch" && java -cp ".:maimap.jar" local.maimap.SessionTest)
 ```
 
-On Windows, use `.;maimap.jar` as the classpath. The test opens two waiting pages on the same port in sequence and checks that map and journal locations are distinct. Singleplayer keys use the save folder name and a hash of the canonical save path. An explicit `clientJar` overrides classpath lookup.
+To check the shared engine against the official 1.21.1 assets, run the following after building both packages. The fixture uses a new synthetic region containing Y −64 and Y 319, waterlogged stairs, joined panes and two biomes. It checks detail and LOD output and updates a Java 8 database on Java 21 while retaining earlier tile files.
 
-The service runs outside the game JVM. The default is one extraction worker, with two allowed. The default 1,536 MiB limit applies separately to the HTTP process, coordinator and each Python worker. Linux limits virtual address space. Windows uses a Job Object with a per-process committed memory limit and terminates its workers on host exit. The service serves a single 16–5,000 block square. The location table in each Anvil region filters missing chunks before extraction, including neighboring samples. It only consumes saved updates in the selected bounds. The bundled bridge queues coordinates on Forge chunk saves, without subscribing to per-block updates or hashing tile data. A low-priority thread coalesces saves and writes the journal and clock samples once a second. The game thread still samples dimension clocks. The hosted renderer competes for machine resources even though it runs outside the game JVM. Keep the lightweight bridge and separate capture tools for workflows that require client-side render passes. Only one service should manage rotation of a given server's journals.
+```sh
+JAVA8=/path/to/java8/bin/java bash engine/test/check.sh "$deps/client"
+```
 
-### Smaller builds
-
-The packaging command produces four alternatives in `forge/`. Sizes are approximate decimal MB. All four support hosted and standalone operation. Install only one.
-
-| Artifact | Size | Python requirement |
-|---|---:|---|
-| `maimap.jar` | 25.68 MB | Both runtimes included |
-| `maimap-linux.jar` | 14.65 MB | Linux x86-64 runtime included |
-| `maimap-windows.jar` | 11.09 MB | Windows x86-64 runtime included |
-| `maimap-slim.jar` | 0.145 MB | Local CPython 3.11+ with SQLite and the standard library |
-
-Slim uses `python3` on Linux and `python.exe` on Windows. Set `pythonExecutable` in `config/maimap.properties` to an absolute executable path if Forge cannot find the interpreter. Use a regular Python installation that can import modules from the script directory. The separate `maimap-bridge.jar` only provides events and capture tools.
-
-## Forge 1.21.1 feasibility
-
-This is a port plan. The current implementation targets 1.12.2 only.
-
-| Component | Proposed change |
-|---|---|
-| Forge entry point | Separate Java 8 and Java 21 builds. Share the map supervisor and journal protocol. |
-| World reader | Select an adapter by save data version. Read only saved, complete chunks and expose section palettes, light, biomes and block entities. |
-| Materials | Map namespaced block names and sorted state properties to compact local IDs. Resolve variants, multipart models, resource paths and biome tinting per version. |
-| Geometry | Use dimension minimum Y and height. Keep the surface search, joins and coverage logic independent of legacy metadata. |
-| Storage and browser | Keep SQLite tables, content hashes, history and HTTP routes. Add a versioned geometry and LOD encoding for signed heights. Retain existing decoders. |
-
-[Forge 1.21.1](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.1.html) uses the [Java 21 toolchain](https://docs.minecraftforge.net/en/1.21.x/gettingstarted/). Inspection of [Forge 52.1.0 sources](https://maven.minecraftforge.net/net/minecraftforge/forge/1.21.1-52.1.0/forge-1.21.1-52.1.0-sources.jar) confirms that `ChunkDataEvent.Save` is available. Queue coordinates and wait for disk publication as in the old bridge. Start with the overworld and retain dimension 0 in the journal. Use namespaced dimension keys for a future multi-dimension protocol.
-
-[Mojang’s chunk format changes](https://www.minecraft.net/en-us/article/caves---cliffs--part-ii-out-today-java) moved block states and biomes into section palettes. The current `anvil.py` reads legacy `Level.Sections`, numeric IDs and nibbles. Both `district.py` and `live_refresh.py` look up the old FML registry. Move those dependencies behind the same adapter so bulk and incremental renders agree. The standalone reader must work without starting Forge.
-
-The existing `storage.REC` and `wide_lod.CELL` both reject Y = −64, 256 and 319. A constant offset cannot fit 384 levels into 256 values. Add signed 16-bit heights for new detail, facade and overview records, and split overly tall rectangles. Update the CPU decoders and neighbor stitching in `viewer.js`. WebGL vertex positions already use floats. Keep old snapshots readable without rewriting them.
-
-Prove the format first on a saved-world fixture spanning both height extremes, waterlogged stairs, connected panes and a biome boundary. Compare a full export with a live rebuild and open a legacy snapshot in the same viewer. Budget separately for Forge client model capture and seed generation.
+The remaining export, capture and seed-generation instructions describe the separate legacy tools.
 
 ## Pregenerate map tiles without expanding the server save
 

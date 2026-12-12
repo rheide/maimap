@@ -7,14 +7,13 @@ import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
-import java.util.zip.*;
+
 
 /** Dedicated and integrated server lifecycle and the java -jar entry point. No Minecraft linkage. */
 public final class MapService {
     private static final String OS=System.getProperty("os.name").toLowerCase(Locale.ROOT);
     private static final boolean WINDOWS=OS.startsWith("windows");
-    private static final boolean SLIM=MapService.class.getResource("/maimap-app.zip")!=null;
-    private static final String PAYLOAD=SLIM?"/maimap-app.zip":WINDOWS?"/maimap-windows.zip":"/maimap-runtime.zip";
+    private static final String PAYLOAD="/maimap-engine.jar";
     private final File config;
     private File save;
     private final Properties options=new Properties();
@@ -68,6 +67,7 @@ public final class MapService {
     private static File clientArchive(){
         try{
             URL asset=MapService.class.getResource("/assets/minecraft/textures/blocks/stone.png");
+            if(asset==null)asset=MapService.class.getResource("/assets/minecraft/textures/block/stone.png");
             if(asset!=null && asset.getProtocol().equals("jar")){
                 URL jar=((JarURLConnection)asset.openConnection()).getJarFileURL();
                 if(jar.getProtocol().equals("file"))return new File(jar.toURI());
@@ -102,39 +102,22 @@ public final class MapService {
         if((!WINDOWS && !OS.startsWith("linux")) ||
            !(arch.equalsIgnoreCase("amd64") || arch.equalsIgnoreCase("x86_64")))
             throw new IOException("MaiMap requires an x86-64 Linux or Windows JVM");
-        if(MapService.class.getResource(PAYLOAD)==null)
-            throw new IOException("Wrong platform build. Use the universal maimap.jar or the "+(WINDOWS?"Windows":"Linux")+" JAR.");
-        Path root=WINDOWS?Files.createTempDirectory("maimap-"):
-            Files.createTempDirectory(Paths.get(".").toAbsolutePath().normalize(),".maimap-runtime-");
+        Path root=Files.createTempDirectory("maimap-");
         try {
-            try(ZipInputStream in=new ZipInputStream(new BufferedInputStream(MapService.class.getResourceAsStream(PAYLOAD)))) {
-                ZipEntry entry;
-                while((entry=in.getNextEntry())!=null){
-                    if(stopping)return 0;
-                    Path dest=root.resolve(entry.getName()).normalize();
-                    if(!dest.startsWith(root))throw new IOException("Invalid bundle path");
-                    Files.createDirectories(dest.getParent());
-                    Files.copy(in,dest);
-                }
+            Path engine=root.resolve("maimap-engine.jar");
+            try(InputStream in=MapService.class.getResourceAsStream(PAYLOAD)){
+                if(in==null)throw new IOException("Missing map engine");
+                Files.copy(in,engine);
             }
-            String python;
-            if(SLIM){
-                python=options.getProperty("pythonExecutable","").trim();
-                if(python.isEmpty())python=WINDOWS?"python.exe":"python3";
-            }else{
-                File executable=root.resolve(WINDOWS?"python.exe":"bin/python3").toFile();
-                if(!WINDOWS && !executable.setExecutable(true,true))throw new IOException("Cannot run embedded interpreter");
-                python=executable.toString();
-            }
-            List<String> args=new ArrayList<>(Arrays.asList(python,"-X","utf8","-E","-s","-B",root.resolve("host.py").toString()));
+            int heap=Integer.parseInt(options.getProperty("processMemoryMiB","768").trim());
+            if(heap<256)throw new IOException("processMemoryMiB must be at least 256");
+            String java=Paths.get(System.getProperty("java.home"),"bin",WINDOWS?"java.exe":"java").toString();
+            List<String> args=new ArrayList<>(Arrays.asList(java,"-Xmx"+heap+"m","-XX:ActiveProcessorCount=2",
+                "-Djava.awt.headless=true","-Dorg.sqlite.tmpdir="+root,"-jar",engine.toString()));
             for(String key:options.stringPropertyNames())args.add(key+"="+options.getProperty(key).trim());
             if(save!=null){args.add("server=.");args.add("world="+save.getCanonicalPath());args.add("waitForSave=true");}
             ProcessBuilder builder=new ProcessBuilder(args);
             builder.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.INHERIT);
-            builder.environment().keySet().removeIf(k->k.startsWith("PYTHON"));
-            builder.environment().put("MALLOC_ARENA_MAX","2");
-            builder.environment().put("PYTHONNOUSERSITE","1");
-            builder.environment().put("PYTHONDONTWRITEBYTECODE","1");
             synchronized(this){
                 if(stopping)return 0;
                 child=builder.start();
