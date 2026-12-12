@@ -1,151 +1,19 @@
-#!/usr/bin/env python3
-"""Export an isometric PNG from a published MaiMap district."""
-import argparse
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-import json
-import math
-import os
-from pathlib import Path
-import re
-import shutil
-import subprocess
-import tempfile
-from threading import Thread
-from urllib.parse import parse_qs, urlsplit
-
-ROOT = Path(__file__).resolve().parent
-
-
-def dynmap_center(center, azimuth, pitch, zoom):
-    """Project onto the 128px Dynmap grid used by dynmap-timemachine (16px/block)."""
-    a,t=map(math.radians,(azimuth,pitch))
-    right=(math.cos(a),0,-math.sin(a))
-    up=(-math.sin(a)*math.sin(t),math.cos(t),-math.cos(a)*math.sin(t))
-    # Retain Dynmap's published double-precision coefficients for its southeast
-    # Surface perspective. Even roundoff at a tile boundary can change ceil().
-    if azimuth%360==45 and pitch==30:
-        x,y,z=center
-        u=11.31370849898476*x-11.313708498984761*z
-        v=-5.6568542494923815*x+13.856406460551018*y-5.656854249492381*z
-    else:
-        u=16*sum(i*j for i,j in zip(right,center))
-        v=16*sum(i*j for i,j in zip(up,center))
-    stride=128*(1<<zoom)
-    # TimeMachine's Y tile index is relative to the upper edge of base tile 0.
-    du=(math.ceil(u/stride)*stride-u)/16
-    # Zoom tiles are named for their uppermost base tile and grow downward.
-    dv=(math.ceil((v-128)/stride)*stride+128-stride-v)/16
-    return [coord+du*r+dv*h for coord,r,h in zip(center,right,up)]
-
-
-def overworld_sun(ticks):
-    """Vanilla 1.12.2 celestial angle at a fixed tick, without interpolation."""
-    phase=(ticks%24000/24000-.25)%1
-    angle=math.tau*(phase*2+(1-math.cos(phase*math.pi))/2)/3
-    altitude=math.degrees(math.asin(math.cos(angle)))
-    return [90 if math.sin(angle)<0 else 270,altitude]
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--site', type=Path, default=os.getenv('MAP_SITE'), help='published district directory (or set MAP_SITE)')
-    parser.add_argument('--view', help='use the camera and sun settings from a MaiMap URL')
-    parser.add_argument('--center', nargs=3, type=float, metavar=('X','Y','Z'))
-    parser.add_argument('--tiles', nargs=2, type=int, metavar=('W','H'), help='half-extents in 128-pixel tiles, as in gen-surface-pic')
-    parser.add_argument('--zoom', type=int, choices=range(0,9), help='0 is 16 pixels per block, each level halves resolution')
-    parser.add_argument('--pixels', nargs=2, type=int, metavar=('WIDTH','HEIGHT'), help='output resolution')
-    parser.add_argument('--span', type=float, help='vertical span of the picture in projected blocks')
-    parser.add_argument('--az', type=float, help='camera heading in degrees')
-    parser.add_argument('--pitch', type=float, help='camera elevation in degrees (12–85)')
-    parser.add_argument('--dynmap-grid',action='store_true',help='align a --tiles/--zoom frame to the Dynmap Surface tile grid')
-    parser.add_argument('--sun-az',type=float,help='sun bearing in degrees clockwise from north (default 225)')
-    parser.add_argument('--sun-alt',type=float,help='sun elevation in degrees above the horizon (0–90, default 49)')
-    parser.add_argument('--world-time',type=int,help='derive sunlight from vanilla overworld ticks (6000 = noon, 18000 = midnight)')
-    parser.add_argument('--no-shadows', action='store_true')
-    parser.add_argument('-o','--output',type=Path,help='PNG path (default: surface.png in the current directory)')
-    args = parser.parse_args()
-    if not args.site:parser.error('provide --site or set MAP_SITE')
-    site=args.site.expanduser().resolve()
-    if not (site/'index.html').is_file():parser.error(f'No index.html in {site}')
-    source=(site/'index.html').read_text()
-    match=re.search(r'<script id="data" type="application/json">(.*?)</script>',source,re.S)
-    if not match:parser.error('site has no embedded MaiMap dataset')
-    data=json.loads(match[1])
-    if not data['scenes'] or not data['scenes'][0].get('tiles'):parser.error('--site must contain a published tiled district')
-    scene=data['scenes'][0]
-    if args.tiles and min(args.tiles)<1:parser.error('tile counts must be positive')
-    footprint=tuple(n*256 for n in args.tiles) if args.tiles else None
-    width,height=args.pixels or footprint or (1920,1080)
-    if min(width,height)<1:parser.error('output dimensions must be positive')
-    if args.view and (args.tiles or args.zoom is not None):parser.error('--view already defines the footprint; use --pixels to set its resolution')
-    default_span=scene.get('focusSpan',192)
-    if footprint or args.zoom is not None:
-        default_span=(footprint[1] if footprint else height)*2**(args.zoom or 0)/16
-    query=parse_qs(urlsplit(args.view or '').query)
-    try:
-        def camera(key, fallback):
-            return float(query.get(key,[fallback])[-1])
-        if args.view and any(key not in query for key in ('x','y','z','span')):parser.error('--view needs x, y, z and span')
-        home=scene.get('home',[scene['x']+scene['size']/2,scene['z']+scene['size']/2])
-        center=args.center or [camera('x',home[0]),camera('y',scene['height']),camera('z',home[1])]
-        span=args.span if args.span is not None else camera('span',default_span)
-        az=args.az if args.az is not None else camera('az',45)
-        pitch=args.pitch if args.pitch is not None else camera('pitch',30)
-        if args.world_time is not None:
-            if args.sun_az is not None or args.sun_alt is not None:
-                parser.error('choose --world-time or explicit sun angles')
-            sun=overworld_sun(args.world_time)
-        else:
-            sun=[args.sun_az if args.sun_az is not None else camera('sunAz',225),
-                 args.sun_alt if args.sun_alt is not None else camera('sunAlt',49)]
-            if not 0<=sun[1]<=90:parser.error('sun elevation must be between 0 and 90 degrees')
-        sun[0]%=360
-    except ValueError:parser.error('camera values must be numbers')
-    if not all(map(math.isfinite,[*center,span,az,pitch,*sun])) or span<=0 or not 12<=pitch<=85:parser.error('invalid camera coordinates, span or pitch')
-    if args.dynmap_grid:
-        if not args.tiles or args.zoom is None or args.span is not None:parser.error('--dynmap-grid needs --tiles and --zoom and determines the span')
-        center=dynmap_center(center,az,pitch,args.zoom)
-    electron=os.getenv('MAIMAP_ELECTRON') or shutil.which('electron') or shutil.which('electron42')
-    if not electron or not shutil.which('ffmpeg'):parser.error('install Electron and FFmpeg (or set MAIMAP_ELECTRON)')
-    output=(args.output or Path('surface.png')).expanduser().resolve()
-    output.parent.mkdir(parents=True,exist_ok=True)
-    # Export drives frames explicitly, after the visible geometry and shadows are ready.
-    page=(ROOT/'viewer.html').read_text().replace('/*DATASET*/',match[1]).replace('/*VIEWER*/',
-        'window.requestAnimationFrame=()=>0;\n'+(ROOT/'viewer.js').read_text()).encode()
-
-    class Handler(SimpleHTTPRequestHandler):
-        def do_GET(self):
-            if urlsplit(self.path).path!='/export.html':return super().do_GET()
-            self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8')
-            self.send_header('Content-Length',str(len(page)));self.end_headers();self.wfile.write(page)
-        def log_message(self,*args):pass
-
-    with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryDirectory(dir=output.parent) as staging:
-        png=Path(staging)/'image.png'
-        with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(site))) as server:
-            Thread(target=server.serve_forever,daemon=True).start()
-            job=dict(width=width,height=height,center=center,span=span,az=az,pitch=pitch,sun=sun,shadows=not args.no_shadows and sun[1]>0,
-                     output=str(png),url=f'http://127.0.0.1:{server.server_port}/export.html')
-            spec=Path(scratch)/'job.json';spec.write_text(json.dumps(job))
-            env=os.environ.copy()
-            runtime=env.get('XDG_RUNTIME_DIR')
-            wayland=env.get('WAYLAND_DISPLAY','wayland-0')
-            command=[electron,'--user-data-dir='+scratch,str(ROOT/'surface-picture.cjs'),str(spec)]
-            if runtime and (Path(runtime)/wayland).is_socket():
-                env['WAYLAND_DISPLAY']=wayland
-                command.insert(1,'--ozone-platform=wayland')
-            elif shutil.which('xvfb-run'):
-                command=['xvfb-run','-a',*command]
-            elif not env.get('DISPLAY'):
-                parser.error('install xvfb-run for a server without a graphical session')
-            try:
-                result=subprocess.run(command,env=env)
-                if result.returncode:raise SystemExit(f'Screenshot renderer failed (exit {result.returncode})')
-            finally:server.shutdown()
-        png.replace(output)
-    print(f'Saved {width} × {height} PNG to {output}',flush=True)
-
-
-if __name__=='__main__':
-    main()
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd "$(dirname "$0")" && pwd)"
+if [[ $# == 0 || "$1" == --help ]]; then
+    echo 'Usage: gen-surface-pic --site SITE [--view URL | --center X Y Z] [--pixels W H] [--span N] [--az N] [--pitch N] [--dynmap-grid --tiles W H --zoom N] [--sun-az N --sun-alt N | --world-time N] [--no-shadows] [-o PNG]'
+    exit 0
+fi
+electron="${MAIMAP_ELECTRON:-$(command -v electron || command -v electron42 || true)}"
+[[ -n "$electron" ]] && command -v ffmpeg >/dev/null || { echo "Install Electron and FFmpeg" >&2; exit 1; }
+tmp="$(mktemp -d)"
+trap 'rm -rf -- "$tmp"' EXIT
+command=("$electron" "--user-data-dir=$tmp")
+if [[ -S "${XDG_RUNTIME_DIR:-}/${WAYLAND_DISPLAY:-wayland-0}" ]]; then
+    export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+    command+=(--ozone-platform=wayland)
+elif command -v xvfb-run >/dev/null; then
+    command=(xvfb-run -a "${command[@]}")
+fi
+"${command[@]}" "$root/surface-picture.cjs" "$@"

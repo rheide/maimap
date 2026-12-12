@@ -1,0 +1,316 @@
+package local.maimap.engine;
+
+import java.io.*;
+import java.nio.*;
+import java.nio.file.*;
+import java.sql.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import com.google.gson.*;
+import static local.maimap.engine.IO.*;
+
+/** Live writer for published archives with irregular tile origins and captured models. */
+final class ArchiveUpdates implements AutoCloseable {
+    final Engine app;
+    final Path site,journal;
+    final JsonObject data,scene;
+    final Connection db;
+    final Models models;
+    final ArchiveCatalog catalog;
+    final WorldSource world;
+    final Surface surface;
+    final Map<String,Integer> ids=new HashMap<>();
+    final Map<String,JsonObject> tiles=new LinkedHashMap<>();
+    final Map<Long,List<JsonObject>> bins=new HashMap<>();
+    final Map<String,JsonObject> delta=new HashMap<>();
+    final Map<Long,int[]> fingerprints=new LinkedHashMap<Long,int[]>(256,.75f,true){
+        protected boolean removeEldestEntry(Map.Entry<Long,int[]> e){return size()>8192;}
+    };
+    long cursor;
+    String identity;
+    static long key(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
+    static String key(JsonObject t){return t.get("x")+","+t.get("z");}
+    static int[] palette(JsonObject t){return JSON.fromJson(t.get("palette"),int[].class);}
+    ArchiveUpdates(Engine app,WorldSource world,JsonObject data)throws Exception{
+        this.app=app;this.world=world;this.data=data;site=app.site;
+        scene=data.getAsJsonArray("scenes").get(0).getAsJsonObject();
+        journal=app.bridge.resolve("updates.tsv");
+        Path archive=site.resolveSibling(site.getFileName()+".sqlite");
+        if(!Files.isRegularFile(archive))throw new IOException("Missing map archive "+archive);
+        Class.forName("org.sqlite.JDBC");
+        db=DriverManager.getConnection("jdbc:sqlite:"+archive);
+        try(Statement s=db.createStatement()){
+            try(ResultSet r=s.executeQuery("PRAGMA application_id")){
+                if(!r.next()||r.getInt(1)!=1396790321)throw new IOException("Unrecognized map archive");
+            }
+            s.execute("CREATE TABLE IF NOT EXISTS live_publication(id INTEGER PRIMARY KEY,revision TEXT NOT NULL)");
+            s.execute("CREATE TABLE IF NOT EXISTS map_journal(id INTEGER PRIMARY KEY,source TEXT,position INTEGER)");
+            try(ResultSet r=s.executeQuery("SELECT source,position FROM map_journal WHERE id=1")){
+                if(r.next()){identity=r.getString(1);cursor=r.getLong(2);}
+            }
+            try(ResultSet r=s.executeQuery("SELECT id,json_extract(meta,'$.x'),json_extract(meta,'$.z') FROM scenes")){
+                while(r.next())ids.put(r.getInt(2)+","+r.getInt(3),r.getInt(1));
+            }
+            try(ResultSet r=s.executeQuery("SELECT revision FROM live_publication WHERE id=1")){
+                if(r.next()){
+                    String revision=r.getString(1);
+                    JsonObject patch=parse(text(unzip(Files.readAllBytes(site.resolve(revision)))));
+                    patch.getAsJsonObject("tiles").entrySet().forEach(e->delta.put(e.getKey(),e.getValue().getAsJsonObject()));
+                    if(!revision.equals(str(data,"liveRevision",""))){
+                        data.addProperty("liveRevision",revision);
+                        data.add("catalogFiles",patch.get("catalogFiles"));
+                        if(patch.has("wide"))scene.add("wide",patch.get("wide"));
+                    }
+                }
+            }
+        }
+        JsonArray all=scene.getAsJsonArray("tiles");
+        for(int i=0;i<all.size();i++){
+            JsonObject t=all.get(i).getAsJsonObject();
+            String k=key(t);
+            if(!ids.containsKey(k))throw new IOException("Missing scene "+k);
+            if(delta.containsKey(k)){t=delta.get(k);all.set(i,t);}
+            tiles.put(k,t);
+            int x=num(t,"x"),z=num(t,"z");
+            for(int a=x>>7;a<=(x+num(t,"width")-1)>>7;a++)
+                for(int b=z>>7;b<=(z+num(t,"depth")-1)>>7;b++)
+                    bins.computeIfAbsent(key(a,b),v->new ArrayList<>()).add(t);
+        }
+        models=new Models(app.server,app.options.getProperty("clientJar",""),world.version);
+        catalog=new ArchiveCatalog(site,data.getAsJsonObject("catalogFiles"),world,models,db);
+        surface=new Surface(world,models);
+        data.addProperty("liveUpdates",app.live);scene.addProperty("predict",false);
+        db.setAutoCommit(false);
+    }
+    void run()throws Exception{
+        System.out.println("[MaiMap] Opened "+tiles.size()+" existing tiles for saved updates in "+site);
+        publish();
+        while(!app.stop.await(2,TimeUnit.SECONDS)){
+            if(app.live)poll();
+            app.maintain();
+        }
+    }
+    void publish()throws IOException{
+        atomic(site.resolve("index.html"),bytes(app.template.replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
+        if(data.has("liveRevision"))atomic(site.resolve("live-revision.json"),bytes(JSON.toJson(obj("revision",data.get("liveRevision")))));
+    }
+    void sql(String query,Object... args)throws SQLException{
+        try(PreparedStatement p=db.prepareStatement(query)){
+            for(int i=0;i<args.length;i++)p.setObject(i+1,args[i]);p.executeUpdate();
+        }
+    }
+    // Use the previous writer's cursor on first attachment so only outstanding saves replay.
+    void seek()throws Exception{
+        Object fileKey=Files.readAttributes(journal,java.nio.file.attribute.BasicFileAttributes.class).fileKey();
+        String id=Objects.toString(fileKey,journal.toString());
+        if(id.equals(identity)&&Files.size(journal)>=cursor)return;
+        Path offsets=site.resolveSibling(site.getFileName()+".live.sqlite");
+        cursor=0;
+        if(identity==null&&Files.exists(offsets)&&journal.getFileSystem().supportedFileAttributeViews().contains("unix")){
+            try(Connection old=DriverManager.getConnection("jdbc:sqlite:file:"+offsets+"?mode=ro");
+                PreparedStatement s=old.prepareStatement("SELECT offset FROM journal_offsets WHERE inode=?")){
+                s.setLong(1,(Long)Files.getAttribute(journal,"unix:ino"));
+                try(ResultSet r=s.executeQuery()){if(r.next()&&r.getLong(1)<=Files.size(journal))cursor=r.getLong(1);}
+            }catch(SQLException missing){System.err.println("[MaiMap] Starting at journal origin: "+missing);}
+        }
+        identity=id;
+    }
+    void poll()throws Exception{
+        if(!Files.isRegularFile(journal))return;
+        seek();
+        Map<Long,Long> pending=new LinkedHashMap<>();
+        long end=cursor,now=System.currentTimeMillis();
+        try(RandomAccessFile f=new RandomAccessFile(journal.toFile(),"r")){
+            f.seek(cursor);
+            for(int i=0;i<8192&&pending.size()<128;i++){
+                String line=f.readLine();if(line==null)break;
+                long next=f.getFilePointer();f.seek(next-1);if(f.read()!='\n')break;
+                String[] fields=line.split("\t");
+                if(fields.length>=4&&fields[1].equals("0"))try{
+                    long stamp=Long.parseLong(fields[0]);
+                    int x=Integer.parseInt(fields[2]),z=Integer.parseInt(fields[3]);
+                    if(now-stamp<1200)break;
+                    long saved=Anvil.timestamp(world.path,x,z);
+                    if(saved<stamp&&now-stamp<20000)break;
+                    if(saved>0)pending.put(key(x,z),stamp);
+                }catch(NumberFormatException ignored){}
+                end=next;
+            }
+        }
+        if(end==cursor)return;
+        Map<String,BitSet> dirty=new LinkedHashMap<>();
+        Map<Long,WorldSource.Chunk> chunks=new HashMap<>();
+        for(long k:pending.keySet()){
+            int cx=(int)(k>>32),cz=(int)k;
+            WorldSource.Chunk chunk;
+            try{chunk=world.read(cx,cz);}catch(IOException e){fingerprints.clear();System.err.println("[MaiMap] Retrying saved region: "+e);return;}
+            if(chunk==null)continue;
+            chunks.put(k,chunk);
+            int[] hashes=new int[256];
+            for(Map.Entry<Integer,WorldSource.Section> e:chunk.sections.entrySet()){
+                WorldSource.State[] states=e.getValue().blocks;
+                for(int j=0;j<states.length;j++)if(states[j]!=null){
+                    int column=j&255;
+                    hashes[column]=31*hashes[column]+states[j].key.hashCode()+((e.getKey()*16+(j>>8))*65537);
+                }
+            }
+            int[] last=fingerprints.put(k,hashes);
+            for(int i=0;i<256;i++){
+                if(last!=null&&last[i]==hashes[i])continue;
+                int x=cx*16+(i&15),z=cz*16+(i>>4);
+                for(JsonObject t:bins.getOrDefault(key(x>>7,z>>7),Collections.emptyList())){
+                    int a=x-num(t,"x"),b=z-num(t,"z");
+                    if(a>=0&&b>=0&&a<num(t,"width")&&b<num(t,"depth"))
+                        dirty.computeIfAbsent(key(t),v->new BitSet()).set(a+b*128);
+                }
+            }
+        }
+        Set<String> changed=new LinkedHashSet<>();
+        for(Map.Entry<String,BitSet> e:dirty.entrySet()){
+            if(app.stop.getCount()==0)return;
+            String k=e.getKey();JsonObject t=tiles.get(k);
+            if(update(t,e.getValue(),chunks)){changed.add(k);delta.put(k,t);}
+        }
+        if(!changed.isEmpty()){
+            catalog.flush();
+            if(scene.has("wide"))new WideUpdate(this).refresh(changed);
+            JsonObject patch=obj("tiles",delta,"catalogFiles",data.get("catalogFiles"));
+            if(scene.has("wide"))patch.add("wide",scene.get("wide"));
+            byte[] body=bytes(JSON.toJson(patch));
+            String revision="live-"+hex(hash(body))+".json.gz";
+            atomic(site.resolve(revision),gzip(body));
+            sql("INSERT OR REPLACE INTO live_publication VALUES(1,?)",revision);
+            data.addProperty("liveRevision",revision);
+        }
+        sql("INSERT OR REPLACE INTO map_journal VALUES(1,?,?)",identity,end);
+        db.commit();cursor=end;
+        if(!changed.isEmpty()){
+            publish();
+            System.out.println("[MaiMap] Published "+changed.size()+" changed tiles "+data.get("liveRevision"));
+        }
+    }
+    public void close()throws Exception{
+        try{db.rollback();}finally{db.close();models.close();}
+    }
+
+    static int pos(int[] r){return r[1]*16384+r[2]*128+r[0];}
+    boolean update(JsonObject t,BitSet mask,Map<Long,WorldSource.Chunk> chunks)throws Exception{
+        int x=num(t,"x"),z=num(t,"z"),w=num(t,"width"),d=num(t,"depth");
+        Tile fresh=surface.extract(x,z,w,d);
+        if(fresh==null)return false;
+        JsonObject files=t.getAsJsonObject("files");
+        Tile old=new Tile(x,z,w,d);
+        int[] palette=palette(t);
+        for(int m:palette)old.palette.put(m,old.palette.size());
+        Detail.expand(Detail.read(unzip(Files.readAllBytes(site.resolve(str(files,"1",""))))),old,0,0,palette);
+        int[] next=fresh.palette.keySet().stream().mapToInt(Integer::intValue).toArray();
+        Map<Integer,int[]> before=new HashMap<>();
+        BitSet changed=new BitSet();
+        for(int[] r:old.rows){
+            int c=pos(r)&16383;
+            if(before.put(pos(r),r)!=null||!mask.get(c)||!fresh.covered[c])continue;
+            int wx=x+r[0],wz=z+r[2];
+            WorldSource.Chunk chunk=chunks.get(key(wx>>4,wz>>4));
+            WorldSource.Section section=chunk.sections.get(r[1]>>4);
+            WorldSource.State actual=section==null?null:section.blocks[((r[1]&15)<<8)|((wz&15)<<4)|(wx&15)];
+            int m=palette[r[6]];
+            if(actual==null||!catalog.name(m).equals(catalog.name(actual))){
+                changed.set(c);continue;
+            }
+            Models.Material known=catalog.find(actual);
+            if(known!=null&&m!=known.id&&!matches(m,known.id))changed.set(c);
+        }
+        for(int[] r:fresh.rows){
+            int c=pos(r)&16383;if(!mask.get(c)||before.containsKey(pos(r))||catalog.unresolved.contains(next[r[6]]))continue;
+            // New placements above the exposed surface, or in an open span.
+            if(r[1]>old.heights[c]||r[3]==2&&r[1]>0&&before.containsKey(pos(r)-16384))changed.set(c);
+        }
+        if(changed.isEmpty())return false;
+        BitSet patch=new BitSet();
+        for(int c=changed.nextSetBit(0);c>=0;c=changed.nextSetBit(c+1)){
+            int a=c%128,b=c/128;
+            for(int j=Math.max(0,b-1);j<=Math.min(d-1,b+1);j++)
+                for(int i=Math.max(0,a-1);i<=Math.min(w-1,a+1);i++)if(fresh.covered[i+j*128])patch.set(i+j*128);
+        }
+        Tile merged=new Tile(x,z,w,d);
+        merged.palette.putAll(old.palette);
+        Arrays.fill(merged.covered,true);
+        Set<Integer> visible=new HashSet<>();
+        for(int[] r:fresh.rows)visible.add(pos(r));
+        for(int[] r:old.rows){
+            int c=pos(r)&16383;
+            if(!patch.get(c)||(!changed.get(c)&&r[3]==6&&!visible.contains(pos(r))))copy(merged,r,palette[r[6]],r[7]);
+        }
+        Set<Integer> retained=new HashSet<>();
+        for(int[] r:fresh.rows){
+            int c=pos(r)&16383;if(!patch.get(c))continue;
+            int m=next[r[6]],aux=r[7];
+            if(catalog.unresolved.contains(m)&&!before.containsKey(pos(r)))continue;
+            int[] prior=before.get(pos(r));
+            if(prior!=null&&matches(palette[prior[6]],m)){
+                int original=palette[prior[6]];
+                String kind=catalog.kind(original);
+                if(kind.equals("captured")||kind.equals("rail")||kind.equals("space glass")){
+                    if(retained.add(pos(r)))copy(merged,prior,original,prior[7]);
+                    continue;
+                }
+                m=original;
+                if(!kind.equals("pane")&&!kind.equals("fence")&&!kind.equals("wall"))aux=prior[7];
+            }
+            copy(merged,r,m,aux);
+        }
+        if(merged.rows.isEmpty()){merged.min=0;merged.max=0;}
+        JsonArray rails=new JsonArray();
+        int[] mergedIds=merged.palette.keySet().stream().mapToInt(Integer::intValue).toArray();
+        for(int[] r:merged.rows)if(r[3]==6&&catalog.kind(mergedIds[r[6]]).equals("rail"))
+            rails.add(JSON.toJsonTree(new int[]{r[0],r[1],r[2],r[6]}));
+        if(rails.size()>0)t.add("rails",rails);else t.remove("rails");
+        t.add("palette",JSON.toJsonTree(mergedIds));t.addProperty("ymin",merged.min);t.addProperty("ymax",merged.max+1);
+        merged.encode();
+        int id=ids.get(key(t));
+        for(Map.Entry<Integer,byte[]> e:merged.levels.entrySet()){
+            int step=e.getKey();byte[] body=e.getValue();
+            if(step==1)body=legacyDetail(body);
+            else body=overlay(unzip(Files.readAllBytes(site.resolve(str(files,""+step,"")))),unzip(body),patch,step);
+            byte[] digest=hash(body);
+            files.addProperty(""+step,blob(site,"lod-"+step,body));
+            sql("INSERT OR IGNORE INTO blobs VALUES(?,?)",digest,body);
+            if(step==1)sql("UPDATE scenes SET hash=? WHERE id=?",digest,id);
+            else sql("INSERT OR REPLACE INTO lods VALUES(?,?,?)",id,step,digest);
+        }
+        if(files.has("structure"))files.add("structure",files.get("1"));
+        t.remove("liveVersion");
+        t.addProperty("liveVersion",hex(hash(bytes(JSON.toJson(t)))));
+        JsonObject meta=t.deepCopy();meta.remove("files");meta.remove("layered");
+        sql("UPDATE scenes SET meta=? WHERE id=?",JSON.toJson(meta),id);
+        return true;
+    }
+    boolean matches(int a,int b){
+        if(a==b)return true;
+        if(!catalog.name(a).equals(catalog.name(b)))return false;
+        String kind=catalog.kind(a);
+        return kind.equals("rail")||kind.equals("captured");
+    }
+    static void copy(Tile target,int[] r,int m,int aux){target.face(r[0],r[1],r[2],r[3],m,aux);}
+    static byte[] legacyDetail(byte[] body)throws IOException{
+        byte[] raw=unzip(body);int n=(raw.length-1)/15;
+        byte[] result=new byte[n*10+1];result[0]='S';
+        int j=1;
+        for(int i:new int[]{0,1,5,6,7,8,9,10,13,14}){
+            System.arraycopy(raw,1+i*n,result,j,n);j+=n;
+        }
+        for(int i:new int[]{2,3,4,11,12})for(int k=1+i*n;k<=n+i*n;k++)
+            if(raw[k]!=0)throw new IOException("Archive cannot encode signed height or large palette");
+        return gzip(result);
+    }
+    static byte[] overlay(byte[] old,byte[] grid,BitSet mask,int step)throws IOException{
+        if(old[0]!='L')throw new IOException("Expected legacy LOD grid");
+        ByteBuffer b=ByteBuffer.wrap(old).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer g=ByteBuffer.wrap(grid).order(ByteOrder.LITTLE_ENDIAN);
+        for(int i=mask.nextSetBit(0);i>=0;i=mask.nextSetBit(i+1)){
+            int cell=i%128/step+i/128/step*(128/step),p=3+cell*5,q=3+cell*10;
+            b.put(p,g.get(q));b.putShort(p+1,(short)g.getInt(q+4));b.putShort(p+3,g.getShort(q+8));
+        }
+        return gzip(old);
+    }
+}

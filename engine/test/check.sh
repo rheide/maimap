@@ -12,6 +12,9 @@ done
 cmp maimap.jar.test/maimap-engine.jar maimap-neoforge-1.21.1.jar.test/maimap-engine.jar
 engine=maimap.jar.test/maimap-engine.jar
 javac --release 8 -proc:none -cp "$engine" -d . "$root"/engine/test/*.java
+for jvm in "${JAVA8:-java}" java; do
+    "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.HistoryTest
+done
 java -Xmx512m -cp ".:$engine" local.maimap.engine.Fixture "$client"
 "${JAVA8:-java}" -Xmx256m -cp ".:$engine" local.maimap.engine.Upgrade
 java -Xmx512m -cp ".:$engine" local.maimap.engine.Upgrade "$client"

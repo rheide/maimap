@@ -73,6 +73,7 @@ abstract class WorldSource {
     static final class Legacy extends WorldSource {
         final Map<Integer,String> ids=new HashMap<>();
         final Map<Integer,State> states=new ConcurrentHashMap<>();
+        final Map<State,String> registryNames=new ConcurrentHashMap<>();
         Legacy(Path path,Tag root)throws IOException{
             super(path,root,"1.12.2",0,256);
             for(Tag entry:root.tag("FML").tag("Registries").tag("minecraft:blocks").<Tag>list("ids"))
@@ -81,6 +82,8 @@ abstract class WorldSource {
         }
         State resolve(int code){
             String name=ids.getOrDefault(code>>4,"unknown:block_"+(code>>4));
+            String path=name.substring(name.indexOf(':')+1);
+            if(path.equals("air")||path.endsWith("_air")||path.contains("breatheable_air"))return null;
             int meta=code&15;
             SortedMap<String,String> p=new TreeMap<>();
             p.put("meta",Integer.toString(meta));
@@ -105,7 +108,9 @@ abstract class WorldSource {
                 }else if(n.equals("snow_layer"))p.put("layers",Integer.toString(1+(meta&7)));
                 name="minecraft:"+n;
             }
-            return state(name,p);
+            State result=state(name,p);
+            if(result!=null)registryNames.put(result,ids.getOrDefault(code>>4,name));
+            return result;
         }
         Chunk decode(Tag t)throws IOException{
             Chunk c=new Chunk((byte[])t.get("Biomes"),t.list("TileEntities"));

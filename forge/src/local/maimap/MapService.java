@@ -97,7 +97,7 @@ public final class MapService {
         } catch(Exception e) {System.err.println("[MaiMap] "+e);}
     }
 
-    private int run() throws Exception {
+    private int run(String... command) throws Exception {
         String arch=System.getProperty("os.arch");
         if((!WINDOWS && !OS.startsWith("linux")) ||
            !(arch.equalsIgnoreCase("amd64") || arch.equalsIgnoreCase("x86_64")))
@@ -114,6 +114,7 @@ public final class MapService {
             String java=Paths.get(System.getProperty("java.home"),"bin",WINDOWS?"java.exe":"java").toString();
             List<String> args=new ArrayList<>(Arrays.asList(java,"-Xmx"+heap+"m","-XX:ActiveProcessorCount=2",
                 "-Djava.awt.headless=true","-Dorg.sqlite.tmpdir="+root,"-jar",engine.toString()));
+            Collections.addAll(args,command);
             for(String key:options.stringPropertyNames())args.add(key+"="+options.getProperty(key).trim());
             if(save!=null){args.add("server=.");args.add("world="+save.getCanonicalPath());args.add("waitForSave=true");}
             ProcessBuilder builder=new ProcessBuilder(args);
@@ -158,8 +159,18 @@ public final class MapService {
     }
 
     public static void main(String[] args)throws Exception {
+        if(args.length>0&&args[0].equals("--export")){
+            MapService app=new MapService(null,null);
+            app.thread=Thread.currentThread();
+            Runtime.getRuntime().addShutdownHook(new Thread(app::stop));
+            int result=app.run(args);
+            app.thread=null;
+            if(result!=0)System.exit(result);
+            return;
+        }
         if(args.length>1 || (args.length==1 && args[0].equals("--help"))){
-            System.out.println("Usage: java -jar maimap.jar [config/maimap.properties]");return;
+            System.out.println("Usage: java -jar maimap.jar [config/maimap.properties]");
+            System.out.println("       java -jar maimap.jar --export SITE NEW_FOLDER [CENTER_X CENTER_Z SIZE]");return;
         }
         MapService app=new MapService(new File(args.length==0?"config/maimap.properties":args[0]),null);
         app.configure();

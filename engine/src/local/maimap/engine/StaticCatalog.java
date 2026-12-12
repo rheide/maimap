@@ -1,0 +1,143 @@
+package local.maimap.engine;
+
+import com.google.gson.*;
+import java.io.*;
+import java.nio.*;
+import java.util.*;
+import java.awt.image.BufferedImage;
+import javax.imageio.ImageIO;
+import static local.maimap.engine.IO.*;
+
+/** Copy only the geometry, vertex lighting and sprites reachable from exported tiles. */
+final class StaticCatalog {
+    final StaticExport export;
+    final JsonObject catalog;
+    final int pageSize;
+    final Map<Integer,Integer> sprites=new LinkedHashMap<>();
+    final JsonArray pages=new JsonArray(),models=new JsonArray();
+    final ByteArrayOutputStream lighting=new ByteArrayOutputStream();
+    final Map<String,Integer> ranges=new HashMap<>();
+    final Set<Integer> png=new HashSet<>();
+
+    StaticCatalog(StaticExport export,JsonObject catalog){
+        this.export=export;this.catalog=catalog;pageSize=num(catalog,"pageSize");
+        if(catalog.has("pngPages"))for(JsonElement e:catalog.getAsJsonArray("pngPages"))png.add(e.getAsInt());
+    }
+    ByteBuffer page(String key,int number)throws IOException{
+        String name=catalog.getAsJsonArray(key).get(number).getAsString();
+        return ByteBuffer.wrap(unzip(export.asset(name))).order(ByteOrder.LITTLE_ENDIAN);
+    }
+    JsonArray header(ByteBuffer b)throws IOException{
+        int n=b.getInt();byte[] raw=new byte[n];b.get(raw);
+        return JsonParser.parseString(text(raw)).getAsJsonArray();
+    }
+    int sprite(JsonElement e){
+        int i=e.getAsInt();
+        return i<0?i:sprites.computeIfAbsent(i,k->sprites.size());
+    }
+    void faces(JsonArray a){
+        for(int i=0;i<a.size();i++)a.set(i,new JsonPrimitive(sprite(a.get(i))));
+    }
+    void quads(JsonArray a){
+        for(JsonElement e:a){
+            JsonArray q=e.getAsJsonArray();q.set(1,new JsonPrimitive(sprite(q.get(1))));
+        }
+    }
+    void add(JsonObject row,ByteBuffer raw,int sourcePage)throws IOException{
+        for(String field:new String[]{"captureKey","stateKey","emptyPass","source"})row.remove(field);
+        if(row.has("geometryRef"))row.addProperty("geometryRef",export.ids.get(num(row,"geometryRef")));
+        if(row.has("lightRange")){
+            JsonArray r=row.getAsJsonArray("lightRange");
+            int start=r.get(0).getAsInt(),size=r.get(1).getAsInt();
+            String key=sourcePage+","+start+","+size;
+            if(!ranges.containsKey(key)){
+                ranges.put(key,lighting.size());lighting.write(raw.array(),raw.position()+start,size);
+            }
+            r.set(0,new JsonPrimitive(ranges.get(key)));
+        }
+        for(String key:new String[]{"faces","textureVariants"})if(row.has(key))faces(row.getAsJsonArray(key));
+        if(row.has("ctm"))row.addProperty("ctm",sprite(row.get("ctm")));
+        if(row.has("boxes"))for(JsonElement e:row.getAsJsonArray("boxes"))faces(e.getAsJsonArray().get(6).getAsJsonArray());
+        if(row.has("quads"))quads(row.getAsJsonArray("quads"));
+        if(row.has("parts"))for(JsonElement e:row.getAsJsonArray("parts"))quads(e.getAsJsonArray().get(2).getAsJsonArray());
+        if(row.has("variants"))for(Map.Entry<String,JsonElement> e:row.getAsJsonObject("variants").entrySet())
+            quads(e.getValue().getAsJsonArray());
+        models.add(row);
+        if(models.size()==pageSize)flush();
+    }
+    void flush()throws IOException{
+        if(models.size()==0)return;
+        byte[] json=bytes(JSON.toJson(models));
+        byte[] body=buffer(4+json.length+lighting.size()).putInt(json.length).put(json).put(lighting.toByteArray()).array();
+        pages.add(blob(export.output,"models",gzip(body)));
+        lighting.reset();ranges.clear();models.asList().clear();
+    }
+    static byte[] toPNG(byte[] rgba)throws IOException{
+        BufferedImage image=new BufferedImage(32,32,BufferedImage.TYPE_INT_ARGB);
+        for(int i=0;i<1024;i++){
+            int j=i*4;
+            image.setRGB(i%32,i/32,(rgba[j+3]<<24)|((rgba[j]&255)<<16)|((rgba[j+1]&255)<<8)|(rgba[j+2]&255));
+        }
+        ByteArrayOutputStream png=new ByteArrayOutputStream();
+        ImageIO.write(image,"png",png);return png.toByteArray();
+    }
+    JsonObject build()throws IOException{
+        // Geometry can be shared by rows on distant pages. Resolve transitive references first.
+        SortedSet<Integer> needed=new TreeSet<>(export.ids.keySet());
+        Set<Integer> seen=new HashSet<>();
+        while(!needed.isEmpty()){
+            int p=needed.first()/pageSize;JsonArray rows=header(page("pages",p));
+            while(!needed.isEmpty()&&needed.first()/pageSize==p){
+                int id=needed.first();needed.remove(id);seen.add(id);
+                JsonObject row=rows.get(id%pageSize).getAsJsonObject();
+                if(row.has("geometryRef")&&!seen.contains(num(row,"geometryRef")))needed.add(num(row,"geometryRef"));
+            }
+        }
+        List<Integer> order=new ArrayList<>(seen);Collections.sort(order);
+        List<Integer> old=new ArrayList<>(export.ids.keySet());
+        export.ids.clear();
+        for(int i:order)export.ids.put(i,export.ids.size());
+        for(JsonArray palette:export.palettes)for(int i=0;i<palette.size();i++)
+            palette.set(i,new JsonPrimitive(export.ids.get(old.get(palette.get(i).getAsInt()))));
+        int p=-1;ByteBuffer raw=null;JsonArray rows=null;
+        for(int i:order){
+            if(i/pageSize!=p){p=i/pageSize;raw=page("pages",p);rows=header(raw);}
+            add(rows.get(i%pageSize).getAsJsonObject(),raw,p);
+        }
+        flush();
+        JsonArray files=new JsonArray(),pngPages=new JsonArray();
+        boolean rgba=catalog.has("rgba")&&catalog.get("rgba").getAsBoolean();
+        byte[][] selected=new byte[sprites.size()][];boolean[] pixels=new boolean[selected.length];
+        for(int i=0;i<num(catalog,"imageCount");i+=64){
+            int number=i/64;
+            boolean cells=rgba&&!png.contains(number);
+            ByteBuffer b=null;
+            for(int j=i;j<i+64;j++)if(sprites.containsKey(j)){b=page("sprites",number);break;}
+            if(b==null)continue;
+            for(int j=i;j<i+64&&b.hasRemaining();j++){
+                int size=cells?4096:b.getInt();
+                Integer dest=sprites.get(j);
+                if(dest==null)b.position(b.position()+size);
+                else{pixels[dest]=cells;selected[dest]=new byte[size];b.get(selected[dest]);}
+            }
+        }
+        for(int i=0;i<selected.length;i+=64){
+            int end=Math.min(i+64,selected.length);
+            boolean cells=true;
+            for(int j=i;j<end;j++)cells&=pixels[j];
+            if(!cells&&rgba)pngPages.add(i/64);
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            for(int j=i;j<end;j++){
+                byte[] body=selected[j];
+                if(body==null)throw new IOException("Missing sprite");
+                if(!cells){
+                    if(pixels[j])body=toPNG(body);
+                    out.write(buffer(4).putInt(body.length).array());
+                }
+                out.write(body);
+            }
+            files.add(blob(export.output,"sprites",gzip(out.toByteArray())));
+        }
+        return obj("pages",pages,"pageSize",pageSize,"sprites",files,"imageCount",sprites.size(),"rgba",rgba,"pngPages",pngPages);
+    }
+}

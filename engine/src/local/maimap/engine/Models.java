@@ -20,6 +20,7 @@ final class Models implements Closeable {
     final List<String> names=new ArrayList<>();
     final Map<String,Integer> materialIds=new HashMap<>(),spriteIds=new HashMap<>();
     final boolean legacy;
+    ArchiveCatalog published;
     static final List<String> SIDES=Arrays.asList("east","west","up","down","south","north");
     static final int[][] CORNERS={{1,3,7,5},{0,2,6,4},{2,3,7,6},{0,1,5,4},{4,5,7,6},{0,1,3,2}};
     static final class Material {
@@ -28,7 +29,7 @@ final class Models implements Closeable {
         final boolean model,solid;
         Material(int id,String kind){
             this.id=id;this.kind=kind;
-            model=kind.equals("native")||kind.equals("captured")||kind.equals("pane")||kind.equals("fence")||kind.equals("wall");
+            model=!Arrays.asList("cube","leaf","glass","water","lava").contains(kind);
             solid=kind.equals("cube");
         }
     }
@@ -196,6 +197,10 @@ final class Models implements Closeable {
     synchronized Material resolve(State s)throws IOException{
         if(s==null)return null;
         Material prev=states.get(s.key);if(prev!=null)return prev;
+        if(published!=null){
+            Material known=published.find(s);
+            if(known!=null){states.put(s.key,known);return known;}
+        }
         String name=s.name.substring(s.name.indexOf(':')+1);
         boolean water=name.equals("water")||name.equals("flowing_water");
         boolean lava=name.equals("lava")||name.equals("flowing_lava");

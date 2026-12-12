@@ -1445,7 +1445,7 @@ function selectDistrictTiles(scene,step,margin=compactMobile?0:Math.max(24,pixel
     let visible=candidates.filter(t=>inView(tileBounds(t,scene),projection));
     if(compactMobile&&step===1)visible=visible.flatMap(detailSections).filter(t=>inView(tileBounds(t,scene),projection));
     return visible.map(tile=>({
-        tile,step,key:tile.x+','+tile.z+':'+step+':'+tile.files[Math.abs(step)]+(step>1&&!Number(el('detail').value)?':grid':'')+(tile.liveKey??''),scene
+        tile,step,key:tile.x+','+tile.z+':'+step+':'+tile.files[Math.abs(step)]+(step>1&&!Number(el('detail').value)?':grid':'')+(tile.liveVersion??'')+(step>1?tile.neighborKey??'':''),scene
     })).sort((a,b)=>Math.hypot(a.tile.x+a.tile.width/2-scene.x-target[0],a.tile.z+a.tile.depth/2-scene.z-target[2])-
                      Math.hypot(b.tile.x+b.tile.width/2-scene.x-target[0],b.tile.z+b.tile.depth/2-scene.z-target[2]));
 }
@@ -1496,7 +1496,7 @@ async function loadDistrictTiles(scene,step){
     if(key!==loadingKey && (loadingKey||key!==loadedKey)){
         wantedTiles=selected;loadingKey=key;activeStep=step;showDistrictTiles();
     }
-    if(buildingTile && (buildingTile.step!==step||buildingTile.autoGrid!==autoGrid)){
+    if(buildingTile && (buildingTile.step!==step||buildingTile.autoGrid!==autoGrid||buildingTile.catalog!==data.catalogFiles)){
         buildingTile.cancelled=true;
         for(const worker of districtWorkers.splice(0))worker.terminate();
         for(const finish of buildingTile.pending.values())finish(null);
@@ -1516,7 +1516,7 @@ async function loadDistrictTiles(scene,step){
         }
         URL.revokeObjectURL(url);
     }
-    const task={step,autoGrid,cancelled:false,pending:new Map()};
+    const task={step,autoGrid,catalog:data.catalogFiles,cancelled:false,pending:new Map()};
     buildingTile=task;
     const inFlight=new Set();
     async function run(worker){
@@ -1846,23 +1846,35 @@ async function checkLiveTiles(){
         if(!revision||revision===liveRevision||!/^live-[0-9a-f]{64}\.json\.gz$/.test(revision))return;
         const patch=JSON.parse(new TextDecoder().decode(await catalogBuffer(revision)));
         const known=active.savedOnly && new Set(active.tiles.map(t=>t.x+','+t.z));
-        if(patch.reload || (known && Object.keys(patch.tiles).some(k=>!known.has(k))) ||
-           JSON.stringify(patch.catalogFiles)!==JSON.stringify(data.catalogFiles)){
+        const old=data.catalogFiles,next=patch.catalogFiles;
+        const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+        // Model indices are append-only. Workers can reopen changed model pages
+        // without discarding any GPU meshes or rebuilding the sprite atlas.
+        if(patch.reload||!old||!next||old.imageCount!==next.imageCount||
+           old.rgba!==next.rgba||!same(old.sprites,next.sprites)||!same(old.pngPages??[],next.pngPages??[])||
+           (known&&((patch.complete&&known.size!==Object.keys(patch.tiles).length)||
+                    Object.keys(patch.tiles).some(k=>!known.has(k))))){
             syncCameraUrl();location.reload();return;
+        }
+        const newModels=old.pageSize!==next.pageSize||!same(old.pages,next.pages);
+        if(newModels){
+            data.catalogFiles=next;
+            if(!buildingTile)for(const worker of districtWorkers.splice(0))worker.terminate();
         }
         const changed=[];
         for(const t of active.tiles){
             const update=patch.tiles[t.x+','+t.z];
             if(!update||t.liveVersion===update.liveVersion)continue;
-            Object.assign(t,update);t.layered=update.layered;t.rails=update.rails;
+            Object.assign(t,update);t.layered=update.layered;t.rails=update.rails;t.openSpans=update.openSpans;
+            mobileDetailTiles.delete(t);
             changed.push(t);
         }
         for(const t of active.tiles){
-            if(changed.some(u=>Math.abs(u.x-t.x)+Math.abs(u.z-t.z)<=128))t.liveKey=revision;
+            if(changed.some(u=>Math.abs(u.x-t.x)+Math.abs(u.z-t.z)<=128))t.neighborKey=revision;
         }
         if(patch.wide)active.wide=patch.wide;
         liveRevision=revision;
-        if(changed.length)loadDistrictView(active).catch(fail);
+        if(changed.length||newModels)loadDistrictView(active).catch(fail);
     }catch(error){console.warn('Live district update will retry',error)}
     finally{livePolling=false}
 }
@@ -1919,12 +1931,12 @@ async function init(){
     area.hidden=data.scenes.length<2;
     data.scenes.forEach((s,i)=>area.add(new Option(s.name,i)));area.selectedIndex=Math.max(0,data.scenes.findIndex(s=>s.name==='Glassworks'));area.onchange=()=>loadScene().catch(fail);
     if(!data.seedMode){
-        if(data.liveUpdates&&canFollowSun){
+        if(!captureDate&&data.liveUpdates&&canFollowSun){
             setInterval(checkLiveTiles,3000);
             document.addEventListener('visibilitychange',checkLiveTiles);
         }
         const opening=loadScene();
-        if(canFollowSun && data.liveUpdates){
+        if(!captureDate && canFollowSun && data.liveUpdates){
             el('player-follow').onchange=followPlayer;el('player-visible').onchange=requestDraw;
             pollPlayers();setInterval(pollPlayers,2000);
             document.addEventListener('visibilitychange',pollPlayers);

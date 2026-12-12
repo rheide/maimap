@@ -4,7 +4,7 @@ import java.io.*;
 import java.nio.channels.*;
 import java.nio.file.*;
 import java.time.*;
-import java.time.format.*;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.*;
 import com.google.gson.*;
@@ -14,7 +14,9 @@ public final class Engine {
     final Properties options=new Properties();
     final Path server,save,site,bridge;
     final int workers;
-    final boolean live,history;
+    final boolean live;
+    final History history;
+    long retryMaintenance;
     final Web web;
     final ExecutorService pool;
     final CountDownLatch stop=new CountDownLatch(1);
@@ -41,7 +43,7 @@ public final class Engine {
         workers=Integer.parseInt(options.getProperty("workers","1"));
         if(workers<1||workers>2)throw new IOException("workers must be 1 or 2");
         live=Boolean.parseBoolean(options.getProperty("liveUpdates","true"));
-        history=Boolean.parseBoolean(options.getProperty("hourlyHistory","false"));
+        history=new History(options);
         template=text(read(Engine.class.getResourceAsStream("/viewer.html")))
             .replace("/*VIEWER*/",text(read(Engine.class.getResourceAsStream("/viewer.js"))));
         pool=Executors.newFixedThreadPool(workers);
@@ -61,9 +63,9 @@ public final class Engine {
         if(!reader)Files.createDirectories(site);
         Path index=site.resolve("index.html");
         try(Web service=web){
-            if(reader||Files.exists(index)&&!manifest(index).has("surfaceFormat")){
+            if(reader){
                 if(!Files.isRegularFile(index))throw new IOException("No published map at "+site);
-                System.out.println("[MaiMap] Serving read-only. Live Java rendering requires a Java map.");
+                System.out.println("[MaiMap] Explicit read-only mode.");
                 web.start();stop.await();return;
             }
             Path lock=site.resolveSibling(site.getFileName()+".host.lock");
@@ -76,6 +78,15 @@ public final class Engine {
                     if(stop.await(1,TimeUnit.SECONDS))return;
                 }
                 WorldSource world=WorldSource.open(save);
+                if(Files.exists(index)){
+                    JsonObject existing=manifest(index);
+                    if(!existing.has("surfaceFormat")){
+                        try(ArchiveUpdates updater=new ArchiveUpdates(this,world,existing)){
+                            updater.run();
+                        }
+                        return;
+                    }
+                }
                 size=Integer.parseInt(options.getProperty("size","512"));
                 if(size<1||size>65536)throw new IOException("Invalid map size");
                 JsonObject settings=obj("world",hex(hash(bytes(save.toString()))),"size",size,
@@ -144,7 +155,7 @@ public final class Engine {
                 long next=f.getFilePointer();f.seek(next-1);
                 if(f.read()!='\n')break;
                 String[] fields=line.split("\t");
-                if(fields.length==4&&fields[1].equals("0"))try{
+                if(fields.length>=4&&fields[1].equals("0"))try{
                     long stamp=Long.parseLong(fields[0]);
                     int cx=Integer.parseInt(fields[2]),cz=Integer.parseInt(fields[3]);
                     int a=cx*16-x,b=cz*16-z,h=Surface.H;
@@ -178,13 +189,19 @@ public final class Engine {
         for(JsonObject t:store.tiles.values()){
             min=Math.min(min,t.get("ymin").getAsInt());max=Math.max(max,t.get("ymax").getAsInt());
         }
+        // A client can skip revisions. Include all current tile descriptors, never the geometry.
+        JsonObject tiles=new JsonObject();
+        for(JsonObject tile:store.tiles.values()){
+            tile.remove("liveVersion");
+            tile.addProperty("liveVersion",hex(hash(bytes(JSON.toJson(tile)))));
+            tiles.add(tile.get("x")+","+tile.get("z"),tile);
+        }
+        byte[] patch=gzip(bytes(JSON.toJson(obj("complete",true,"tiles",tiles,"catalogFiles",files))));
+        String revision="live-"+hex(hash(patch))+".json.gz";
         JsonObject scene=obj("name","Overworld","dimension",0,"x",x,"z",z,"size",size,"height",(min+max)/2,
             "focusSpan",size,"ymin",min,"ymax",max,"minY",Math.min(min,surface.world.bottom),
             "maxY",Math.max(max,surface.world.top),"tiles",store.tiles.values(),"predict",false,"savedOnly",true);
         JsonObject data=obj("surfaceFormat",1,"catalogFiles",files,"scenes",Collections.singletonList(scene),"liveUpdates",live);
-        String digest=hex(hash(bytes(JSON.toJson(data))));
-        byte[] patch=gzip(bytes(JSON.toJson(obj("reload",true,"digest",digest))));
-        String revision="live-"+hex(hash(patch))+".json.gz";
         data.addProperty("liveRevision",revision);
         atomic(site.resolve(revision),patch);
         atomic(index,bytes(template.replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
@@ -192,25 +209,18 @@ public final class Engine {
         System.out.println("[MaiMap] Published "+store.tiles.size()+" saved tiles in "+site);
         maintain();
     }
-    static final DateTimeFormatter STAMP=DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH-mm-ss'Z'").withZone(ZoneOffset.UTC);
-    void maintain()throws IOException{
-        if(store.tiles.isEmpty())return;
-        Instant now=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS);
-        String date=STAMP.format(now);
-        if(date.equals(lastHour))return;
-        if(history)snapshot(now,date);
-        collect();
-        lastHour=date;
-    }
-    void snapshot(Instant now,String date)throws IOException{
-        Files.createDirectories(web.history);
-        Path out=web.history.resolve(date+".json.gz");
-        if(!Files.exists(out))atomic(out,gzip(bytes(JSON.toJson(manifest(site.resolve("index.html"))))));
-        int hours=Math.max(1,Integer.parseInt(options.getProperty("keepHourlyHours","48")));
-        String cutoff=STAMP.format(now.minusSeconds(hours*3600L));
-        Set<String> days=new HashSet<>();
-        for(String stamp:web.dates())if(stamp.compareTo(cutoff)<0&&!days.add(stamp.substring(0,10)))
-            Files.deleteIfExists(web.history.resolve(stamp+".json.gz"));
+    void maintain(){
+        if(store!=null&&store.tiles.isEmpty())return;
+        Instant now=Instant.now();
+        if(now.getEpochSecond()<retryMaintenance)return;
+        try{
+            history.capture(web,now);
+            String hour=History.STAMP.format(now.truncatedTo(ChronoUnit.HOURS));
+            if(store!=null&&!hour.equals(lastHour)){collect();lastHour=hour;}
+        }catch(IOException|RuntimeException e){
+            retryMaintenance=now.getEpochSecond()+60;
+            System.err.println("[MaiMap] Snapshot maintenance failed, retrying in one minute: "+e);
+        }
     }
     void collect()throws IOException{
         // Never sweep another publisher's files. Allow a day for stale browser tabs.
@@ -237,6 +247,10 @@ public final class Engine {
                 tile.getAsJsonObject().getAsJsonObject("files").entrySet().forEach(e->keep.add(e.getValue().getAsString()));
     }
     public static void main(String[] args)throws Exception{
+        if(args.length>0&&args[0].equals("--export")){
+            StaticExport.main(Arrays.copyOfRange(args,1,args.length));
+            return;
+        }
         Engine engine=new Engine(args);
         Thread pipe=new Thread(()->{
             try{while(System.in.read()!=-1){}}

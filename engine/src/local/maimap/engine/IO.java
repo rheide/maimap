@@ -9,6 +9,7 @@ import java.io.*;
 import java.util.zip.*;
 
 final class IO {
+    static int num(JsonObject o,String name){return o.get(name).getAsInt();}
     static final Gson JSON=new GsonBuilder().disableHtmlEscaping().create();
     static JsonObject obj(Object... kv){
         JsonObject o=new JsonObject();

@@ -14,6 +14,11 @@ final class Surface {
     Surface(WorldSource world,Models models){this.world=world;this.models=models;}
 
     Tile render(int x,int z,int width,int depth)throws IOException{
+        Tile tile=extract(x,z,width,depth);
+        if(tile==null||tile.rows.isEmpty())return null;
+        tile.encode();return tile;
+    }
+    Tile extract(int x,int z,int width,int depth)throws IOException{
         Tile tile=new Tile(x,z,width,depth);
         Map<Integer,Chunk> chunks=new TreeMap<>();
         int lo=Integer.MAX_VALUE,hi=Integer.MIN_VALUE;
@@ -117,7 +122,6 @@ final class Surface {
                 if(gap>=8&&gap<y-lo)tile.spans.merge(a/16+(b/16)*8,gap,Math::max);
             }
         }
-        if(tile.rows.isEmpty())return null;
-        tile.encode();return tile;
+        return tile;
     }
 }

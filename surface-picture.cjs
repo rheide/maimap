@@ -1,8 +1,10 @@
 const {app,BrowserWindow,nativeImage}=require('electron');
-const {readFileSync}=require('node:fs');
+const {options,render}=require('./picture-options.cjs');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
-const job=JSON.parse(readFileSync(process.argv.at(-1),'utf8'));
+let job;
+try{job=options(process.argv.slice(process.argv.indexOf(__filename)+1))}
+catch(e){console.error(e.message);process.exit(1)}
 const edge=Math.min(1024,Math.max(job.width,job.height));
 app.commandLine.appendSwitch('force-device-scale-factor','1');
 app.commandLine.appendSwitch('use-angle','swiftshader');
@@ -78,4 +80,4 @@ async function capture(){
         encoder.stdin.end();const [code]=await finished;if(code!==0)throw Error('PNG encoder exited with '+code);
     }finally{encoder.stdin.destroy();encoder.kill();w.destroy()}
 }
-app.whenReady().then(capture).then(()=>app.exit(0),e=>{console.error(e);app.exit(1)});
+app.whenReady().then(()=>render(job,capture)).then(()=>app.exit(0),e=>{console.error(e);app.exit(1)});
