@@ -15,13 +15,14 @@ final class Web implements AutoCloseable {
     static final String ASSET="(?:(?:lod-\\d+|models|sprites|structure)-[0-9a-f]{64}\\.bin|(?:catalog|live)-[0-9a-f]{64}\\.json)\\.gz";
     final Path site,bridge,history;
     final Properties config;
+    final LiveIndex liveIndex;
     final List<HttpServer> servers=new ArrayList<>();
     final ExecutorService pool=new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(64),new ThreadPoolExecutor.CallerRunsPolicy());
     volatile String status="Waiting for saved terrain";
     Web(Path site,Path bridge,Properties config){
         this.site=site;this.bridge=bridge;this.config=config;
-        history=site.resolve("snapshots");
+        history=site.resolve("snapshots");liveIndex=new LiveIndex(site);
     }
     void start()throws IOException{
         if(!Boolean.parseBoolean(config.getProperty("webEnabled","true")))return;
@@ -100,7 +101,13 @@ final class Web implements AutoCloseable {
             else if(route.isEmpty()||route.equals("index.html")){
                 type="text/html; charset=utf-8";
                 file=site.resolve("index.html");
-                if(!Files.isRegularFile(file)){
+                headers.set("Vary","Accept-Encoding");
+                String encoding=req.getRequestHeaders().getFirst("Accept-Encoding");
+                if(Files.isRegularFile(file)&&encoding!=null&&encoding.matches("(?i).*(^|[, ])gzip(,| |$).*")){
+                    body=liveIndex.page();
+                    if(body!=null){file=null;headers.set("Content-Encoding","gzip");}
+                }
+                if(file!=null&&!Files.isRegularFile(file)){
                     file=null;code=503;
                     body=bytes("<!doctype html><meta http-equiv=refresh content=4><title>MaiMap</title>"+status);
                 }
@@ -111,6 +118,14 @@ final class Web implements AutoCloseable {
             }else if(route.equals("clock.json"))body=bytes(JSON.toJson(clock()));
             else if(route.equals("players.json"))body=bytes(JSON.toJson(players()));
             else if(route.equals("live-revision.json"))file=site.resolve(route);
+            else if(route.startsWith("batch/")||route.matches("region-[a-f0-9]{64}[.]json[.]gz")){
+                body=route.startsWith("batch/")?LiveIndex.batch(site,route):liveIndex.region(route);
+                if(body==null)code=404;
+                else{
+                    type="application/octet-stream";
+                    headers.set("Cache-Control","public,max-age=31536000,immutable");
+                }
+            }
             else if(route.matches(ASSET)||route.matches("pack-[0-9a-f]{64}[.]bin")){
                 file=site.resolve(route);type="application/octet-stream";
                 headers.set("Cache-Control","public,max-age=31536000,immutable");

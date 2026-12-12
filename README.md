@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/maimap.png" width="210" alt="MaiMap"></p>
+
 # MaiMap
 
 MaiMap turns a saved Forge 1.12.2 or NeoForge 1.21.1 overworld into a 3D surface map you can open in a browser. It includes its own web server. You can publish an existing save first and add the server-side bridge later if you want the map to follow edits.

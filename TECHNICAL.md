@@ -74,6 +74,12 @@ Forge and NeoForge queue the dimension, coordinates and time of each saved chunk
 
 The browser polls `live-revision.json` every three seconds. Revisions include tile descriptors so a tab can skip intermediate updates. Model pages can grow while the viewer retains the current meshes. A changed sprite atlas or a change in tile coverage can require a page reload. Snapshot viewers stay pinned to their date.
 
+For gzip-capable browsers the HTTP server sends tile bounds and content-addressed region references. Each region groups tile origins in a 512 × 512 block square, including negative coordinates. The browser fetches compressed palettes and file lists as needed. Immutable batches list the hashes of existing assets and share the static viewer’s download cache, decompression and overview path. A live edit retains unchanged members and fetches changed files individually. The full on-disk manifest stays available for screenshots, snapshots and export.
+
+## Viewer branding
+
+The README uses `assets/maimap.png`. After replacing that file with artwork of the same proportions, run `java assets/ViewerIcon.java` with a JDK 21 from the repository root. This embeds the 80 × 80 emblem in `viewer.html`. Rebuild the JARs and regenerate static exports to pick up the new header and favicon.
+
 ## Static downloads
 
 Static exports group compressed assets by detail level and location in content-addressed binary files. The viewer downloads each requested file as a Blob. URL fragments identify byte offsets locally. Workers share downloads and decompress the members they need. Wide views start with an 8-block grid while the final detail loads. Close links go straight to the requested detail. Tile palettes are stored as compressed JSON in the page. Re-exporting an existing static site verifies pack hashes.

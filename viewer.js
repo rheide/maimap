@@ -1,6 +1,11 @@
 'use strict';
 let data=JSON.parse(document.querySelector('#data').textContent);
 const el=id=>document.getElementById(id);
+const brandIcon=document.querySelector("img.mark");
+if(brandIcon){
+    const link=document.createElement("link");
+    link.rel="icon";link.href=brandIcon.src;document.head.append(link);
+}
 const canvas=el('view'), area=el('area'), statusBox=el('status');
 // iOS omits deviceMemory. Use an explicit mobile rendering policy rather than
 // interpreting a missing memory hint as desktop capacity.
@@ -234,6 +239,107 @@ function spriteMips(pixels){
 }
 // Share compressed downloads between workers and keep only a bounded set.
 // Blob slices let each worker decompress just the requested member.
+// Live URLs identify an ordered set of immutable assets. The HTTP server
+// concatenates just those files and prepends their end offsets. Static packs
+// already know their offsets, so both paths share readPack and decompression.
+function batchFiles(names,limit){
+    const groups=new Map(),result=names.slice();
+    for(const [i,name] of names.entries()){
+        const m=/^(models|sprites|structure|lod-\d+)-([a-f0-9]{64})\.bin\.gz$/.exec(name);
+        if(!m)continue;
+        if(!groups.has(m[1]))groups.set(m[1],new Map());
+        const group=groups.get(m[1]);
+        if(!group.has(m[2]))group.set(m[2],[]);
+        group.get(m[2]).push(i);
+    }
+    for(const [kind,group] of groups){
+        const keys=[...group.keys()];
+        for(let i=0;i<keys.length;i+=limit){
+            const hashes=keys.slice(i,i+limit);
+            if(hashes.length===1)continue;
+            const url='batch/'+kind+'/'+hashes.join('-');
+            hashes.forEach((hash,n)=>{
+                for(const pos of group.get(hash))result[pos]=url+'#'+n;
+            });
+        }
+    }
+    return result;
+}
+function originalMember(url){
+    const match=typeof url==='string'&&/batch\/([a-z0-9-]+)\/([a-f0-9-]+)#(\d+)$/.exec(url);
+    if(!match)return url;
+    const hash=match[2].split('-')[Number(match[3])];
+    return url.slice(0,match.index)+match[1]+'-'+hash+'.bin.gz';
+}
+function batchCatalog(files){
+    return {...files,pages:batchFiles(files.pages,4),sprites:batchFiles(files.sprites,8)};
+}
+function batchTerrain(tiles){
+    const levels=new Set(tiles.flatMap(t=>Object.keys(t.files)));
+    for(const level of levels){
+        const names=batchFiles(tiles.map(t=>t.files[level]),level==='1'?2:level==='structure'?4:16);
+        names.forEach((name,i)=>{if(name)tiles[i].files[level]=name});
+    }
+}
+function batchWide(wide){
+    for(const pages of Object.values(wide??{})){
+        const regions=new Map();
+        for(const t of pages){
+            const key=Math.floor(t.x/(4*t.width))+','+Math.floor(t.z/(4*t.depth));
+            if(!regions.has(key))regions.set(key,[]);
+            regions.get(key).push(t);
+        }
+        for(const tiles of regions.values())batchTerrain(tiles);
+    }
+    return wide;
+}
+function prepareRegions(){
+    data.catalogFiles=batchCatalog(data.catalogFiles);
+    const scene=data.scenes[0];
+    batchWide(scene.wide);
+    const groups=data.regions.map(name=>({name,tiles:[]}));
+    const files=Object.fromEntries(data.levels.map(step=>[step,true]));
+    scene.tiles=scene.tiles.map(([x,z,width,depth,ymin,ymax,id,liveVersion])=>{
+        const tile={x,z,width,depth,ymin,ymax,liveVersion,files,regionId:id};
+        const group=groups[id];
+        group.tiles.push(tile);
+        regionOf.set(tile,group);
+        return tile;
+    });
+}
+// Do not put group members on tile objects sent through structured clone.
+const regionOf=new WeakMap();
+function loadRegion(tile){
+    const group=regionOf.get(tile);
+    if(!group)return;
+    if(!group.loading)group.loading=(async()=>{
+        const members=JSON.parse(new TextDecoder().decode(await catalogBuffer(group.name)));
+        batchTerrain(members);
+        members.forEach((row,i)=>{
+            const t=group.tiles[i];
+            // An edit may have arrived while this original region was in flight.
+            if(!regionOf.has(t))return;
+            Object.assign(t,row);
+            regionOf.delete(t);
+            const sections=mobileDetailTiles.get(t);
+            if(sections)for(const part of sections){
+                const {x,z,width,depth,section}=part;
+                Object.assign(part,t,{x,z,width,depth,section,rails:sectionRails(t,...section)});
+                regionOf.delete(part);
+            }
+        });
+    })().catch(error=>{group.loading=null;throw error});
+    return group.loading;
+}
+function sectionRails(tile,x,z,width,depth){
+    return tile.rails?.filter(([a,,b])=>x<=a&&a<x+width&&z<=b&&b<z+depth);
+}
+function tileNeighbors(scene,tile,step){
+    return step<=1||tile.wide?[]:tilesNear(scene,tile.x,tile.z,128,128).filter(n=>
+        (n.x<tile.x+tile.width&&tile.x<n.x+n.width&&(n.z+n.depth===tile.z||tile.z+tile.depth===n.z))||
+        (n.z<tile.z+tile.depth&&tile.z<n.z+n.depth&&(n.x+n.width===tile.x||tile.x+tile.width===n.x)));
+}
+
 function packReader(fetchBlob,limit){
     const cache=new Map();
     return url=>{
@@ -255,10 +361,24 @@ const readPack=packReader(async url=>{
     return res.blob();
 },compactMobile?12:48);
 async function catalogBuffer(url){
-    const range=/#(\d+)-(\d+)$/.exec(url);
+    const range=/#(\d+)(?:-(\d+))?$/.exec(url);
     if(range){
-        const blob=await readPack(url);
-        const start=Number(range[1]),end=Number(range[2]);
+        let blob;
+        try{blob=await readPack(url)}
+        catch(error){
+            // Large assets can exceed the server's batch cap. Immutable
+            // members also have individual URLs on live servers.
+            const member=originalMember(url);
+            if(member===url)throw error;
+            return catalogBuffer(member);
+        }
+        let start=Number(range[1]),end=Number(range[2]);
+        if(range[2]===undefined){
+            const count=url.slice(url.lastIndexOf('/')+1,url.indexOf('#')).split('-').length;
+            const table=new DataView(await blob.slice(0,4*count).arrayBuffer());
+            end=table.getUint32(4*start,true);
+            start=start?table.getUint32(4*(start-1),true):4*count;
+        }
         if(start>=end||end>blob.size)throw Error('Invalid map data range');
         return new Response(blob.slice(start,end).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     }
@@ -1469,8 +1589,10 @@ function detailSections(tile){
         const sections=[];
         for(let z=0;z<tile.depth;z+=32)for(let x=0;x<tile.width;x+=32){
             const width=Math.min(32,tile.width-x),depth=Math.min(32,tile.depth-z);
-            sections.push({...tile,x:tile.x+x,z:tile.z+z,width,depth,section:[x,z,width,depth],
-                rails:tile.rails?.filter(([a,,b])=>x<=a&&a<x+width&&z<=b&&b<z+depth)});
+            const part={...tile,x:tile.x+x,z:tile.z+z,width,depth,section:[x,z,width,depth],
+                rails:sectionRails(tile,x,z,width,depth)};
+            if(regionOf.has(tile))regionOf.set(part,regionOf.get(tile));
+            sections.push(part);
         }
         mobileDetailTiles.set(tile,sections);
     }
@@ -1485,7 +1607,7 @@ function selectDistrictTiles(scene,step,margin=compactMobile?0:Math.max(24,pixel
     let visible=candidates.filter(t=>inView(tileBounds(t,scene),projection));
     if(compactMobile&&step===1)visible=visible.flatMap(detailSections).filter(t=>inView(tileBounds(t,scene),projection));
     return visible.map(tile=>({
-        tile,step,key:tile.x+','+tile.z+':'+step+':'+tile.files[Math.abs(step)]+(step>1&&!Number(el('detail').value)?':grid':'')+(tile.liveVersion??'')+(step>1?tile.neighborKey??'':''),scene
+        tile,step,key:tile.x+','+tile.z+':'+step+':'+(tile.regionId??tile.files[Math.abs(step)])+(step>1&&!Number(el('detail').value)?':grid':'')+(tile.liveVersion??'')+(step>1?tile.neighborKey??'':''),scene
     })).sort((a,b)=>Math.hypot(a.tile.x+a.tile.width/2-scene.x-target[0],a.tile.z+a.tile.depth/2-scene.z-target[2])-
                      Math.hypot(b.tile.x+b.tile.width/2-scene.x-target[0],b.tile.z+b.tile.depth/2-scene.z-target[2]));
 }
@@ -1546,7 +1668,7 @@ async function loadDistrictTiles(scene,step){
     if(!loadingKey)return;
     if(!districtWorkers.length){
         const count=!compactMobile&&(navigator.hardwareConcurrency??2)>=4&&(navigator.deviceMemory??4)>=4&&data.catalogFiles?2:1;
-        const code=[packReader,catalogBuffer,decode,appearance,packMesh,packOverview,stitch,districtWorker].map(f=>f.toString()).join('\n')+'\nlet readPack;districtWorker();';
+        const code=[originalMember,packReader,catalogBuffer,decode,appearance,packMesh,packOverview,stitch,districtWorker].map(f=>f.toString()).join('\n')+'\nlet readPack;districtWorker();';
         const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
         for(let i=0;i<count;i++){
             const worker=new Worker(url);
@@ -1574,10 +1696,12 @@ async function loadDistrictTiles(scene,step){
             inFlight.add(key);
             try{
                 const files=t=>t.wide?{[step]:new URL(t.files[step],document.baseURI).href}:({structure:t.files.structure&&new URL(t.files.structure,document.baseURI).href,1:new URL(t.files[1],document.baseURI).href,[step]:new URL(t.files[Math.abs(step)],document.baseURI).href});
-                const neighbors=step<=1||tile.wide?[]:tilesNear(scene,tile.x,tile.z,128,128).filter(n=>
-                    (n.x<tile.x+tile.width&&tile.x<n.x+n.width&&(n.z+n.depth===tile.z||tile.z+tile.depth===n.z))||
-                    (n.z<tile.z+tile.depth&&tile.z<n.z+n.depth&&(n.x+n.width===tile.x||tile.x+tile.width===n.x)))
-                    .map(n=>({x:n.x,z:n.z,width:n.width,depth:n.depth,files:files(n)}));
+                const adjacent=tileNeighbors(scene,tile,step);
+                if(data.regions&&!tile.wide){
+                    await Promise.all([tile,...adjacent].map(loadRegion));
+                    if(task.cancelled||!wantedTiles.some(t=>t.key===key))continue;
+                }
+                const neighbors=adjacent.map(n=>({x:n.x,z:n.z,width:n.width,depth:n.depth,files:files(n)}));
                 const pack=await new Promise((resolve,reject)=>{
                     task.pending.set(worker,resolve);
                     worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
@@ -1633,7 +1757,7 @@ async function loadScene(keepCamera=false){
 
         if(active!==scene||moving)return;
     }
-    if(!mesh&&data.packed&&span>=128&&scene.tiles.every(t=>t.files[8])&&targetStep()<8)coverageStep=8;
+    if(!mesh&&data.packed&&span>=128&&targetStep()<8&&scene.tiles.every(t=>t.files[8]))coverageStep=8;
     if(active.tiles&&window.maimapDistrict)window.maimapDistrict.update();
     const step=desiredStep();
     const tiles=scene.tiles;
@@ -1893,7 +2017,7 @@ async function checkLiveTiles(){
         if(!revision||revision===liveRevision||!/^live-[0-9a-f]{64}\.json\.gz$/.test(revision))return;
         const patch=JSON.parse(new TextDecoder().decode(await catalogBuffer(revision)));
         const known=active.savedOnly && new Set(active.tiles.map(t=>t.x+','+t.z));
-        const old=data.catalogFiles,next=patch.catalogFiles;
+        const old=data.catalogFiles,next=data.regions&&patch.catalogFiles?batchCatalog(patch.catalogFiles):patch.catalogFiles;
         const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
         // Model indices are append-only. Workers can reopen changed model pages
         // without discarding any GPU meshes or rebuilding the sprite atlas.
@@ -1912,6 +2036,12 @@ async function checkLiveTiles(){
         for(const t of active.tiles){
             const update=patch.tiles[t.x+','+t.z];
             if(!update||t.liveVersion===update.liveVersion)continue;
+            // A hot edit uses the individual file directly. It doesn't evict
+            // the immutable packs that still serve the rest of the region.
+            if(data.regions)for(const [level,name] of Object.entries(update.files)){
+                if(originalMember(t.files[level])===name)update.files[level]=t.files[level];
+            }
+            regionOf.delete(t);
             Object.assign(t,update);t.layered=update.layered;t.rails=update.rails;t.openSpans=update.openSpans;
             mobileDetailTiles.delete(t);
             changed.push(t);
@@ -1919,7 +2049,7 @@ async function checkLiveTiles(){
         for(const t of active.tiles){
             if(changed.some(u=>Math.abs(u.x-t.x)+Math.abs(u.z-t.z)<=128))t.neighborKey=revision;
         }
-        if(patch.wide)active.wide=patch.wide;
+        if(patch.wide)active.wide=data.regions?batchWide(patch.wide):patch.wide;
         liveRevision=revision;
         if(changed.length||newModels)loadDistrictView(active).catch(fail);
     }catch(error){console.warn('Live district update will retry',error)}
@@ -1963,10 +2093,12 @@ function advanceTimeline(){
     playTimer=setTimeout(()=>gotoCapture(next??'',!!next),2500);
 }
 async function init(){
-    await setupTimeline();
+    const timeline=setupTimeline();
+    if(captureDate)await timeline;
     if(!gl)throw Error('This viewer needs WebGL 2. Enable hardware acceleration or open it in a WebGL-capable browser.');
     const prog=terrainProgram=program();uniforms=Object.fromEntries(['camera','sun','oldSun','shadowMix','shadowPass','pickPass','shadows','atlasGrid','useTemplates','pointPixels','railPass'].map(n=>[n,gl.getUniformLocation(prog,n)]));
     gl.uniform1i(gl.getUniformLocation(prog,'atlas'),0);gl.uniform1i(gl.getUniformLocation(prog,'depth'),1);gl.uniform1i(gl.getUniformLocation(prog,'oldDepth'),2);gl.uniform1i(gl.getUniformLocation(prog,'templates'),3);
+    if(data.regions)prepareRegions();
     if(data.catalogFiles)data.images={length:data.catalogFiles.imageCount};
     if(data.catalog){
         const response=await fetch(data.catalog);
@@ -1974,6 +2106,9 @@ async function init(){
         const stream=response.body.pipeThrough(new DecompressionStream('gzip'));
         Object.assign(data,await new Response(stream).json());
     }
+    // Fetch ahead only the first few batches that every atlas needs.
+    if(data.regions)for(const file of data.catalogFiles.sprites.slice(0,48).filter((_,i)=>i%8===0))
+        readPack(file).catch(()=>{});
     const openingAtlas=textures();
     if(data.packed){
         const scene=data.scenes[0];
@@ -1981,7 +2116,11 @@ async function init(){
         if(openingSpan>=128&&scene.tiles.every(tile=>tile.files[8])){
             const params=mapParams(),x=Number(params.get("x")??scene.x+scene.size/2),z=Number(params.get("z")??scene.z+scene.size/2);
             const center=scene.tiles.find(t=>x>=t.x&&x<t.x+t.width&&z>=t.z&&z<t.z+t.depth)??scene.tiles[0];
-            for(const file of [center.files[8],data.catalogFiles.pages[0]])
+            if(data.regions)loadRegion(center)?.then(()=>{
+                if(openingSpan<=1600&&typeof center.files[8]==='string')
+                    readPack(new URL(center.files[8],document.baseURI).href).catch(()=>{});
+            }).catch(()=>{});
+            for(const file of [center.files[8],data.catalogFiles.pages[0]].filter(f=>typeof f==='string'))
                 readPack(new URL(file,document.baseURI).href).catch(()=>{});
         }
     }
@@ -2006,7 +2145,7 @@ async function init(){
             pollPlayers();setInterval(pollPlayers,2000);
             document.addEventListener('visibilitychange',pollPlayers);
         }
-        await opening;advanceTimeline();
+        await opening;await timeline;advanceTimeline();
     }
     configureSun();
 }

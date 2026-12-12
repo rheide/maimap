@@ -44,10 +44,13 @@ public final class Engine {
         if(workers<1||workers>2)throw new IOException("workers must be 1 or 2");
         live=Boolean.parseBoolean(options.getProperty("liveUpdates","true"));
         history=new History(options);
-        template=text(read(Engine.class.getResourceAsStream("/viewer.html")))
-            .replace("/*VIEWER*/",text(read(Engine.class.getResourceAsStream("/viewer.js"))));
+        template=template();
         pool=Executors.newFixedThreadPool(workers);
         web=new Web(site,bridge,options);
+    }
+    static String template()throws IOException{
+        return text(read(Engine.class.getResourceAsStream("/viewer.html")))
+            .replace("/*VIEWER*/",text(read(Engine.class.getResourceAsStream("/viewer.js"))));
     }
     int center(String key,int fallback){
         String value=options.getProperty(key,"spawn");

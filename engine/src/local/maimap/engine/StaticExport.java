@@ -112,8 +112,7 @@ public final class StaticExport {
         for(JsonElement t:tiles)t.getAsJsonObject().remove("palette");
         JsonObject data=obj("staticDemo",true,"packed",true,"scenes",Collections.singletonList(view),"catalogFiles",catalog);
         data.addProperty("palettesGzip",Base64.getEncoder().encodeToString(gzip(bytes(JSON.toJson(palettes)))));
-        String html=text(read(StaticExport.class.getResourceAsStream("/viewer.html")))
-            .replace("/*VIEWER*/",text(read(StaticExport.class.getResourceAsStream("/viewer.js"))))
+        String html=Engine.template()
             .replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"));
         Files.write(output.resolve("index.html"),bytes(html));
         System.out.println("Exported "+size+" x "+size+" blocks, "+tiles.size()+" tiles, "+ids.size()+
