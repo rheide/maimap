@@ -26,7 +26,7 @@ Open [the local demo](http://127.0.0.1:8000/). Drag to pan, right-drag to orbit,
 
 ## Quick start with Forge
 
-Use the same [experimental `maimap.jar`](TECHNICAL.md#build-the-all-in-one-jar) with **Forge 1.12.2 and 64-bit Java 8 on x86-64 Windows or Linux**. The JAR includes the map runtime and web server. Remove any older MaiMap bridge JAR before installing it.
+Use the same [experimental `maimap.jar`](TECHNICAL.md#build-the-all-in-one-jar) with **Forge 1.12.2 and 64-bit Java 8 on x86-64 Windows or Linux**. The JAR includes the map runtime and web server. Install only one MaiMap JAR. The universal build includes both runtimes. For a [smaller download](TECHNICAL.md#smaller-builds), choose `maimap-linux.jar`, `maimap-windows.jar` or `maimap-slim.jar` (requires Python 3.11+). Remove any older MaiMap bridge JAR first.
 
 | Where | How to start |
 |---|---|

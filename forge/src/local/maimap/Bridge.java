@@ -46,7 +46,7 @@ public final class Bridge implements IWorldEventListener {
     private SaveJournal journal;
     // The bundled map reads disk saves directly. Never call a mod's packet
     // producer here, as it can fetch neighboring chunks from the world.
-    private final boolean bundled=Bridge.class.getResource("/maimap-runtime.zip")!=null;
+    private final boolean bundled=Bridge.class.getResource("/maimap.properties")!=null;
 
     @Mod.EventHandler
     public void ready(net.minecraftforge.fml.common.event.FMLServerStartedEvent event) {

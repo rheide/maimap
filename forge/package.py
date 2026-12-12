@@ -40,13 +40,24 @@ def package(runtime,windows):
             for name in source.namelist():
                 bundle.writestr(name,source.read(name))
             sources(bundle)
-        with ZipFile(HERE/'maimap-bridge.jar') as bridge, ZipFile(HERE/'maimap.jar','w') as jar:
-            jar.writestr('META-INF/MANIFEST.MF','Manifest-Version: 1.0\r\nMain-Class: local.maimap.MapService\r\n\r\n')
-            for name in bridge.namelist():
-                if name!='META-INF/MANIFEST.MF':jar.writestr(name,bridge.read(name))
-            jar.write(HERE/'maimap.properties','maimap.properties')
+        write_jar('maimap.jar',payload,win)
+        write_jar('maimap-linux.jar',payload)
+        write_jar('maimap-windows.jar',win)
+        slim=Path(tmp)/'maimap-app.zip'
+        with ZipFile(slim,'w',ZIP_DEFLATED) as bundle:
+            sources(bundle)
+        write_jar('maimap-slim.jar',slim)
+
+
+def write_jar(filename,*payloads):
+    with ZipFile(HERE/'maimap-bridge.jar') as bridge, ZipFile(HERE/filename,'w') as jar:
+        jar.writestr('META-INF/MANIFEST.MF','Manifest-Version: 1.0\r\nMain-Class: local.maimap.MapService\r\n\r\n')
+        for name in bridge.namelist():
+            if name!='META-INF/MANIFEST.MF':
+                jar.writestr(name,bridge.read(name),compress_type=ZIP_DEFLATED)
+        jar.write(HERE/'maimap.properties','maimap.properties')
+        for payload in payloads:
             jar.write(payload,payload.name)
-            jar.write(win,win.name)
 
 
 if __name__=='__main__':

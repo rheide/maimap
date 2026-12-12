@@ -46,6 +46,39 @@ On Windows, use `.;maimap.jar` as the classpath. The test opens two waiting page
 
 The service runs outside the game JVM. The default is one extraction worker, with two allowed. The default 1,536 MiB limit applies separately to the HTTP process, coordinator and each Python worker. Linux limits virtual address space. Windows uses a Job Object with a per-process committed memory limit and terminates its workers on host exit. The service serves a single 16–5,000 block square. The location table in each Anvil region filters missing chunks before extraction, including neighboring samples. It only consumes saved updates in the selected bounds. The bundled bridge queues coordinates on Forge chunk saves, without subscribing to per-block updates or hashing tile data. A low-priority thread coalesces saves and writes the journal and clock samples once a second. The game thread still samples dimension clocks. The hosted renderer competes for machine resources even though it runs outside the game JVM. Keep the lightweight bridge and separate capture tools for workflows that require client-side render passes. Only one service should manage rotation of a given server's journals.
 
+### Smaller builds
+
+The packaging command produces four alternatives in `forge/`. Sizes are approximate decimal MB. All four support hosted and standalone operation. Install only one.
+
+| Artifact | Size | Python requirement |
+|---|---:|---|
+| `maimap.jar` | 25.68 MB | Both runtimes included |
+| `maimap-linux.jar` | 14.65 MB | Linux x86-64 runtime included |
+| `maimap-windows.jar` | 11.09 MB | Windows x86-64 runtime included |
+| `maimap-slim.jar` | 0.145 MB | Local CPython 3.11+ with SQLite and the standard library |
+
+Slim uses `python3` on Linux and `python.exe` on Windows. Set `pythonExecutable` in `config/maimap.properties` to an absolute executable path if Forge cannot find the interpreter. Use a regular Python installation that can import modules from the script directory. The separate `maimap-bridge.jar` only provides events and capture tools.
+
+## Forge 1.21.1 feasibility
+
+This is a port plan. The current implementation targets 1.12.2 only.
+
+| Component | Proposed change |
+|---|---|
+| Forge entry point | Separate Java 8 and Java 21 builds. Share the map supervisor and journal protocol. |
+| World reader | Select an adapter by save data version. Read only saved, complete chunks and expose section palettes, light, biomes and block entities. |
+| Materials | Map namespaced block names and sorted state properties to compact local IDs. Resolve variants, multipart models, resource paths and biome tinting per version. |
+| Geometry | Use dimension minimum Y and height. Keep the surface search, joins and coverage logic independent of legacy metadata. |
+| Storage and browser | Keep SQLite tables, content hashes, history and HTTP routes. Add a versioned geometry and LOD encoding for signed heights. Retain existing decoders. |
+
+[Forge 1.21.1](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.21.1.html) uses the [Java 21 toolchain](https://docs.minecraftforge.net/en/1.21.x/gettingstarted/). Inspection of [Forge 52.1.0 sources](https://maven.minecraftforge.net/net/minecraftforge/forge/1.21.1-52.1.0/forge-1.21.1-52.1.0-sources.jar) confirms that `ChunkDataEvent.Save` is available. Queue coordinates and wait for disk publication as in the old bridge. Start with the overworld and retain dimension 0 in the journal. Use namespaced dimension keys for a future multi-dimension protocol.
+
+[Mojang’s chunk format changes](https://www.minecraft.net/en-us/article/caves---cliffs--part-ii-out-today-java) moved block states and biomes into section palettes. The current `anvil.py` reads legacy `Level.Sections`, numeric IDs and nibbles. Both `district.py` and `live_refresh.py` look up the old FML registry. Move those dependencies behind the same adapter so bulk and incremental renders agree. The standalone reader must work without starting Forge.
+
+The existing `storage.REC` and `wide_lod.CELL` both reject Y = −64, 256 and 319. A constant offset cannot fit 384 levels into 256 values. Add signed 16-bit heights for new detail, facade and overview records, and split overly tall rectangles. Update the CPU decoders and neighbor stitching in `viewer.js`. WebGL vertex positions already use floats. Keep old snapshots readable without rewriting them.
+
+Prove the format first on a saved-world fixture spanning both height extremes, waterlogged stairs, connected panes and a biome boundary. Compare a full export with a live rebuild and open a legacy snapshot in the same viewer. Budget separately for Forge client model capture and seed generation.
+
 ## Pregenerate map tiles without expanding the server save
 
 For a Forge 1.12.2 overworld, run this command from MaiMap:

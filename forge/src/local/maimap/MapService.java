@@ -13,7 +13,8 @@ import java.util.zip.*;
 public final class MapService {
     private static final String OS=System.getProperty("os.name").toLowerCase(Locale.ROOT);
     private static final boolean WINDOWS=OS.startsWith("windows");
-    private static final String PAYLOAD=WINDOWS?"/maimap-windows.zip":"/maimap-runtime.zip";
+    private static final boolean SLIM=MapService.class.getResource("/maimap-app.zip")!=null;
+    private static final String PAYLOAD=SLIM?"/maimap-app.zip":WINDOWS?"/maimap-windows.zip":"/maimap-runtime.zip";
     private final File config;
     private File save;
     private final Properties options=new Properties();
@@ -101,6 +102,8 @@ public final class MapService {
         if((!WINDOWS && !OS.startsWith("linux")) ||
            !(arch.equalsIgnoreCase("amd64") || arch.equalsIgnoreCase("x86_64")))
             throw new IOException("MaiMap requires an x86-64 Linux or Windows JVM");
+        if(MapService.class.getResource(PAYLOAD)==null)
+            throw new IOException("Wrong platform build. Use the universal maimap.jar or the "+(WINDOWS?"Windows":"Linux")+" JAR.");
         Path root=WINDOWS?Files.createTempDirectory("maimap-"):
             Files.createTempDirectory(Paths.get(".").toAbsolutePath().normalize(),".maimap-runtime-");
         try {
@@ -114,9 +117,16 @@ public final class MapService {
                     Files.copy(in,dest);
                 }
             }
-            File executable=root.resolve(WINDOWS?"python.exe":"bin/python3").toFile();
-            if(!WINDOWS && !executable.setExecutable(true,true))throw new IOException("Cannot run embedded interpreter");
-            List<String> args=new ArrayList<>(Arrays.asList(executable.toString(),"-X","utf8","-E","-s","-B",root.resolve("host.py").toString()));
+            String python;
+            if(SLIM){
+                python=options.getProperty("pythonExecutable","").trim();
+                if(python.isEmpty())python=WINDOWS?"python.exe":"python3";
+            }else{
+                File executable=root.resolve(WINDOWS?"python.exe":"bin/python3").toFile();
+                if(!WINDOWS && !executable.setExecutable(true,true))throw new IOException("Cannot run embedded interpreter");
+                python=executable.toString();
+            }
+            List<String> args=new ArrayList<>(Arrays.asList(python,"-X","utf8","-E","-s","-B",root.resolve("host.py").toString()));
             for(String key:options.stringPropertyNames())args.add(key+"="+options.getProperty(key).trim());
             if(save!=null){args.add("server=.");args.add("world="+save.getCanonicalPath());args.add("waitForSave=true");}
             ProcessBuilder builder=new ProcessBuilder(args);
