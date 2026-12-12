@@ -45,6 +45,8 @@ Pass a published map directory with `--site`, or set `MAP_SITE`. The default is 
 
 `--tiles W H` specifies half-extents in 128-pixel tiles. Zoom zero gives 16 pixels per projected block and each zoom level halves that density. For the Dynmap Surface perspective (`iso_SE_30_hires`), add `--dynmap-grid` with `--tiles` and `--zoom` to match the tile boundaries used by dynmap-timemachine. Each zoom level snaps independently. A viewer URL supplies the centre, heading, pitch, span and manual sun settings. Match the browser canvas aspect ratio for the same framing. The renderer reads the local map files and works offline.
 
+For repeatable shadows, set `--sun-az 225 --sun-alt 49` (the defaults) or use `--world-time 3000` for morning sunlight. Explicit angles override the matching URL settings. World time uses the vanilla Overworld sun path, repeating every 24,000 ticks. It affects shadow direction and visibility only. At night the map keeps its normal colors without sun shadows. Use `--no-shadows` to disable shadows at any time. Exports never follow the live clock.
+
 Install Python 3, FFmpeg and Electron (set `MAIMAP_ELECTRON` to the executable if needed). On a Linux server without a graphical session, install `xvfb-run` and Xvfb. The command serves the export on a temporary loopback port, renders in a hidden window, and encodes the PNG one band at a time.
 
 ## Export a world

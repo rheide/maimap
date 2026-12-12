@@ -39,6 +39,14 @@ def dynmap_center(center, azimuth, pitch, zoom):
     return [coord+du*r+dv*h for coord,r,h in zip(center,right,up)]
 
 
+def overworld_sun(ticks):
+    """Vanilla 1.12.2 celestial angle at a fixed tick, without interpolation."""
+    phase=(ticks%24000/24000-.25)%1
+    angle=math.tau*(phase*2+(1-math.cos(phase*math.pi))/2)/3
+    altitude=math.degrees(math.asin(math.cos(angle)))
+    return [90 if math.sin(angle)<0 else 270,altitude]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--site', type=Path, default=os.getenv('MAP_SITE'), help='published district directory (or set MAP_SITE)')
@@ -51,6 +59,9 @@ def main():
     parser.add_argument('--az', type=float, help='camera heading in degrees')
     parser.add_argument('--pitch', type=float, help='camera elevation in degrees (12–85)')
     parser.add_argument('--dynmap-grid',action='store_true',help='align a --tiles/--zoom frame to the Dynmap Surface tile grid')
+    parser.add_argument('--sun-az',type=float,help='sun bearing in degrees clockwise from north (default 225)')
+    parser.add_argument('--sun-alt',type=float,help='sun elevation in degrees above the horizon (0–90, default 49)')
+    parser.add_argument('--world-time',type=int,help='derive sunlight from vanilla overworld ticks (6000 = noon, 18000 = midnight)')
     parser.add_argument('--no-shadows', action='store_true')
     parser.add_argument('-o','--output',type=Path,help='PNG path (default: surface.png in the current directory)')
     args = parser.parse_args()
@@ -81,7 +92,15 @@ def main():
         span=args.span if args.span is not None else camera('span',default_span)
         az=args.az if args.az is not None else camera('az',45)
         pitch=args.pitch if args.pitch is not None else camera('pitch',30)
-        sun=[camera('sunAz',225),camera('sunAlt',49)]
+        if args.world_time is not None:
+            if args.sun_az is not None or args.sun_alt is not None:
+                parser.error('choose --world-time or explicit sun angles')
+            sun=overworld_sun(args.world_time)
+        else:
+            sun=[args.sun_az if args.sun_az is not None else camera('sunAz',225),
+                 args.sun_alt if args.sun_alt is not None else camera('sunAlt',49)]
+            if not 0<=sun[1]<=90:parser.error('sun elevation must be between 0 and 90 degrees')
+        sun[0]%=360
     except ValueError:parser.error('camera values must be numbers')
     if not all(map(math.isfinite,[*center,span,az,pitch,*sun])) or span<=0 or not 12<=pitch<=85:parser.error('invalid camera coordinates, span or pitch')
     if args.dynmap_grid:
@@ -106,7 +125,7 @@ def main():
         png=Path(staging)/'image.png'
         with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(site))) as server:
             Thread(target=server.serve_forever,daemon=True).start()
-            job=dict(width=width,height=height,center=center,span=span,az=az,pitch=pitch,sun=sun,shadows=not args.no_shadows,
+            job=dict(width=width,height=height,center=center,span=span,az=az,pitch=pitch,sun=sun,shadows=not args.no_shadows and sun[1]>0,
                      output=str(png),url=f'http://127.0.0.1:{server.server_port}/export.html')
             spec=Path(scratch)/'job.json';spec.write_text(json.dumps(job))
             env=os.environ.copy()
