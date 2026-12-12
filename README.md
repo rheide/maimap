@@ -14,35 +14,66 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory demo
 
 Open [the local demo](http://127.0.0.1:8000/). Drag to pan, right-drag to orbit, and scroll to zoom. **Fit district** shows the full square. You can also copy the folder to a static web host. All textures, models, and terrain are included.
 
-## Run the all-in-one JAR
+## MaiMap vs. Dynmap on Forge 1.12.2
 
-The experimental [Linux x86-64 build](TECHNICAL.md#build-the-all-in-one-jar) includes the web server, map renderer and runtime. It reads saved Forge 1.12.2 overworld chunks only. Unexplored areas stay blank until Minecraft saves them. Players need no client mod.
+| Feature | MaiMap hosted JAR | [Dynmap for Forge](https://www.curseforge.com/minecraft/mc-mods/dynmapforge) |
+|---|---|---|
+| Camera | Orbit, tilt and zoom in 3D | Pan and zoom in [configured views](https://github.com/webbukkit/dynmap/wiki/HD-Map-Configuration) |
+| Terrain | Overworld surface | Flat, surface and cave maps |
+| Rendering | Browser draws 3D geometry | Server renders image tiles |
+| Lighting | Adjust the sun or follow world time | Configured shadows and day/night views |
+| Players | Optional Dynmap player feed | Built-in player markers |
 
-1. Choose one launch method below. Both use [config/maimap.properties](forge/maimap.properties), created on first run. Copy the sample there first if you want to customize the initial map.
-2. Set `clientJar` to your local Minecraft 1.12.2 client JAR for vanilla textures if you don't have the standard launcher or Prism installation. The server's installed mods supply additional assets. Some custom client-rendered models need a separate capture.
-3. Open [the local map](http://127.0.0.1:8139/). The initial map covers 512 × 512 blocks around spawn. The waiting page refreshes automatically. To share it on a trusted LAN, set `bind` to the server's LAN address and open that address in your browser. Choose a free `port` if another preview is running.
+## Quick start with Forge
 
-**Start with Forge.** While the server is stopped, put `maimap.jar` in `mods/` and remove any lightweight bridge JAR first, including older `surfaceatlas-bridge.jar` builds. They have the same mod ID. Leave `mode=hosted`. Forge starts and stops the map with the dedicated server.
+On a **Linux x86-64 dedicated Forge 1.12.2 server**, the [experimental JAR](TECHNICAL.md#build-the-all-in-one-jar) starts the map automatically. It includes the runtime and web server. Players install nothing.
 
-**Run independently.** From the server directory, run the following command with the path to the built JAR.
+1. Stop Forge, remove any older MaiMap bridge JAR, and put `maimap.jar` in `mods/`.
+2. **Check textures before first startup.** MaiMap searches the server account’s Minecraft and Prism Launcher installations for the 1.12.2 client JAR. If absent, copy the [sample config](forge/maimap.properties) to `config/maimap.properties` and set `clientJar` to your local client JAR path. Otherwise vanilla textures may be missing.
+3. Start Forge and open [the map](http://127.0.0.1:8139/) on the server machine. The page refreshes while the first map builds.
+
+Some custom mod models require [separate capture](TECHNICAL.md#automatic-recapture-across-the-published-overworld).
+
+### First-run defaults
+
+MaiMap creates `config/maimap.properties` if absent. Restart Forge after changing it.
+
+| Setting | Default | What happens |
+|---|---|---|
+| `mode` | `hosted` | The map starts and stops with Forge. |
+| `bind`, `port` | `127.0.0.1`, `8139` | Local access only. For LAN access, set `bind` to the server’s LAN IP. |
+| `dataDir` | `maimap` | Reopens the existing map or creates one in an empty folder. |
+| `centerX`, `centerZ`, `size` | `spawn`, `spawn`, `512` | New maps cover 512 × 512 blocks around overworld spawn. |
+| `liveUpdates`, `bridgeDir` | `true`, `maimap-bridge` | Follows saved changes. Unexplored chunks stay blank until Minecraft saves them. |
+| `workers`, `processMemoryMiB` | `1`, `1536` | One extraction worker. The memory limit applies per map process. |
+| `hourlyHistory`, `playersUrl` | `false`, empty | History and player markers are off. |
+
+To change bounds, choose a fresh `dataDir`. To reuse a command-line export, point it at the folder containing `index.html` and keep the matching SQLite database and JSON report alongside it.
+
+## Run independently or share one map
+
+To run the renderer independently, use `java -jar /path/to/maimap.jar` from the server directory. Set `world` if your save folder differs from `world`. For live edits, install the same JAR in Forge with `mode=bridge`. A remote renderer needs read access to the save and mods and read/write access to the shared `bridgeDir`.
+
+To keep a map online when Minecraft stops, leave Forge in `hosted` mode and run a second, read-only web server from the MaiMap checkout. **Only one process should update the map.**
+
+| | Hosted JAR | Standalone reader |
+|---|---|---|
+| Example port | 8139 | 8140 |
+| Shows published terrain and history | Yes | Yes |
+| Writes updates and optional snapshots | Yes | No |
+| Available while Forge is offline | No | Yes, with the last published map |
 
 ```sh
-java -jar /path/to/maimap.jar
+python3 serve.py --site /path/to/maimap/overworld --port 8140
 ```
 
-For live edits in this mode, install the same JAR in Forge and set `mode=bridge` so only the independent process serves the map. Set `world` to the save folder if it isn't called `world`. You can also supply a different properties file as the last command argument.
-
-**Connect the bridge.** Set `bridgeDir` to a shared folder for chunk save notifications and dimension clocks. The default is `maimap-bridge` under the server directory. On a second machine, mount that folder read/write and set `bridgeDir` to the mount path in the independent process's properties file. Give the renderer read access to the save and mod files too. Only one renderer should consume the journal. No bridge network port is needed.
-
-**Choose a map folder.** Set `dataDir` to an empty directory for a new map or to your existing map directory to continue using its terrain and history. The default is `maimap`. For a map built with the command-line tools, point to the folder containing `index.html` and leave its matching SQLite database and JSON report alongside it. Stop any other updater first.
-
-`centerX`, `centerZ` and `size` apply only when creating a map. Choose a new folder to change the bounds. Set `hourlyHistory=true` to keep hourly snapshots and roll older ones up to daily. Use a comma-separated list in `bind` to listen on multiple local addresses. Configuration changes take effect on restart.
+Use the directory containing `index.html`, normally `<dataDir>/overworld`. The standalone JAR takes an exclusive lock, so use `serve.py` for the second server.
 
 ## Run from source
 
 The following steps are an alternative for running MaiMap with your own Python installation.
 
-## 1. Generate your first map
+### 1. Generate your first map
 
 On the Linux machine that will build the map, use Python 3.11 or newer. Give it access to the Minecraft server directory, including the save and installed mods. For vanilla textures, make the Minecraft 1.12.2 client JAR available to the account running MaiMap at `~/.minecraft/versions/1.12.2/1.12.2.jar`. Standard Linux Prism Launcher installations are also detected.
 
@@ -64,7 +95,7 @@ python3 district.py --server "$MC_SERVER" --world "$MC_WORLD" \
 
 When the command finishes, the map is at `$MAP_SITE/index.html`. Keep the adjacent `overworld.sqlite` and `overworld.json` files for live updates. To cover a larger area, increase `--size` up to 5000. To include terrain nobody has visited, see [pregenerating unexplored terrain](TECHNICAL.md#pregenerate-map-tiles-without-expanding-the-server-save).
 
-## 2. Start the web server
+### 2. Start the web server
 
 ```sh
 python3 serve.py --site "$MAP_SITE" --port 8139
@@ -74,7 +105,7 @@ Open [the map on this machine](http://127.0.0.1:8139/). Drag to pan, right-drag 
 
 **For access from your LAN**, start the server with `--bind 0.0.0.0` added to the command above. On another device, open `http://<map-host-LAN-IP>:8139/` using the map machine’s LAN address. If the host firewall filters incoming traffic, allow TCP port 8139 from your LAN.
 
-## 3. Connect live updates to Minecraft (optional)
+### 3. Connect live updates to Minecraft (optional)
 
 1. Get the built `maimap-bridge.jar`. In a built MaiMap checkout it lives at `forge/maimap-bridge.jar`. For a fresh source checkout, follow [building the bridge](TECHNICAL.md#build-the-forge-bridge).
 2. Stop the Forge server normally, copy the JAR into its `mods/` folder, and restart Forge. Only the server operator installs the bridge. Players can join with their usual clients.
