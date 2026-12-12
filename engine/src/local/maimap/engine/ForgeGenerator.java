@@ -79,7 +79,7 @@ final class ForgeGenerator implements AutoCloseable {
         List<String> args=new ArrayList<>();
         if(Files.isExecutable(Paths.get("/usr/bin/nice")))Collections.addAll(args,"/usr/bin/nice","-n","15");
         if(Files.isExecutable(Paths.get("/usr/bin/ionice")))Collections.addAll(args,"/usr/bin/ionice","-c","3");
-        Collections.addAll(args,job.java,"-Xms128m","-Xmx"+job.heap+"m","-XX:ActiveProcessorCount=1","-XX:+UseSerialGC",
+        Collections.addAll(args,job.java,"-Xms128m","-Xmx"+job.heap+"m","-XX:+IgnoreUnrecognizedVMOptions","-XX:ActiveProcessorCount=1","-XX:+UseSerialGC",
             "-Djava.awt.headless=true","-Duser.home="+root.resolve("home"),"-Djava.io.tmpdir="+root.resolve("tmp"),
             "-Dfml.doNotBackup=true","-Dfml.disableVersionCheck=true","-jar","forge.jar","nogui");
         ProcessBuilder pb=new ProcessBuilder(args).directory(root.toFile()).redirectErrorStream(true);

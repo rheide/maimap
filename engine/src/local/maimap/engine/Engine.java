@@ -80,6 +80,7 @@ public final class Engine {
             try(FileChannel channel=FileChannel.open(lock,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
                 FileLock exclusive=channel.tryLock()){
                 if(exclusive==null)throw new Busy();
+                System.out.println("[MaiMap] Map directory: "+site);
                 web.start();
                 while(!Files.isRegularFile(save.resolve("level.dat"))){
                     if(!Boolean.parseBoolean(options.getProperty("waitForSave","false")))throw new IOException("No save in "+save);

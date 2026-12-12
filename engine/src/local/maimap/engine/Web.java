@@ -33,7 +33,9 @@ final class Web implements AutoCloseable {
             servers.add(server);
             server.createContext("/",this::handle);
             server.setExecutor(pool);server.start();
-            System.out.println("[MaiMap] Listening on "+server.getAddress());
+            String host=server.getAddress().getHostString();
+            if(host.contains(":"))host="["+host+"]";
+            System.out.println("[MaiMap] Listening on http://"+host+":"+server.getAddress().getPort()+"/");
         }
     }
     List<String> dates()throws IOException{

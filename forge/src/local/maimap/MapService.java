@@ -112,16 +112,25 @@ public final class MapService {
             int heap=Integer.parseInt(options.getProperty("processMemoryMiB",command.length>0&&command[0].equals("pregen")?"1536":"768").trim());
             if(heap<256)throw new IOException("processMemoryMiB must be at least 256");
             String java=Paths.get(System.getProperty("java.home"),"bin",WINDOWS?"java.exe":"java").toString();
-            List<String> args=new ArrayList<>(Arrays.asList(java,"-Xmx"+heap+"m","-XX:ActiveProcessorCount=2",
+            // Some Prism instances ship Java 8u51, before ActiveProcessorCount.
+            // Keep the CPU hint optional. Extraction still has an explicit pool limit.
+            List<String> args=new ArrayList<>(Arrays.asList(java,"-Xmx"+heap+"m",
+                "-XX:+IgnoreUnrecognizedVMOptions","-XX:ActiveProcessorCount=2",
                 "-Djava.awt.headless=true","-Dorg.sqlite.tmpdir="+root,"-jar",engine.toString()));
             Collections.addAll(args,command);
             for(String key:options.stringPropertyNames())args.add(key+"="+options.getProperty(key).trim());
             if(save!=null){args.add("server=.");args.add("world="+save.getCanonicalPath());args.add("waitForSave=true");}
             ProcessBuilder builder=new ProcessBuilder(args);
-            builder.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            builder.redirectErrorStream(true);
+            if(save==null)builder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
             synchronized(this){
                 if(stopping)return 0;
                 child=builder.start();
+            }
+            // javaw has no inherited console. Drain on the supervisor, off the game thread.
+            if(save!=null)try(BufferedReader lines=new BufferedReader(new InputStreamReader(child.getInputStream()))){
+                String line;
+                while((line=lines.readLine())!=null)System.out.println(line);
             }
             return child.waitFor();
         } finally {
