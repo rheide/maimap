@@ -15,10 +15,10 @@ All MaiMap project code is LLM-generated. Expect bugs. Back up your world and te
 To serve the [demo folder](demo/) locally, run this from the repository root with JDK 18 or later.
 
 ```sh
-jwebserver -b 127.0.0.1 -p 8000 -d "$PWD/demo"
+jwebserver -b 127.0.0.1 -p 0 -d "$PWD/demo"
 ```
 
-Open [the local demo](http://127.0.0.1:8000/). Drag to pan, right-drag to orbit, and scroll to zoom. **Fit district** shows the full square. You can also copy the folder to a static web host. All textures, models, and terrain are included.
+Open the URL printed in the terminal on the same computer. The `-p 0` option picks a free port. To use a specific port, replace `0` with the port number. Drag to pan, right-drag to orbit, and scroll to zoom. **Fit district** shows the full square. You can also copy the folder to a static web host. All textures, models, and terrain are included.
 
 ## Export a standalone map
 
@@ -36,7 +36,15 @@ java -jar maimap.jar --export /path/to/maimap/overworld ./my-map 1800 -13000 100
 
 Use the published directory containing `index.html` and a **new output folder**. The last three numbers are center X, center Z and size in blocks. Omit all three to export the full map. Both commands read the published terrain without starting Minecraft or generating chunks.
 
-Upload the output folder to a static web host. Serve `pack-*.bin` as binary files. These files can be cached indefinitely because their names change with their contents. Let the browser revalidate `index.html` on each visit. No HTTP range support is needed. To preview locally with JDK 18 or later, run `jwebserver -b 127.0.0.1 -p 8000 -d "$PWD/my-map"` and open [localhost](http://127.0.0.1:8000/). The browser needs HTTP access to the files. No MaiMap process, database, save, player feed or live connection is required. The export is a snapshot. Repeat the command with a new folder to refresh it.
+Upload the output folder to a static web host. Serve `pack-*.bin` as binary files. These files can be cached indefinitely because their names change with their contents. Let the browser revalidate `index.html` on each visit. No HTTP range support is needed.
+
+To preview your export locally with JDK 18 or later, run the following command and open the URL it prints.
+
+```sh
+jwebserver -b 127.0.0.1 -p 0 -d "$PWD/my-map"
+```
+
+The browser needs HTTP access to the files. No MaiMap process, database, save, player feed or live connection is required. The export is a snapshot. Repeat the command with a new folder to refresh it.
 
 ## MaiMap vs. Dynmap on Forge 1.12.2
 
@@ -69,7 +77,7 @@ Use 64-bit Java on x86-64 Linux or Windows. Remove older MaiMap JARs first. Test
 
 **Modded blocks.** On Forge 1.12.2 servers, [export block models](#export-block-models-for-forge-1122) for more accurate shapes and textures. In Forge singleplayer, walk near your build and leave the world open while MaiMap samples loaded models. Details appear in batches.
 
-Open [the map](http://127.0.0.1:8139/) on the machine running MaiMap. The page refreshes while waiting for the first saved chunks. The hosted Forge build and both standalone builds have been tested on Linux. NeoForge in-game and Windows testing is pending.
+On the machine running MaiMap, open `http://127.0.0.1:8139/` or the address shown in the startup log if you changed the settings. The page refreshes while waiting for the first saved chunks. The hosted Forge build and both standalone builds have been tested on Linux. NeoForge in-game and Windows testing is pending.
 
 ### Export block models for Forge 1.12.2
 
@@ -99,7 +107,7 @@ MaiMap creates `config/maimap.properties` if absent. Restart the map or reopen t
 | `workers`, `processMemoryMiB` | `1`, `768` | One extraction worker. Up to two workers share this Java heap limit. |
 | `playersUrl` | empty | Player markers are off. |
 
-In singleplayer, open [the viewer](http://127.0.0.1:8139/) on the same computer while the world is open. Look for `[MaiMap]` in the instance’s `logs/latest.log` for the exact map folder, listening address and startup errors. The default database is `maimap/singleplayer/<save-key>/overworld.sqlite` and the viewer files are in the adjacent `overworld/` folder. Moving or renaming the save gives it a new key. To change bounds, choose a fresh `dataDir`. For an existing 1.12.2 map, set `dataDir` to the directory containing `index.html`. Keep its matching SQLite archive and sidecars alongside it. The Java writer updates the published tiles in place. Use `readOnly=true` only when you want a viewer without updates.
+In singleplayer, open the viewer at the address in the log (default `http://127.0.0.1:8139/`) on the same computer while the world is open. Look for `[MaiMap]` in the instance’s `logs/latest.log` for the exact map folder, listening address and startup errors. The default database is `maimap/singleplayer/<save-key>/overworld.sqlite` and the viewer files are in the adjacent `overworld/` folder. Moving or renaming the save gives it a new key. To change bounds, choose a fresh `dataDir`. For an existing 1.12.2 map, set `dataDir` to the directory containing `index.html`. Keep its matching SQLite archive and sidecars alongside it. The Java writer updates the published tiles in place. Use `readOnly=true` only when you want a viewer without updates.
 
 ## Live updates and timeline
 
