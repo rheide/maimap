@@ -14,6 +14,7 @@ final class Tile {
     final Map<Integer,Integer> palette=new LinkedHashMap<>();
     final Map<Integer,byte[]> levels=new TreeMap<>();
     final int[] heights=new int[N*N],tops=new int[N*N];
+    boolean predicted;
     final boolean[] covered=new boolean[N*N];
     final List<int[]> rows=new ArrayList<>();
     final Map<Integer,Integer> spans=new HashMap<>();
@@ -32,6 +33,11 @@ final class Tile {
         int columns=0;for(boolean b:covered)if(b)columns++;
         JsonObject t=obj("x",x,"z",z,"width",width,"depth",depth,"columns",columns,
             "ymin",min,"ymax",max+1,"palette",palette.keySet());
+        if(predicted){
+            BitSet mask=new BitSet();
+            for(int i=0;i<covered.length;i++)if(covered[i])mask.set(i);
+            t.addProperty("coverage",columns==width*depth?"full":Base64.getEncoder().encodeToString(mask.toByteArray()));
+        }
         if(!spans.isEmpty()){
             JsonArray arr=new JsonArray();
             spans.forEach((k,gap)->arr.add(JSON.toJsonTree(new int[]{(k%8)*16,(k/8)*16,gap})));

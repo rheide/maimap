@@ -109,7 +109,7 @@ public final class MapService {
                 if(in==null)throw new IOException("Missing map engine");
                 Files.copy(in,engine);
             }
-            int heap=Integer.parseInt(options.getProperty("processMemoryMiB","768").trim());
+            int heap=Integer.parseInt(options.getProperty("processMemoryMiB",command.length>0&&command[0].equals("pregen")?"1536":"768").trim());
             if(heap<256)throw new IOException("processMemoryMiB must be at least 256");
             String java=Paths.get(System.getProperty("java.home"),"bin",WINDOWS?"java.exe":"java").toString();
             List<String> args=new ArrayList<>(Arrays.asList(java,"-Xmx"+heap+"m","-XX:ActiveProcessorCount=2",
@@ -159,7 +159,7 @@ public final class MapService {
     }
 
     public static void main(String[] args)throws Exception {
-        if(args.length>0&&args[0].equals("--export")){
+        if(args.length>0&&(args[0].equals("--export")||args[0].equals("pregen"))){
             MapService app=new MapService(null,null);
             app.thread=Thread.currentThread();
             Runtime.getRuntime().addShutdownHook(new Thread(app::stop));
@@ -170,6 +170,7 @@ public final class MapService {
         }
         if(args.length>1 || (args.length==1 && args[0].equals("--help"))){
             System.out.println("Usage: java -jar maimap.jar [config/maimap.properties]");
+            System.out.println("       java -jar maimap.jar pregen --help");
             System.out.println("       java -jar maimap.jar --export SITE NEW_FOLDER [CENTER_X CENTER_Z SIZE]");return;
         }
         MapService app=new MapService(new File(args.length==0?"config/maimap.properties":args[0]),null);

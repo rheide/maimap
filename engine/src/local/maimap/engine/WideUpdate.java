@@ -44,7 +44,16 @@ final class WideUpdate {
             Map<Long,Page> dirty=new HashMap<>();Map<Long,int[]> next=new HashMap<>();
             for(Map.Entry<Long,int[]> e:samples.entrySet()){
                 long k=e.getKey();int x=(int)(k>>32),z=(int)k;
-                Page page=load(index,dirty,x>>6,z>>6,step);if(page==null)continue;
+                Page page=load(index,dirty,x>>6,z>>6,step);
+                if(page==null){
+                    int size=step*N;
+                    JsonObject t=obj("x",(x>>6)*size,"z",(z>>6)*size,"width",size,"depth",size,
+                        "ymin",0,"ymax",256,"wide",true,"files",obj());
+                    long pos=key(x>>6,z>>6);
+                    byte[] empty=new byte[END+2];empty[END]='{';empty[END+1]='}';
+                    page=new Page(t,empty);
+                    level.add(t);index.put(pos,t);dirty.put(pos,page);
+                }
                 int[] v=e.getValue();int i=x&63,j=z&63,p=(j*N+i)*7;
                 ByteBuffer b=page.cells;
                 if((b.get(p)&255)==v[0]&&b.getInt(p+1)==v[1]&&(b.getShort(p+5)&65535)==v[2])continue;

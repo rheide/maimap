@@ -58,3 +58,5 @@ pack-*.bin
 /maimap-capture/
 /.maimap-runtime-*/
 *.host.lock
+
+*.pregen/

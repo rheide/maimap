@@ -26,6 +26,7 @@ final class ArchiveUpdates implements AutoCloseable {
     final Map<Long,int[]> fingerprints=new LinkedHashMap<Long,int[]>(256,.75f,true){
         protected boolean removeEldestEntry(Map.Entry<Long,int[]> e){return size()>8192;}
     };
+    int lastId;
     long cursor;
     String identity;
     static long key(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
@@ -64,29 +65,56 @@ final class ArchiveUpdates implements AutoCloseable {
                 }
             }
         }
+        for(int id:ids.values())lastId=Math.max(lastId,id);
         JsonArray all=scene.getAsJsonArray("tiles");
+        // A commit can precede the atomic replacement of index.html.
+        Set<String> missing=new HashSet<>(delta.keySet());
+        for(JsonElement e:all)missing.remove(key(e.getAsJsonObject()));
+        for(String k:missing)if(ids.containsKey(k))all.add(delta.get(k));
         for(int i=0;i<all.size();i++){
             JsonObject t=all.get(i).getAsJsonObject();
             String k=key(t);
             if(!ids.containsKey(k))throw new IOException("Missing scene "+k);
             if(delta.containsKey(k)){t=delta.get(k);all.set(i,t);}
-            tiles.put(k,t);
-            int x=num(t,"x"),z=num(t,"z");
-            for(int a=x>>7;a<=(x+num(t,"width")-1)>>7;a++)
-                for(int b=z>>7;b<=(z+num(t,"depth")-1)>>7;b++)
-                    bins.computeIfAbsent(key(a,b),v->new ArrayList<>()).add(t);
+            register(t);
         }
+        if(!missing.isEmpty())expandBounds();
         models=new Models(app.server,app.options.getProperty("clientJar",""),world.version);
         catalog=new ArchiveCatalog(site,data.getAsJsonObject("catalogFiles"),world,models,db);
         surface=new Surface(world,models);
         data.addProperty("liveUpdates",app.live);scene.addProperty("predict",false);
         db.setAutoCommit(false);
     }
+    void expandBounds(){
+        int x=num(scene,"x"),z=num(scene,"z"),size=num(scene,"size");
+        int left=x,top=z,right=x+size,bottom=z+size;
+        for(JsonObject t:tiles.values()){
+            left=Math.min(left,num(t,"x"));top=Math.min(top,num(t,"z"));
+            right=Math.max(right,num(t,"x")+num(t,"width"));
+            bottom=Math.max(bottom,num(t,"z")+num(t,"depth"));
+        }
+        if(!scene.has("home"))scene.add("home",JSON.toJsonTree(new int[]{x+size/2,z+size/2}));
+        scene.addProperty("x",left);scene.addProperty("z",top);
+        scene.addProperty("size",Math.max(right-left,bottom-top));
+        scene.addProperty("savedOnly",true);
+    }
+    void register(JsonObject t){
+        tiles.put(key(t),t);
+        int x=num(t,"x"),z=num(t,"z");
+        for(int a=x>>7;a<=(x+num(t,"width")-1)>>7;a++)
+            for(int b=z>>7;b<=(z+num(t,"depth")-1)>>7;b++)
+                bins.computeIfAbsent(key(a,b),v->new ArrayList<>()).add(t);
+    }
     void run()throws Exception{
         System.out.println("[MaiMap] Opened "+tiles.size()+" existing tiles for saved updates in "+site);
+        if(app.drain){
+            while(app.stop.getCount()!=0&&consume()){}
+            return;
+        }
         publish();
         while(!app.stop.await(2,TimeUnit.SECONDS)){
             if(app.live)poll();
+            if(app.predictions!=null)consume();
             app.maintain();
         }
     }
@@ -171,23 +199,92 @@ final class ArchiveUpdates implements AutoCloseable {
             String k=e.getKey();JsonObject t=tiles.get(k);
             if(update(t,e.getValue(),chunks)){changed.add(k);delta.put(k,t);}
         }
-        if(!changed.isEmpty()){
-            catalog.flush();
-            if(scene.has("wide"))new WideUpdate(this).refresh(changed);
-            JsonObject patch=obj("tiles",delta,"catalogFiles",data.get("catalogFiles"));
-            if(scene.has("wide"))patch.add("wide",scene.get("wide"));
-            byte[] body=bytes(JSON.toJson(patch));
-            String revision="live-"+hex(hash(body))+".json.gz";
-            atomic(site.resolve(revision),gzip(body));
-            sql("INSERT OR REPLACE INTO live_publication VALUES(1,?)",revision);
-            data.addProperty("liveRevision",revision);
-        }
+        if(!changed.isEmpty())revision(changed);
         sql("INSERT OR REPLACE INTO map_journal VALUES(1,?,?)",identity,end);
         db.commit();cursor=end;
         if(!changed.isEmpty()){
             publish();
             System.out.println("[MaiMap] Published "+changed.size()+" changed tiles "+data.get("liveRevision"));
         }
+    }
+    void revision(Set<String> changed)throws Exception{
+        catalog.flush();
+        if(scene.has("wide"))new WideUpdate(this).refresh(changed);
+        JsonObject patch=obj("tiles",delta,"catalogFiles",data.get("catalogFiles"));
+        if(scene.has("wide"))patch.add("wide",scene.get("wide"));
+        byte[] body=bytes(JSON.toJson(patch));
+        String revision="live-"+hex(hash(body))+".json.gz";
+        atomic(site.resolve(revision),gzip(body));
+        sql("INSERT OR REPLACE INTO live_publication VALUES(1,?)",revision);
+        data.addProperty("liveRevision",revision);
+    }
+    // Existing irregular tiles may contain captured models. Fill only uncovered rectangles.
+    static List<int[]> subtract(List<int[]> areas,JsonObject t){
+        List<int[]> out=new ArrayList<>();
+        for(int[] a:areas){
+            int x=num(t,"x"),z=num(t,"z");
+            int l=Math.max(x,a[0]),r=Math.min(x+num(t,"width"),a[2]);
+            int u=Math.max(z,a[1]),b=Math.min(z+num(t,"depth"),a[3]);
+            if(r<=l||b<=u){out.add(a);continue;}
+            if(a[0]<l)out.add(new int[]{a[0],a[1],l,a[3]});
+            if(a[2]>r)out.add(new int[]{r,a[1],a[2],a[3]});
+            if(a[1]<u)out.add(new int[]{l,a[1],r,u});
+            if(a[3]>b)out.add(new int[]{l,b,r,a[3]});
+        }
+        return out;
+    }
+    boolean consume()throws Exception{
+        Path file=app.predictions.next();if(file==null)return false;
+        Set<String> changed=new LinkedHashSet<>();
+        app.predictions.read(file,models,t->{
+            List<int[]> areas=Collections.singletonList(new int[]{t.x,t.z,t.x+t.width,t.z+t.depth});
+            for(int a=t.x>>7;a<=(t.x+t.width-1)>>7;a++)
+                for(int b=t.z>>7;b<=(t.z+t.depth-1)>>7;b++)
+                    for(JsonObject old:bins.getOrDefault(key(a,b),Collections.emptyList()))
+                        areas=subtract(areas,old);
+            if(areas.isEmpty())return;
+            Tile real=surface.extract(t.x,t.z,t.width,t.depth);
+            if(real!=null){Predictions.fill(real,t);t=real;}
+            for(int[] r:areas){
+                Tile piece=new Tile(r[0],r[1],r[2]-r[0],r[3]-r[1]);
+                Predictions.fill(piece,t);
+                if(!piece.rows.isEmpty())insert(piece,changed);
+            }
+        });
+        if(!changed.isEmpty()){
+            expandBounds();
+            revision(changed);
+            db.commit();
+        }
+        publish();
+        Predictions.finish(file);
+        return true;
+    }
+    void insert(Tile tile,Set<String> changed)throws Exception{
+        int id=++lastId;
+        tile.encode();
+        JsonObject meta=tile.metadata(),files=obj();
+        BitSet full=new BitSet();full.set(0,128*128);
+        for(Map.Entry<Integer,byte[]> e:tile.levels.entrySet()){
+            int step=e.getKey();
+            byte[] body;
+            if(step==1)body=legacyDetail(e.getValue());
+            else{
+                byte[] grid=new byte[3+5*(128/step)*(128/step)];
+                grid[0]='L';grid[1]=(byte)128;grid[2]=(byte)step;
+                body=overlay(grid,unzip(e.getValue()),full,step);
+            }
+            byte[] digest=hash(body);
+            files.addProperty(""+step,blob(site,"lod-"+step,body));
+            sql("INSERT OR IGNORE INTO blobs VALUES(?,?)",digest,body);
+            if(step==1)sql("INSERT INTO scenes VALUES(?,?,?)",id,JSON.toJson(meta),digest);
+            else sql("INSERT INTO lods VALUES(?,?,?)",id,step,digest);
+        }
+        meta.add("files",files);
+        meta.addProperty("liveVersion",hex(hash(bytes(JSON.toJson(meta)))));
+        String k=key(meta);
+        ids.put(k,id);register(meta);delta.put(k,meta);changed.add(k);
+        scene.getAsJsonArray("tiles").add(meta);
     }
     public void close()throws Exception{
         try{db.rollback();}finally{db.close();models.close();}

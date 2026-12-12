@@ -80,7 +80,7 @@ MaiMap creates `config/maimap.properties` if absent. Restart the map or reopen t
 | `bind`, `port` | `127.0.0.1`, `8139` | Local access only. For LAN access, set `bind` to the server’s LAN IP. |
 | `dataDir` | `maimap` | Reopens the existing map or creates one in an empty folder. |
 | `centerX`, `centerZ`, `size` | `spawn`, `spawn`, `512` | New maps cover 512 × 512 blocks around overworld spawn. |
-| `liveUpdates`, `bridgeDir` | `true`, `maimap-bridge` | Follows saved changes. Unexplored chunks stay blank until Minecraft saves them. |
+| `liveUpdates`, `bridgeDir` | `true`, `maimap-bridge` | Follows saved changes. Unexplored chunks stay blank unless you run pregen. |
 | `workers`, `processMemoryMiB` | `1`, `768` | One extraction worker. Up to two workers share this Java heap limit. |
 | `playersUrl` | empty | Player markers are off. |
 
@@ -105,6 +105,23 @@ Open **Timeline** to revisit a date or play the history at your current camera p
 
 Snapshots share terrain and texture files. The writer saves a compressed index under the published site's `snapshots/` directory for each interval it runs. It keeps the first available capture in each older day or month. Ages count from the present. Shortening retention can permanently remove dates on the next run. Removing snapshots from an existing 1.12.2 archive does not reclaim all of its stored assets. Snapshots preserve the rendered view only. Keep separate backups of your Minecraft save.
 
+
+## Preview unexplored terrain on Forge 1.12.2
+
+From a configured dedicated server directory, use Java 8 to check the destination and workload first. The second command generates the same area.
+
+```sh
+java -jar mods/maimap.jar pregen --center 1800 -13000 --radius 500 --dry-run
+java -jar mods/maimap.jar pregen --center 1800 -13000 --radius 500
+```
+
+Radius is in blocks on both axes, including the center. This example covers 1,001 × 1,001 blocks. Omit `--center X Z` to use world spawn. Rerun the same command to resume. Run `java -jar mods/maimap.jar pregen --help` for path overrides.
+
+MaiMap runs Forge in temporary directories with your mods and world settings. It adds surface tiles to the configured map and leaves the Minecraft save alone. Actual terrain can differ from predictions. With live updates enabled, subsequent saves take precedence. The hosted mod never starts generation itself.
+
+**Running alongside Minecraft** uses CPU, memory and disk even though generation runs outside the game. Start with the defaults of `--workers 1 --memory 4G --pause-ms 1000`. The memory setting divides the Forge heap budget between at most two workers. Leave extra room for Java, the map process and temporary files. Increase the pause between batches to reduce load. Linux workers also request low CPU and idle disk priority.
+
+For the least impact, run on another machine with a matching server copy and local save. Use `--data-dir ./staging --queue-only`. Transfer only the completed `.ready` files under `staging/overworld.pregen/<world-key>/` to the same key under `<published-folder>.pregen/` beside the live map. Copy under a temporary name and rename to `.ready` when complete. A running MaiMap writer imports them automatically. Use trusted mods and check any external database, network or absolute file settings before running extra Forge instances.
 
 ## Run independently or share one map
 

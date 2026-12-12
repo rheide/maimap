@@ -21,6 +21,11 @@ public final class Engine {
     final ExecutorService pool;
     final CountDownLatch stop=new CountDownLatch(1);
     final String template;
+    static final class Busy extends IOException {
+        Busy(){super("Map already has a writer");}
+    }
+    boolean drain;
+    Predictions predictions;
     Storage store;
     Surface surface;
     int x,z,size,cols;
@@ -74,15 +79,23 @@ public final class Engine {
             Path lock=site.resolveSibling(site.getFileName()+".host.lock");
             try(FileChannel channel=FileChannel.open(lock,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
                 FileLock exclusive=channel.tryLock()){
-                if(exclusive==null)throw new IOException("Map already has a writer");
+                if(exclusive==null)throw new Busy();
                 web.start();
                 while(!Files.isRegularFile(save.resolve("level.dat"))){
                     if(!Boolean.parseBoolean(options.getProperty("waitForSave","false")))throw new IOException("No save in "+save);
                     if(stop.await(1,TimeUnit.SECONDS))return;
                 }
                 WorldSource world=WorldSource.open(save);
+                if(world instanceof WorldSource.Legacy)try{
+                    predictions=new Predictions(this,(WorldSource.Legacy)world);
+                }catch(IOException e){
+                    if(drain)throw e;
+                    System.err.println("[MaiMap] Prediction queue unavailable: "+e);
+                }
+                if(drain&&predictions==null)throw new IOException("Unsupported prediction target");
                 if(Files.exists(index)){
                     JsonObject existing=manifest(index);
+                    if(existing.has("staticDemo"))throw new IOException("Cannot write to a static export");
                     if(!existing.has("surfaceFormat")){
                         try(ArchiveUpdates updater=new ArchiveUpdates(this,world,existing)){
                             updater.run();
@@ -100,6 +113,12 @@ public final class Engine {
                     surface=new Surface(world,models);
                     x=db.settings.get("x").getAsInt();z=db.settings.get("z").getAsInt();
                     size=db.settings.get("size").getAsInt();cols=(size+127)/128;
+                    if(predictions!=null)predictions.index();
+                    if(drain){
+                        db.settings.addProperty("built",true);
+                        while(stop.getCount()!=0&&predictions.consume()){}
+                        return;
+                    }
                     if(!db.settings.has("built")){
                         // A full render supersedes older journal entries. Retain concurrent saves.
                         Path journal=bridge.resolve("updates.tsv");
@@ -112,6 +131,7 @@ public final class Engine {
                     }
                     publish();
                     while(!stop.await(2,TimeUnit.SECONDS)){
+                        if(predictions!=null)predictions.consume();
                         try{
                             if(live)poll();
                             maintain();
@@ -130,7 +150,11 @@ public final class Engine {
             Map<Integer,Future<Tile>> batch=new LinkedHashMap<>();
             while(it.hasNext()&&batch.size()<workers){
                 int id=it.next(),a=id%cols*128,b=id/cols*128;
-                batch.put(id,pool.submit(()->surface.render(x+a,z+b,Math.min(128,size-a),Math.min(128,size-b))));
+                JsonObject prior=store.tiles.get(id);
+                if(predictions!=null&&prior!=null&&prior.has("coverage"))
+                    batch.put(id,pool.submit(()->predictions.combine(id,num(prior,"x"),num(prior,"z"),
+                        num(prior,"width"),num(prior,"depth"),null)));
+                else batch.put(id,pool.submit(()->surface.render(x+a,z+b,Math.min(128,size-a),Math.min(128,size-b))));
             }
             List<Tile> ready=new ArrayList<>();
             try{
@@ -162,10 +186,14 @@ public final class Engine {
                     long stamp=Long.parseLong(fields[0]);
                     int cx=Integer.parseInt(fields[2]),cz=Integer.parseInt(fields[3]);
                     int a=cx*16-x,b=cz*16-z,h=Surface.H;
-                    if(a<size+h&&a+16+h>0&&b<size+h&&b+16+h>0){
+                    Set<Integer> extra=new LinkedHashSet<>();
+                    if(predictions!=null)predictions.dirty(a,b,extra);
+                    int extent=predictions==null?size:cols*128;
+                    if(!extra.isEmpty()||a<extent+h&&a+16+h>0&&b<extent+h&&b+16+h>0){
                         if(now-stamp<1500||Anvil.timestamp(save,cx,cz)<stamp&&now-stamp<30000)break;
-                        for(int j=Math.max(0,b-h)/128;j<=Math.min(size-1,b+15+h)/128;j++)
-                            for(int i=Math.max(0,a-h)/128;i<=Math.min(size-1,a+15+h)/128;i++)dirty.add(j*cols+i);
+                        dirty.addAll(extra);
+                        for(int j=Math.max(0,b-h)>>7;j<=Math.min(cols-1,(b+15+h)>>7);j++)
+                            for(int i=Math.max(0,a-h)>>7;i<=Math.min(cols-1,(a+15+h)>>7);i++)dirty.add(j*cols+i);
                     }
                 }catch(NumberFormatException ignored){}
                 end=next;
@@ -188,8 +216,10 @@ public final class Engine {
         JsonObject files=store.commit();
         Path index=site.resolve("index.html");
         if(store.tiles.isEmpty()){Files.deleteIfExists(index);return;}
-        int min=Integer.MAX_VALUE,max=Integer.MIN_VALUE;
+        int min=Integer.MAX_VALUE,max=Integer.MIN_VALUE,left=x,top=z,right=x+size,bottom=z+size;
         for(JsonObject t:store.tiles.values()){
+            left=Math.min(left,num(t,"x"));top=Math.min(top,num(t,"z"));
+            right=Math.max(right,num(t,"x")+num(t,"width"));bottom=Math.max(bottom,num(t,"z")+num(t,"depth"));
             min=Math.min(min,t.get("ymin").getAsInt());max=Math.max(max,t.get("ymax").getAsInt());
         }
         // A client can skip revisions. Include all current tile descriptors, never the geometry.
@@ -201,7 +231,7 @@ public final class Engine {
         }
         byte[] patch=gzip(bytes(JSON.toJson(obj("complete",true,"tiles",tiles,"catalogFiles",files))));
         String revision="live-"+hex(hash(patch))+".json.gz";
-        JsonObject scene=obj("name","Overworld","dimension",0,"x",x,"z",z,"size",size,"height",(min+max)/2,
+        JsonObject scene=obj("name","Overworld","dimension",0,"x",left,"z",top,"size",Math.max(right-left,bottom-top),"home",new int[]{x+size/2,z+size/2},"height",(min+max)/2,
             "focusSpan",size,"ymin",min,"ymax",max,"minY",Math.min(min,surface.world.bottom),
             "maxY",Math.max(max,surface.world.top),"tiles",store.tiles.values(),"predict",false,"savedOnly",true);
         JsonObject data=obj("surfaceFormat",1,"catalogFiles",files,"scenes",Collections.singletonList(scene),"liveUpdates",live);
@@ -209,7 +239,7 @@ public final class Engine {
         atomic(site.resolve(revision),patch);
         atomic(index,bytes(template.replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
         atomic(site.resolve("live-revision.json"),bytes(JSON.toJson(obj("revision",revision))));
-        System.out.println("[MaiMap] Published "+store.tiles.size()+" saved tiles in "+site);
+        System.out.println("[MaiMap] Published "+store.tiles.size()+" tiles in "+site);
         maintain();
     }
     void maintain(){
@@ -250,6 +280,10 @@ public final class Engine {
                 tile.getAsJsonObject().getAsJsonObject("files").entrySet().forEach(e->keep.add(e.getValue().getAsString()));
     }
     public static void main(String[] args)throws Exception{
+        if(args.length>0&&args[0].equals("pregen")){
+            Pregen.main(Arrays.copyOfRange(args,1,args.length));
+            return;
+        }
         if(args.length>0&&args[0].equals("--export")){
             StaticExport.main(Arrays.copyOfRange(args,1,args.length));
             return;

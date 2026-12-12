@@ -9,6 +9,7 @@ import local.maimap.engine.Anvil.Tag;
 /** Version boundary. Everything downstream consumes names, properties and world-space Y. */
 abstract class WorldSource {
     final Path path;
+    Path original;
     final int spawnX,spawnZ;
     final String version;
     final int bottom,top;
@@ -61,7 +62,8 @@ abstract class WorldSource {
         throw new IOException("Unsupported save DataVersion "+v+" (expected 1.12.2 or 1.21.1)");
     }
     final Chunk read(int x,int z)throws IOException{
-        Tag t=Anvil.chunk(path,x,z);
+        Tag t=original==null?null:Anvil.chunk(original,x,z);
+        if(t==null)t=Anvil.chunk(path,x,z);
         if(t==null)return null;
         if(t.containsKey("Level"))t=t.tag("Level");
         if(t.number("xPos",Integer.MIN_VALUE)!=x||t.number("zPos",Integer.MIN_VALUE)!=z)
