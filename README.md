@@ -67,6 +67,8 @@ Use 64-bit Java on x86-64 Linux or Windows. Remove older MaiMap JARs first. Test
 
 **Textures.** Singleplayer looks for the running client’s assets. On a server, MaiMap checks Minecraft and Prism Launcher installations. If the server account lacks the matching Minecraft client JAR, copy the [sample config](forge/maimap.properties) to `config/maimap.properties` before the first render and set `clientJar` to your local copy.
 
+**Modded blocks.** In Forge 1.12.2 singleplayer, walk near the build and leave the world open while MaiMap samples loaded models. The first view uses resource files. More detail arrives in batches. Dedicated servers and NeoForge use resource files alone. Custom rendering can differ from the game. On new-format maps, check `overworld-models.tsv` beside the database for [model sources and limitations](TECHNICAL.md#modded-block-appearance).
+
 Open [the map](http://127.0.0.1:8139/) on the machine running MaiMap. The page refreshes while waiting for the first saved chunks. The hosted Forge build and both standalone builds have been tested on Linux. NeoForge in-game and Windows testing is pending.
 
 ### First-run defaults
@@ -80,6 +82,7 @@ MaiMap creates `config/maimap.properties` if absent. Restart the map or reopen t
 | `bind`, `port` | `127.0.0.1`, `8139` | Local access only. For LAN access, set `bind` to the server’s LAN IP. |
 | `dataDir` | `maimap` | Reopens the existing map or creates one in an empty folder. |
 | `centerX`, `centerZ`, `size` | `spawn`, `spawn`, `512` | New maps cover 512 × 512 blocks around overworld spawn. |
+| `clientModels`, `clientTileRenderers` | `true`, `true` | Forge 1.12.2 singleplayer only. Disable tile sampling if a custom renderer causes lag or visual glitches. Disable client models to stop both kinds of sampling. |
 | `playerRadius` | `8` | With live updates, fill missing saved terrain within eight chunks of each overworld player, including outside the initial square. Set to 0 to disable or choose 1–32. |
 | `liveUpdates`, `bridgeDir` | `true`, `maimap-bridge` | Follows saved changes. Unexplored chunks stay blank unless you run pregen. |
 | `workers`, `processMemoryMiB` | `1`, `768` | One extraction worker. Up to two workers share this Java heap limit. |

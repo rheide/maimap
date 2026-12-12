@@ -9,7 +9,12 @@ import java.util.concurrent.*;
 
 /** Coalesce saved chunk coordinates and clock samples without waiting for disk on game ticks. */
 final class SaveJournal {
-    private final Path directory;
+    final Path directory;
+    private final ConcurrentMap<Long,Long> recent=new ConcurrentHashMap<>();
+    private final java.util.Set<String> refreshed=ConcurrentHashMap.newKeySet();
+    private long lastRefresh;
+    long lastSave(int x,int z){return recent.getOrDefault(((long)x<<32)|(z&0xffffffffL),0L);}
+    void rendered(int x,int z){refreshed.add("0\t"+x+"\t"+z);}
     private final ConcurrentMap<String,Long> chunks=new ConcurrentHashMap<>();
     private final ConcurrentMap<Integer,JsonObject> clocks=new ConcurrentHashMap<>();
     private final ScheduledExecutorService writer=Executors.newSingleThreadScheduledExecutor(task->{
@@ -18,6 +23,9 @@ final class SaveJournal {
         t.setPriority(Thread.MIN_PRIORITY);
         return t;
     });
+    volatile boolean trackModels;
+    volatile java.util.Set<String> requests=java.util.Collections.emptySet();
+    private long requestedAt;
     private boolean warned;
     private int ticks;
     private volatile String positions="";
@@ -45,6 +53,7 @@ final class SaveJournal {
     }
 
     void saved(int dimension,int x,int z,long timestamp){
+        if(dimension==0&&trackModels)recent.put(((long)x<<32)|(z&0xffffffffL),timestamp);
         chunks.put(dimension+"\t"+x+"\t"+z,timestamp);
     }
 
@@ -61,6 +70,12 @@ final class SaveJournal {
 
     private void flush(){
         try{
+            long now=System.currentTimeMillis();
+            if(now-lastRefresh>12000){
+                lastRefresh=now;
+                recent.values().removeIf(t->now-t>180000);
+                for(String k:refreshed)if(refreshed.remove(k))chunks.putIfAbsent(k,0L);
+            }
             if(!chunks.isEmpty()){
                 Files.createDirectories(directory);
                 Map<String,Long> batch=new java.util.HashMap<>(chunks);
@@ -75,6 +90,17 @@ final class SaveJournal {
                 clocks.remove(sample.getKey(),sample.getValue());
             }
             flushPlayers();
+            if(trackModels){
+                Path path=directory.resolve("model-requests.txt");
+                if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)){
+                    long time=Files.getLastModifiedTime(path).toMillis();
+                    if(time!=requestedAt&&Files.size(path)<1048576){
+                        java.util.Set<String> next=new java.util.HashSet<>(Files.readAllLines(path,StandardCharsets.UTF_8));
+                        if(!next.equals(requests))requests=next;
+                        requestedAt=time;
+                    }
+                }
+            }
             warned=false;
         }catch(IOException | RuntimeException e){
             if(!warned)System.err.println("[MaiMap] Journal write failed, will retry: "+e);
@@ -84,6 +110,7 @@ final class SaveJournal {
 
     void stop(){
         positions="";
+        writer.execute(()->lastRefresh=0);
         writer.execute(this::flush);
         writer.shutdown();
         try{

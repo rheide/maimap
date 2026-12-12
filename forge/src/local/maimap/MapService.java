@@ -44,6 +44,7 @@ public final class MapService {
         MapService service=new MapService(new File("config/maimap.properties"),null);
         service.configure();
         if(integrated){
+            service.options.setProperty("integrated","true");
             // Never write a map into the save, or share journals between saves.
             String id=UUID.nameUUIDFromBytes(world.getCanonicalPath().getBytes(StandardCharsets.UTF_8)).toString();
             String folder=world.getName().replaceAll("[^a-zA-Z0-9_-]","_");
@@ -75,6 +76,8 @@ public final class MapService {
         }catch(IOException | URISyntaxException e){System.err.println("[MaiMap] Client texture lookup failed: "+e);}
         return null;
     }
+
+    boolean enabled(String key){return Boolean.parseBoolean(options.getProperty(key,"true").trim());}
 
     Path bridgeDir(){
         String path=options.getProperty("bridgeDir","maimap-bridge").trim();

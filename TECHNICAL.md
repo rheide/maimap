@@ -43,6 +43,22 @@ Both packages contain the same Java 8 engine JAR, viewer, Gson, SLF4J and the Li
 * Add save adapters in [WorldSource](engine/src/local/maimap/engine/WorldSource.java) and asset handling in [Models](engine/src/local/maimap/engine/Models.java). Data versions 1343 and 3955 cover the two current targets. Unsupported saves fail explicitly. The 1.12.2 reader expects the Forge registry. Modern palette decoding supports full chunks, padded long arrays, signed section Y and waterlogging. Region compression supports gzip, zlib and uncompressed chunks. LZ4, complete biome tinting, arbitrary custom renderers and automatic client model capture are outside this first port.
 * Both readers feed the same [surface extractor](engine/src/local/maimap/engine/Surface.java). Keep new adapters within the same material and geometry contract. Future game versions that fit this contract require no schema or viewer changes. Genuinely new rendering primitives may require an extension.
 
+### Modded block appearance
+
+The Java map writer resolves models from resource files. The model report beside the database lists the material sources referenced by the latest surface tiles, grouped by state. A state can have several sources across different positions.
+
+| Source | Meaning |
+|---|---|
+| `forge` | Geometry observed in a loaded Forge 1.12.2 singleplayer world |
+| `model` | Resource model, possibly the first variant if state properties were unavailable |
+| `texture` | Same-name texture without a usable model |
+| `particle` | Approximate surface using the model’s particle sprite |
+| `unresolved` | No usable texture. The viewer uses its placeholder. |
+
+A resolved texture does not guarantee the correct shape. In singleplayer the client samples loaded mod blocks up to eight chunks away using Minecraft’s terrain dispatcher and, optionally, the tile renderer’s tessellator submissions. The bridge writes local samples under `rendered/` in the save-specific bridge directory. The writer checks coordinates, registry name and saved metadata before using a sample. A successful empty submission can represent a multiblock part drawn by another position. Sampling can take a minute or more. Reloading resources or reopening the world starts another pass.
+
+Sampling shares the render thread with the game. The time budget can be exceeded by a single expensive renderer. Shaders, direct OpenGL calls, very large meshes, animation and renderer-generated text may be missing or look different. A map can include visible content from custom screens. Inspect it before sharing. Disabling sampling stops new captures and leaves cached geometry and history in place. A dedicated Minecraft server has no client renderer. It cannot reproduce arbitrary client-side models from server JARs alone.
+
 ### Surface format 1
 
 The SQLite application ID and tables for blobs, scenes, LODs and catalog follow the earlier layout. A `map_state` row records bounds, a save path fingerprint and the committed journal offset. The single writer replaces changed tiles and assigns stable catalog indices. The browser reads content-addressed gzip files. Its manifest includes vertical bounds and tile palettes. For older 1.12.2 sites with a paged catalog and MC01 archive, `ArchiveUpdates` uses the existing tile origins and preserves captured material numbers. It imports the previous journal position where available, then stores the cursor in `map_journal` in the same transaction as the terrain and revision. It patches existing tiles within published coverage, including wide pages. It does not recapture dynamic client models. The archive mode retains older objects for snapshot compatibility. Reserve `readOnly=true` for an explicit second reader.

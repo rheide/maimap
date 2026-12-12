@@ -64,7 +64,9 @@ final class Storage implements AutoCloseable {
         try(ResultSet r=s.executeQuery("SELECT materials,images FROM catalog WHERE id=1")){
             if(!r.next())return;
             for(JsonElement row:JsonParser.parseString(r.getString(1)).getAsJsonArray()){
-                models.materialIds.put(JSON.toJson(row),models.rows.size());
+                String key=JSON.toJson(row);
+                if("forge".equals(str(row.getAsJsonObject(),"source","")))key=hex(hash(bytes(key)));
+                models.materialIds.put(key,models.rows.size());
                 models.rows.add(row.getAsJsonObject());
             }
             try(PreparedStatement p=db.prepareStatement("SELECT body FROM blobs WHERE hash=?")){

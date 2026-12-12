@@ -77,8 +77,10 @@ final class Models implements Closeable {
     int image(String name)throws IOException{
         String file=path(name,"textures",".png");
         if(!files.containsKey(file))return -1;
+        return textures.containsKey(file)?textures.get(file):addImage(file,readFile(file));
+    }
+    int addImage(String file,byte[] png){
         if(!textures.containsKey(file)){
-            byte[] png=readFile(file);
             String digest=hex(hash(png));
             if(!spriteIds.containsKey(digest)){
                 spriteIds.put(digest,images.size());names.add(file);images.add(png);
@@ -144,9 +146,10 @@ final class Models implements Closeable {
         return f;
     }
     static double[] values(JsonElement e){return JSON.fromJson(e,double[].class);}
-    boolean bake(JsonObject pick,int[] faces,JsonArray quads)throws IOException{
+    boolean bake(JsonObject pick,int[] faces,JsonArray quads,Set<String> particles)throws IOException{
         String model=str(pick,"model","");
-        if(legacy&&!model.isEmpty()&&!model.substring(model.indexOf(':')+1).contains("/"))
+        if(legacy&&!model.isEmpty()&&!model.substring(model.indexOf(':')+1).startsWith("block/")&&
+            !files.containsKey(path(model,"models",".json")))
             model=model.substring(0,model.indexOf(':')+1)+"block/"+model.substring(model.indexOf(':')+1);
         Map<String,String> textures=new HashMap<>();JsonArray elements=null;
         for(int depth=0;!model.isEmpty()&&depth<16;depth++){
@@ -155,6 +158,9 @@ final class Models implements Closeable {
             if(elements==null)elements=m.getAsJsonArray("elements");
             model=str(m,"parent","");
         }
+        String particle=textures.getOrDefault("particle","");
+        for(int i=0;i<16&&particle.startsWith("#");i++)particle=textures.getOrDefault(particle.substring(1),"");
+        if(!particle.isEmpty())particles.add(particle);
         if(elements==null)return false;
         int rx=pick.has("x")?pick.get("x").getAsInt():0,ry=pick.has("y")?pick.get("y").getAsInt():0;
         boolean simple=elements.size()==1;
@@ -209,21 +215,28 @@ final class Models implements Closeable {
         int[] faces={-1,-1,-1,-1,-1,-1};
         JsonArray quads=new JsonArray();
         List<JsonElement> picks=select(s);
+        Set<String> particles=new LinkedHashSet<>();
         boolean cube=picks.size()==1;
         for(JsonElement p:picks){
             if(p==null)continue;
             if(p.isJsonArray()){if(p.getAsJsonArray().size()==0)continue;p=p.getAsJsonArray().get(0);}
-            if(p.isJsonObject())cube&=bake(p.getAsJsonObject(),faces,quads);
+            if(p.isJsonObject())cube&=bake(p.getAsJsonObject(),faces,quads,particles);
         }
-        if(legacy&&name.endsWith("_fence"))kind="fence";
-        else if(legacy&&name.endsWith("_wall"))kind="wall";
+        if(legacy&&s.name.startsWith("minecraft:")&&name.endsWith("_fence"))kind="fence";
+        else if(legacy&&s.name.startsWith("minecraft:")&&name.endsWith("_wall"))kind="wall";
         else if(!cube&&quads.size()>0&&(!legacy||!pane)&&!water&&!lava)kind="native";
         String texture=water?"water_still":lava?"lava_still":name;
         int fallback=-1;
         for(int i:faces)if(i>=0){fallback=i;break;}
         if(fallback<0)fallback=image(s.name.substring(0,s.name.indexOf(':')+1)+(legacy?"blocks/":"block/")+texture);
+        String source=quads.size()>0?"model":fallback>=0?"texture":"unresolved";
+        if(fallback<0)for(String particle:particles){
+            fallback=image(particle);
+            if(fallback>=0){source="particle";break;}
+        }
         for(int i=0;i<6;i++)if(faces[i]<0)faces[i]=fallback;
         JsonObject row=obj("name",s.name,"stateKey",s.key,"kind",kind,"faces",faces,"meta",s.prop("meta").isEmpty()?0:Integer.parseInt(s.prop("meta")));
+        if(!source.equals("model"))row.addProperty("source",source);
         if(kind.equals("native"))row.add("quads",quads);
         if(water&&!legacy){
             double[] tint={.247,.463,.894};

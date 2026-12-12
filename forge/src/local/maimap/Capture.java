@@ -289,6 +289,7 @@ public final class Capture {
     }
 
     static String spriteFile(TextureAtlasSprite sprite,Set<String> textures) throws IOException {
+        if(textures instanceof IntegratedModels.Batch)return ((IntegratedModels.Batch)textures).sprite(sprite);
         String spriteName = sprite.getIconName();
         String file = UUID.nameUUIDFromBytes(spriteName.getBytes(StandardCharsets.UTF_8))+".png";
         if (textures.add(file) && !exportedSprites.contains(file)) {
@@ -303,7 +304,7 @@ public final class Capture {
         return file;
     }
 
-    private static int[] readAtlasSprite(TextureAtlasSprite sprite,int width,int height) throws IOException {
+    static int[] readAtlasSprite(TextureAtlasSprite sprite,int width,int height) throws IOException {
         // Runtime-generated sprites can exist solely on the stitched GPU atlas.
         int previous=GlStateManager.glGetInteger(0x8CA6); // GL_FRAMEBUFFER_BINDING
         int framebuffer=OpenGlHelper.glGenFramebuffers();

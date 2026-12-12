@@ -16,6 +16,7 @@ for jvm in "${JAVA8:-java}" java; do
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.HistoryTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.LiveIndexTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.PregenTest
+    "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.RendererTest
 done
 java -Xmx512m -cp ".:$engine" local.maimap.engine.Fixture "$client"
 "${JAVA8:-java}" -Xmx256m -cp ".:$engine" local.maimap.engine.Upgrade

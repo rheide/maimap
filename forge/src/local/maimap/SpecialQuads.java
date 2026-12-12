@@ -23,6 +23,7 @@ final class SpecialQuads extends WorldVertexBufferUploader {
     private final Minecraft mc;
     private final WorldQuads terrain;
     private final Set<String> textures;
+    private IOException unsupported;
     private final List<Object> faces=new ArrayList<>();
     private final Map<Integer,String> textureFiles=new HashMap<>();
     private SpecialQuads(Minecraft mc,WorldQuads terrain,Set<String> textures){
@@ -52,6 +53,7 @@ final class SpecialQuads extends WorldVertexBufferUploader {
             uploader.set(tess,original);
             GlStateManager.matrixMode(0x1700);GlStateManager.popMatrix();GlStateManager.matrixMode(mode);
         }
+        if(recorder.unsupported!=null)throw recorder.unsupported;
         return recorder.faces;
     }
     private static float[] values(int key){
@@ -63,9 +65,15 @@ final class SpecialQuads extends WorldVertexBufferUploader {
         int w=GlStateManager.glGetTexLevelParameteri(3553,0,4096);
         int h=GlStateManager.glGetTexLevelParameteri(3553,0,4097);
         if(w<1||h<1||w>8192||h>8192)throw new IOException("Unreadable tile renderer texture "+w+" x "+h);
+        if(textures instanceof IntegratedModels.Batch&&w*h>2097152)throw new IOException("Oversized renderer texture");
         ByteBuffer bytes=ByteBuffer.allocateDirect(w*h*4).order(ByteOrder.nativeOrder());
         IntBuffer data=bytes.asIntBuffer();
         GlStateManager.glGetTexImage(3553,0,0x80E1,0x8367,data);
+        if(textures instanceof IntegratedModels.Batch){
+            int[] pixels=new int[w*h];data.get(pixels);
+            String file=((IntegratedModels.Batch)textures).image(pixels,w,h);
+            textureFiles.put(id,file);return file;
+        }
         byte[] raw=new byte[bytes.capacity()];bytes.get(raw);
         String file=UUID.nameUUIDFromBytes(raw)+"-"+w+"x"+h+".png";
         Path path=Paths.get("maimap-capture").resolve(file);
@@ -77,13 +85,18 @@ final class SpecialQuads extends WorldVertexBufferUploader {
         textureFiles.put(id,file);return file;
     }
     @Override public void draw(BufferBuilder buffer){
-        try { record(buffer); }catch(IOException error){throw new UncheckedIOException(error);}
+        // Let third-party renderers finish their GL cleanup even when a texture or
+        // model exceeds the map budget. Report the failure after the renderer returns.
+        try { if(unsupported==null)record(buffer); }
+        catch(IOException error){unsupported=error;}
         finally{buffer.reset();}
     }
     private void record(BufferBuilder buffer) throws IOException {
         int mode=buffer.getDrawMode(),count=mode==7?4:mode==4?3:0;
         VertexFormat format=buffer.getVertexFormat();
         if(count==0||!format.hasUvOffset(0))return;
+        if(textures instanceof IntegratedModels.Batch&&faces.size()+buffer.getVertexCount()/count>4096)
+            throw new IOException("Too many tile renderer vertices");
         int xyz=-1;
         for(int i=0;i<format.getElementCount();i++){
             VertexFormatElement e=format.getElement(i);

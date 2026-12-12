@@ -114,6 +114,7 @@ public final class Engine {
                     Storage db=new Storage(site,models,settings)){
                     store=db;
                     surface=new Surface(world,models);
+                    if(world instanceof WorldSource.Legacy)surface.samples=new RenderSamples(bridge,models);
                     x=db.settings.get("x").getAsInt();z=db.settings.get("z").getAsInt();
                     size=db.settings.get("size").getAsInt();cols=(size+127)/128;
                     nearby.index();
@@ -121,6 +122,10 @@ public final class Engine {
                         db.settings.addProperty("built",true);
                         while(stop.getCount()!=0&&predictions.consume()){}
                         return;
+                    }
+                    if(db.settings.has("built")&&surface.samples!=null&&!db.settings.has("rendererV2")){
+                        render(new LinkedHashSet<>(db.tiles.keySet()));
+                        if(stop.getCount()==0)return;
                     }
                     if(!db.settings.has("built")){
                         // A full render supersedes older journal entries. Retain concurrent saves.
@@ -132,6 +137,7 @@ public final class Engine {
                         if(stop.getCount()==0)return;
                         db.settings.addProperty("built",true);
                     }
+                    db.settings.addProperty("rendererV2",true);
                     publish();
                     while(!stop.await(2,TimeUnit.SECONDS)){
                         if(predictions!=null)predictions.consume();
@@ -220,6 +226,7 @@ public final class Engine {
     }
     void publish()throws Exception{
         JsonObject files=store.commit();
+        ModelReport.write(this);
         Path index=site.resolve("index.html");
         if(store.tiles.isEmpty()){Files.deleteIfExists(index);return;}
         int min=Integer.MAX_VALUE,max=Integer.MIN_VALUE,left=x,top=z,right=x+size,bottom=z+size;

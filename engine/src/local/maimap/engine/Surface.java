@@ -11,6 +11,7 @@ final class Surface {
     static final int[] DIR={1,-1,PLANE,-PLANE,W,-W};
     final WorldSource world;
     final Models models;
+    RenderSamples samples;
     Surface(WorldSource world,Models models){this.world=world;this.models=models;}
 
     Tile render(int x,int z,int width,int depth)throws IOException{
@@ -49,6 +50,8 @@ final class Surface {
                 int src=j*16+i;
                 for(int y=Math.max(lo,c.roof[src]+1);y<=hi;y++)lit[(y-lo+1)*PLANE+col]=1;
             }
+            Map<Integer,Material> captured=samples==null?Collections.emptyMap():
+                samples.resolve((originX>>4)+(e.getKey()&255),(originZ>>4)+(e.getKey()>>8),c);
             for(Map.Entry<Integer,Section> entry:c.sections.entrySet()){
                 int base=(entry.getKey()*16-lo+1)*PLANE;Section sec=entry.getValue();
                 for(int k=0;k<4096;k++){
@@ -58,6 +61,11 @@ final class Surface {
                     if(WorldSource.nibble(sec.sky,k)>0)lit[p]=1;
                     State state=sec.blocks[k];
                     if(state==null)continue;
+                    Material sample=captured.isEmpty()?null:captured.get((entry.getKey()<<12)|k);
+                    if(sample!=null){
+                        if(sample!=RenderSamples.EMPTY)grid[p]=sample;
+                        continue;
+                    }
                     Material mat=known.get(state);
                     if(mat==null){mat=models.resolve(state);known.put(state,mat);}
                     grid[p]=mat;
@@ -110,6 +118,7 @@ final class Surface {
                 visible|=1<<f;
             }
             if(visible==0)continue;
+            if(m.kind.equals("captured")){tile.face(a,y,b,6,m.id,0);continue;}
             if(m.model)tile.face(a,y,b,6,m.id,(mask&3)|((mask>>2)&12)|((mask&4)<<2));
             Material fluid=fluids.isEmpty()?null:fluids.get(p);
             for(int f=0;f<6;f++)if((visible&(1<<f))!=0){

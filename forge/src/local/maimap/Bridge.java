@@ -43,7 +43,10 @@ public final class Bridge implements IWorldEventListener {
     private java.io.File overworld;
     private MapService map;
     private boolean integrated;
-    private SaveJournal journal;
+    private volatile SaveJournal journal;
+    private boolean sampleModels,sampleTileRenderers;
+    SaveJournal clientJournal(){return sampleModels?journal:null;}
+    boolean sampleTiles(){return sampleTileRenderers;}
     // The bundled map reads disk saves directly. Never call a mod's packet
     // producer here, as it can fetch neighboring chunks from the world.
     private final boolean bundled=Bridge.class.getResource("/maimap.properties")!=null;
@@ -74,6 +77,12 @@ public final class Bridge implements IWorldEventListener {
         integrated=event.getSide().isClient();
         if (!integrated || (bundled && !Boolean.getBoolean("maimap.capture"))) {
             MinecraftForge.EVENT_BUS.register(this);
+            if(integrated)try{
+                MinecraftForge.EVENT_BUS.register(Class.forName("local.maimap.IntegratedModels")
+                    .getConstructor(Bridge.class).newInstance(this));
+            }catch(ReflectiveOperationException|LinkageError error){
+                System.err.println("[MaiMap] Client model capture unavailable: "+error);
+            }
             return;
         }
         if (Boolean.getBoolean("maimap.capture")) {
@@ -95,7 +104,10 @@ public final class Bridge implements IWorldEventListener {
                 if(bundled){
                     try{
                         map=MapService.configured(overworld,integrated);
+                        sampleModels=integrated&&map.enabled("clientModels");
+                        sampleTileRenderers=sampleModels&&map.enabled("clientTileRenderers");
                         journal=new SaveJournal(map.bridgeDir());
+                        journal.trackModels=sampleModels;
                         System.out.println("[MaiMap] Bridge directory: "+map.bridgeDir());
                     }catch(IOException | RuntimeException e){
                         map=null;
