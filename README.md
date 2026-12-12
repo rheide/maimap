@@ -67,9 +67,20 @@ Use 64-bit Java on x86-64 Linux or Windows. Remove older MaiMap JARs first. Test
 
 **Textures.** Singleplayer looks for the running client’s assets. On a server, MaiMap checks Minecraft and Prism Launcher installations. If the server account lacks the matching Minecraft client JAR, copy the [sample config](forge/maimap.properties) to `config/maimap.properties` before the first render and set `clientJar` to your local copy.
 
-**Modded blocks.** In Forge 1.12.2 singleplayer, walk near the build and leave the world open while MaiMap samples loaded models. The first view uses resource files. More detail arrives in batches. For **Forge 1.12.2 dedicated servers**, run a matching client with MaiMap and the JVM option `-Dmaimap.exportModels=true`. Wait at the main menu for the export to finish. Copy `maimap-models.zip` from the instance folder to the server root beside `mods/` before starting the map. Remove the JVM option after export. Repeat after changing mods or resource packs. Without an export, dedicated servers use resource files. NeoForge uses resource files. Custom rendering can differ from the game. On new-format maps, check `overworld-models.tsv` beside the database for [model sources and limitations](TECHNICAL.md#modded-block-appearance).
+**Modded blocks.** On Forge 1.12.2 servers, [export block models](#export-block-models-for-forge-1122) for more accurate shapes and textures. In Forge singleplayer, walk near your build and leave the world open while MaiMap samples loaded models. Details appear in batches.
 
 Open [the map](http://127.0.0.1:8139/) on the machine running MaiMap. The page refreshes while waiting for the first saved chunks. The hosted Forge build and both standalone builds have been tested on Linux. NeoForge in-game and Windows testing is pending.
+
+### Export block models for Forge 1.12.2
+
+This optional export lets a dedicated or standalone map use the shapes and textures that Forge prepares on a client, even for blocks nobody has placed yet. Only the person making the export needs MaiMap on their client. Without the ZIP, the server uses resource files. NeoForge 1.21.1 also uses resource files.
+
+1. Choose a Forge 1.12.2 client instance with matching mod versions and the resource packs you want the map to use. Put `maimap.jar` in that instance’s `mods/` folder.
+2. Add `-Dmaimap.exportModels=true` to the instance’s **JVM arguments** in your launcher.
+3. Launch Minecraft and stay at the main menu. No world is needed. Wait for `[MaiMap] Exported` in the client log. The message gives the full path to `maimap-models.zip`.
+4. Remove the JVM argument. Copy the ZIP intact to the **server root**, beside the `mods/` folder. Start or restart MaiMap to load it. In hosted mode, restart the Minecraft server.
+
+Repeat after changing mods or resource packs. Keep the ZIP private because it contains mod assets. The export cannot capture every connection, animation or configured machine. See [model sources and limitations](TECHNICAL.md#modded-block-appearance) for how to check coverage.
 
 ### First-run defaults
 
