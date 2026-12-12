@@ -21,6 +21,7 @@ from district import LocalReads
 from geometry import Area
 from lod import overviews, open_spans, layered_columns
 from materials import Catalog
+from native_assets import archive
 from storage import stream_encoding, unpack_geometry
 from history_store import publication_lock,references,retire
 from bridge_spool import consume
@@ -99,6 +100,9 @@ class Rebuilder:
         self.overlay_version=version
         save=self.world if (self.world/'level.dat').exists() else self.world.parent
         registry={r['V']:r['K'] for r in level(save)['FML']['Registries']['minecraft:blocks']['ids']}
+        # Mod updates can replace a JAR in place while this service stays up.
+        # Do not pair fresh resource paths with stale ZIP directory offsets.
+        archive.cache_clear()
         c=Catalog(self.server,registry,tint_file=self.tints)
         with closing(sqlite3.connect(self.save)) as db:
             rows,images=db.execute('select materials,images from catalog where id=1').fetchone()

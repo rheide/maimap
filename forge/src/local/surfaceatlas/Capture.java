@@ -186,11 +186,12 @@ public final class Capture {
         if (minecraft.world==null || !Files.isRegularFile(request)) return;
         List<Object> result = new ArrayList<>();
         Set<String> textures = new HashSet<>();
+        List<BlockPos> staged = new ArrayList<>();
         try {
             List<String> positions = Files.readAllLines(request,StandardCharsets.UTF_8);
             if (positions.size()>129) throw new IOException("At most 128 positions per batch");
             if (!positions.isEmpty() && positions.get(0).equals("snapshot")) {
-                applySnapshot(minecraft,ROOT.resolve("capture-snapshot.txt"));
+                applySnapshot(minecraft,ROOT.resolve("capture-snapshot.txt"),staged);
                 positions.remove(0);
             }
             for (String line : positions) {
@@ -205,13 +206,16 @@ public final class Capture {
             try { publish(new Gson().toJson(Collections.singletonMap("error",failure.toString()))); }
             catch (IOException error) { System.err.println("[Surface Atlas] "+error); }
         } finally {
+            // A client-only tile must never tick after the fixture server
+            // restores its own block state, including after a partial batch.
+            for (BlockPos pos:staged) minecraft.world.removeTileEntity(pos);
             try { Files.deleteIfExists(request); } catch (IOException error) { System.err.println("[Surface Atlas] "+error); }
         }
     }
 
     // Stage a saved neighborhood in the private client world before asking Forge
     // for extended states. Never apply these packets to the integrated server.
-    private static void applySnapshot(Minecraft mc, Path path) throws IOException {
+    private static void applySnapshot(Minecraft mc, Path path, List<BlockPos> staged) throws IOException {
         if (System.getProperty("surfaceatlas.fixture")==null || mc.getIntegratedServer()==null)
             throw new IOException("A private fixture is required");
         List<String> lines=Files.readAllLines(path,StandardCharsets.UTF_8);
@@ -221,7 +225,13 @@ public final class Capture {
             if (!mc.world.isBlockLoaded(pos)) throw new IOException("Unloaded snapshot position "+pos);
             Block block=Block.getBlockFromName(fields[3]);
             if (block==null) throw new IOException("Unknown snapshot block "+fields[3]);
-            mc.world.setBlockState(pos,block.getStateFromMeta(Integer.parseInt(fields[4])),2);
+            IBlockState state=block.getStateFromMeta(Integer.parseInt(fields[4]));
+            if (state.getBlock().hasTileEntity(state) || fields.length==6) staged.add(pos);
+            // Staged states are read synchronously. Skip client rerender
+            // notifications and observer updates for this temporary data.
+            mc.world.setBlockState(pos,state,4|16);
+            if (mc.world.getBlockState(pos).getBlock()!=block)
+                throw new IOException("Snapshot block did not load at "+pos);
             if (fields.length==6) {
                 NBTTagCompound tag=CompressedStreamTools.readCompressed(
                     new java.io.ByteArrayInputStream(Base64.getDecoder().decode(fields[5])));
@@ -252,7 +262,8 @@ public final class Capture {
                 if (dispatcher==null) dispatcher=new WorldQuads(mc);
                 // Let the installed terrain dispatcher handle registered render types.
                 faces.addAll(dispatcher.build(mc,pos,stored,textures));
-                if(faces.isEmpty() && stored.getBlock().hasTileEntity(stored))
+                // A baked frame can coexist with moving or translucent tile geometry.
+                if(stored.getBlock().hasTileEntity(stored))
                     faces.addAll(SpecialQuads.capture(mc,mc.world.getTileEntity(pos),dispatcher,textures));
                 return result;
             } catch (ReflectiveOperationException failure) {throw new IOException("Cannot read the 1.12.2 terrain atlas",failure);}

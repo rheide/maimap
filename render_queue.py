@@ -92,7 +92,7 @@ def render(game,world,registry,connected,regions):
                     break
                 except ValueError as exc:
                     message=str(exc).lower()
-                    if attempt or not ('unloaded' in message or 'outside loaded' in message):raise
+                    if attempt or not any(hint in message for hint in ('unloaded','outside loaded','did not load')):raise
                     x,_,z=coords[len(coords)//2]
                     visit(game,x,z)
         finally:

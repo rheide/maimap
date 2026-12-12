@@ -83,6 +83,25 @@ class LivePublicationTest(unittest.TestCase):
             path.write_text(json.dumps([record]))
             check_blocks(path,lines)
 
+    def test_snapshot_retries_unloaded_block_after_moving_fixture(self):
+        from render_queue import render
+        from unittest.mock import patch
+        def capture(game,coords,path,snapshot):
+            if not visit.called:raise ValueError('Snapshot block did not load at position')
+            path.write_text(json.dumps([dict(position=coords[0],block='fixture:panel',quads=[])]))
+        with tempfile.TemporaryDirectory() as tmp, patch('render_queue.visit') as visit, \
+                patch('render_queue.snapshot',return_value=([(2,74,-1)],b'2 74 -1 fixture:panel 0\n')), \
+                patch('render_queue.capture_positions',side_effect=capture) as capture_mock:
+            game=Path(tmp)
+            folder=game/'surface-atlas'
+            folder.mkdir()
+            changed,packet=render(game,None,{},set(),{(0,-1):((0,0,-16,15,255,-1),None)})
+            visit.assert_called_once_with(game,2,-1)
+            self.assertEqual(capture_mock.call_count,2)
+            self.assertEqual(set(changed),{(0,-1)})
+            self.assertEqual(packet['placements'],[[2,74,-1,0]])
+            self.assertFalse((folder/'capture-snapshot.txt').exists())
+
     def test_capture_merges_disjoint_chunks_and_removes_displaced_models(self):
         from render_queue import combine,neighborhood
         old=dict(placements=[[-1,80,0,0],[1,80,0,0]],appearances=[['fixture:panel','s','']],

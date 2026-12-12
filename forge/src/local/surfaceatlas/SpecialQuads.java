@@ -15,6 +15,8 @@ import net.minecraft.client.renderer.vertex.VertexFormat;
 import net.minecraft.client.renderer.vertex.VertexFormatElement;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
+import net.minecraftforge.client.ForgeHooksClient;
+import net.minecraftforge.client.MinecraftForgeClient;
 
 /** Records tessellator submissions made by the registered tile-entity renderer in the private client. */
 final class SpecialQuads extends WorldVertexBufferUploader {
@@ -38,7 +40,13 @@ final class SpecialQuads extends WorldVertexBufferUploader {
         GlStateManager.matrixMode(0x1700);GlStateManager.pushMatrix();GlStateManager.loadIdentity();
         try {
             uploader.set(tess,recorder);
-            dispatcher.render(tile,0,0,0,0);
+            int previous=MinecraftForgeClient.getRenderPass();
+            try {
+                for(int pass=0;pass<2;pass++){
+                    ForgeHooksClient.setRenderPass(pass);
+                    if(tile.shouldRenderInPass(pass))dispatcher.render(tile,0,0,0,0);
+                }
+            } finally { ForgeHooksClient.setRenderPass(previous); }
         }catch(UncheckedIOException error){throw error.getCause();}
         finally{
             uploader.set(tess,original);
