@@ -65,7 +65,7 @@ final class Storage implements AutoCloseable {
             if(!r.next())return;
             for(JsonElement row:JsonParser.parseString(r.getString(1)).getAsJsonArray()){
                 String key=JSON.toJson(row);
-                if("forge".equals(str(row.getAsJsonObject(),"source","")))key=hex(hash(bytes(key)));
+                if(str(row.getAsJsonObject(),"source","").startsWith("forge"))key=hex(hash(bytes(key)));
                 models.materialIds.put(key,models.rows.size());
                 models.rows.add(row.getAsJsonObject());
             }

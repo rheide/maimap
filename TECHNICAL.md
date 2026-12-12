@@ -50,6 +50,7 @@ The Java map writer resolves models from resource files. The model report beside
 | Source | Meaning |
 |---|---|
 | `forge` | Geometry observed in a loaded Forge 1.12.2 singleplayer world |
+| `forge-registry` | Baked model from a matching Forge client, keyed by registry name and saved metadata |
 | `model` | Resource model, possibly the first variant if state properties were unavailable |
 | `texture` | Same-name texture without a usable model |
 | `particle` | Approximate surface using the model’s particle sprite |
@@ -58,6 +59,10 @@ The Java map writer resolves models from resource files. The model report beside
 A resolved texture does not guarantee the correct shape. In singleplayer the client samples loaded mod blocks up to eight chunks away using Minecraft’s terrain dispatcher and, optionally, the tile renderer’s tessellator submissions. The bridge writes local samples under `rendered/` in the save-specific bridge directory. The writer checks coordinates, registry name and saved metadata before using a sample. A successful empty submission can represent a multiblock part drawn by another position. Sampling can take a minute or more. Reloading resources or reopening the world starts another pass.
 
 Sampling shares the render thread with the game. The time budget can be exceeded by a single expensive renderer. Shaders, direct OpenGL calls, very large meshes, animation and renderer-generated text may be missing or look different. A map can include visible content from custom screens. Inspect it before sharing. Disabling sampling stops new captures and leaves cached geometry and history in place. A dedicated Minecraft server has no client renderer. It cannot reproduce arbitrary client-side models from server JARs alone.
+
+The optional Forge 1.12.2 client export runs at the main menu with `-Dmaimap.exportModels=true`. It enumerates registered saved states, queries all supported render layers, six faces and unculled quads, and saves first-frame sprites at 32 × 32. It skips missing sprites, custom render types and meshes exceeding 4,096 quads. It retries some failures using an isolated block surrounded by air. No chunk is loaded. Check `mods.tsv` and `coverage.tsv` inside `maimap-models.zip` for provenance and results. Keep the file private because it contains mod assets.
+
+The writer reads the ZIP from the configured server root. For modded blocks, a matching observation at the position takes priority, then the registry model, then resource files. A default state can lack joins, biome colors, placement variants, animation or tile data. Forge registry coverage measures availability of geometry. It cannot verify in-world appearance. Changing the export triggers a rebuild of current Java-format tiles on startup. Older imported maps only replace unresolved modded materials, preserving existing captures and stored terrain. This first upgrade can take several minutes and use additional disk space. It cannot reveal surfaces omitted by the original scan.
 
 ### Surface format 1
 

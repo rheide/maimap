@@ -332,6 +332,10 @@ public final class Capture {
         out.put("layer",layer.name());out.put("sprite",spriteName);out.put("png",file);
         out.put("face",quad.getFace().getName());
         out.put("tint",quad.hasTintIndex()?mc.getBlockColors().colorMultiplier(state,mc.world,pos,quad.getTintIndex()):0xffffff);
+        out.put("vertices",vertices(quad,sprite));
+        return out;
+    }
+    static List<float[]> vertices(BakedQuad quad,TextureAtlasSprite sprite) {
         List<float[]> vertices = new ArrayList<>();
         VertexFormat format = quad.getFormat();
         for (int i=0;i<4;i++) {
@@ -350,8 +354,7 @@ public final class Capture {
             }
             vertices.add(vertex);
         }
-        out.put("vertices",vertices);
-        return out;
+        return vertices;
     }
 
     private static void publish(String data) throws IOException {

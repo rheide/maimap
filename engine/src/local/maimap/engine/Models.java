@@ -21,16 +21,18 @@ final class Models implements Closeable {
     final Map<String,Integer> materialIds=new HashMap<>(),spriteIds=new HashMap<>();
     final boolean legacy;
     ArchiveCatalog published;
+    ForgeModels registry;
     static final List<String> SIDES=Arrays.asList("east","west","up","down","south","north");
     static final int[][] CORNERS={{1,3,7,5},{0,2,6,4},{2,3,7,6},{0,1,5,4},{4,5,7,6},{0,1,3,2}};
     static final class Material {
         final int id;
         final String kind;
         final boolean model,solid;
-        Material(int id,String kind){
+        Material(int id,String kind){this(id,kind,kind.equals("cube"));}
+        Material(int id,String kind,boolean opaque){
             this.id=id;this.kind=kind;
             model=!Arrays.asList("cube","leaf","glass","water","lava").contains(kind);
-            solid=kind.equals("cube");
+            solid=opaque;
         }
     }
     Models(Path server,String client,String version)throws IOException{
@@ -53,6 +55,9 @@ final class Models implements Closeable {
                 for(Path file:sorted)add(file);
             }
         }
+        Path pack=server.resolve("maimap-models.zip");
+        if(legacy&&Files.isRegularFile(pack))try{registry=new ForgeModels(this,pack);}
+        catch(IOException e){System.err.println("[MaiMap] Cannot load "+pack+": "+e);}
     }
     void add(Path path)throws IOException{
         ZipFile z=new ZipFile(path.toFile());archives.add(z);
@@ -206,6 +211,10 @@ final class Models implements Closeable {
         if(published!=null){
             Material known=published.find(s);
             if(known!=null){states.put(s.key,known);return known;}
+        }
+        if(registry!=null&&!s.name.startsWith("minecraft:")&&!s.prop("meta").isEmpty()){
+            Material found=registry.find(s.name,Integer.parseInt(s.prop("meta")));
+            if(found!=null){states.put(s.key,found);return found;}
         }
         String name=s.name.substring(s.name.indexOf(':')+1);
         boolean water=name.equals("water")||name.equals("flowing_water");

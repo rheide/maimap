@@ -78,6 +78,8 @@ public final class Bridge implements IWorldEventListener {
         if (!integrated || (bundled && !Boolean.getBoolean("maimap.capture"))) {
             MinecraftForge.EVENT_BUS.register(this);
             if(integrated)try{
+                if(Boolean.getBoolean("maimap.exportModels"))
+                    MinecraftForge.EVENT_BUS.register(Class.forName("local.maimap.ForgeCatalog").newInstance());
                 MinecraftForge.EVENT_BUS.register(Class.forName("local.maimap.IntegratedModels")
                     .getConstructor(Bridge.class).newInstance(this));
             }catch(ReflectiveOperationException|LinkageError error){

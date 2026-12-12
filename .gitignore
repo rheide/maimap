@@ -60,3 +60,5 @@ pack-*.bin
 *.host.lock
 
 *.pregen/
+maimap-models.zip
+maimap-models.zip.tmp

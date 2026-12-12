@@ -64,8 +64,7 @@ final class Tile {
         }
         return out;
     }
-    void encode()throws IOException{
-        List<int[]> rect=rectangles();
+    static byte[] rawDetail(List<int[]> rect)throws IOException{
         // J: field-ordered x:u8, y:i32, z,side,w,h:u8, local:u32, aux:u16.
         int n=rect.size();byte[] body=new byte[1+n*15];body[0]='J';
         int[] sizes={1,4,1,1,1,1,4,2};
@@ -73,7 +72,10 @@ final class Tile {
             int[] r=rect.get(i);int p=i+1;
             for(int j=0;j<8;j++)for(int k=0;k<sizes[j];k++,p+=n)body[p]=(byte)(r[j]>>>(8*k));
         }
-        levels.put(1,gzip(body));
+        return body;
+    }
+    void encode()throws IOException{
+        levels.put(1,gzip(rawDetail(rectangles())));
         for(int step:new int[]{2,4,8,16}){
             int cells=N/step;
             ByteBuffer grid=buffer(3+cells*cells*10);

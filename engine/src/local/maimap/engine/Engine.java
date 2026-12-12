@@ -123,7 +123,8 @@ public final class Engine {
                         while(stop.getCount()!=0&&predictions.consume()){}
                         return;
                     }
-                    if(db.settings.has("built")&&surface.samples!=null&&!db.settings.has("rendererV2")){
+                    boolean packChanged=models.registry!=null&&!models.registry.version.equals(str(db.settings,"modelPack",""));
+                    if(db.settings.has("built")&&surface.samples!=null&&(!db.settings.has("rendererV2")||packChanged)){
                         render(new LinkedHashSet<>(db.tiles.keySet()));
                         if(stop.getCount()==0)return;
                     }
@@ -137,6 +138,7 @@ public final class Engine {
                         if(stop.getCount()==0)return;
                         db.settings.addProperty("built",true);
                     }
+                    if(models.registry!=null)db.settings.addProperty("modelPack",models.registry.version);
                     db.settings.addProperty("rendererV2",true);
                     publish();
                     while(!stop.await(2,TimeUnit.SECONDS)){

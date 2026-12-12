@@ -15,6 +15,7 @@ final class ArchiveCatalog {
     final WorldSource world;
     final Models models;
     final JsonObject catalog;
+    final Set<Integer> registryIds=new HashSet<>();
     final Set<Integer> unresolved=new HashSet<>();
     final Map<String,Models.Material> known=new HashMap<>();
     final List<Integer> metadata=new ArrayList<>();
@@ -33,7 +34,12 @@ final class ArchiveCatalog {
                 int i=names.size();
                 if("unresolved".equals(str(r,"source","")))unresolved.add(i);
                 metadata.add(r.has("meta")?r.get("meta").getAsInt():0);names.add(name);kinds.add(kind);m.rows.add(null);
-                if(!kind.equals("captured")&&!kind.equals("rail")){
+                if("forge-registry".equals(str(r,"source",""))){
+                    registryIds.add(i);
+                    known.put(name+"#"+str(r,"meta","0"),new Models.Material(i,kind,r.get("solid").getAsBoolean()));
+                    m.materialIds.put(hex(hash(bytes(JSON.toJson(r)))),i);
+                    surfaces.put(i,summary(r));
+                }else if(!kind.equals("captured")&&!kind.equals("rail")){
                     known.putIfAbsent(name+"#"+str(r,"meta","0"),new Models.Material(i,kind));
                     surfaces.put(i,summary(r));
                 }

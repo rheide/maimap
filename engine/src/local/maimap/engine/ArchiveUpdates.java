@@ -111,12 +111,82 @@ final class ArchiveUpdates implements AutoCloseable {
             while(app.stop.getCount()!=0&&consume()){}
             return;
         }
+        upgradeModels();
+        if(app.stop.getCount()==0)return;
         publish();
         while(!app.stop.await(2,TimeUnit.SECONDS)){
             if(app.live){poll();expandNearby();}
             if(app.predictions!=null)consume();
             app.maintain();
         }
+    }
+    // The archive holds already exposed faces. Retain their local palette slots
+    // (including overview samples) and convert only affected faces to instances.
+    void upgradeModels()throws Exception{
+        if(models.registry==null||catalog.unresolved.isEmpty())return;
+        Map<Integer,Models.Material> replacements=new HashMap<>();
+        Set<String> changed=new LinkedHashSet<>();
+        for(JsonObject t:tiles.values()){
+            if(app.stop.getCount()==0){db.rollback();return;}
+            int[] ids=palette(t);
+            boolean dirty=false;
+            BitSet instances=new BitSet();
+            for(int i=0;i<ids.length;i++){
+                int id=ids[i];
+                if(!catalog.unresolved.contains(id))continue;
+                String name=catalog.name(id);
+                if(name.startsWith("minecraft:"))continue;
+                int meta=catalog.metadata.get(id);
+                if(!replacements.containsKey(id))replacements.put(id,models.registry.find(name,meta));
+                Models.Material m=replacements.get(id);
+                if(m==null)continue;
+                ids[i]=m.id;dirty=true;
+                if(m.model)instances.set(i);
+            }
+            if(!dirty)continue;
+            int sceneId=this.ids.get(key(t));
+            if(!instances.isEmpty()){
+                JsonObject files=t.getAsJsonObject("files");
+                // Keep the small, selectively decoded structure layer separate.
+                boolean shared=files.get("1").equals(files.get("structure"));
+                byte[] body=upgradeDetail(files,"1",instances);
+                if(body!=null){
+                    byte[] digest=hash(body);
+                    sql("INSERT OR IGNORE INTO blobs VALUES(?,?)",digest,body);
+                    sql("UPDATE scenes SET hash=? WHERE id=?",digest,sceneId);
+                }
+                if(shared)files.add("structure",files.get("1"));
+                else if(files.has("structure"))upgradeDetail(files,"structure",instances);
+            }
+            t.add("palette",JSON.toJsonTree(ids));
+            saveMeta(t,sceneId);delta.put(key(t),t);changed.add(key(t));
+        }
+        if(!changed.isEmpty()){
+            revision(changed);db.commit();
+            System.out.println("[MaiMap] Applied Forge models to "+changed.size()+" archive tiles");
+        }
+    }
+    byte[] upgradeDetail(JsonObject files,String layer,BitSet instances)throws IOException{
+        List<int[]> rows=Detail.read(unzip(Files.readAllBytes(site.resolve(str(files,layer,"")))));
+        if(!convertInstances(rows,instances))return null;
+        byte[] body=legacyRows(Tile.rawDetail(rows));
+        files.addProperty(layer,blob(site,layer.equals("1")?"lod-1":"structure",body));
+        return body;
+    }
+    static boolean convertInstances(List<int[]> rows,BitSet instances){
+        Set<Integer> seen=new HashSet<>();
+        List<int[]> added=new ArrayList<>();
+        boolean changed=rows.removeIf(r->{
+            if(!instances.get(r[6]))return false;
+            int f=r[3];
+            for(int j=0;j<r[5];j++)for(int i=0;i<r[4];i++){
+                int[] v={r[0]+(f<2?0:i),r[1]+(f==2||f==3?0:j),r[2]+(f<2?i:f<4?j:0),6,1,1,r[6],0};
+                if(seen.add(pos(v)))added.add(v);
+            }
+            return true;
+        });
+        rows.addAll(added);
+        return changed;
     }
     void publish()throws IOException{
         atomic(site.resolve("index.html"),bytes(app.template.replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
@@ -407,21 +477,28 @@ final class ArchiveUpdates implements AutoCloseable {
             else sql("INSERT OR REPLACE INTO lods VALUES(?,?,?)",id,step,digest);
         }
         if(files.has("structure"))files.add("structure",files.get("1"));
+        saveMeta(t,id);
+        return true;
+    }
+    void saveMeta(JsonObject t,int id)throws SQLException{
         t.remove("liveVersion");
         t.addProperty("liveVersion",hex(hash(bytes(JSON.toJson(t)))));
         JsonObject meta=t.deepCopy();meta.remove("files");meta.remove("layered");
         sql("UPDATE scenes SET meta=? WHERE id=?",JSON.toJson(meta),id);
-        return true;
     }
     boolean matches(int a,int b){
         if(a==b)return true;
+        if(catalog.registryIds.contains(a))return false;
         if(!catalog.name(a).equals(catalog.name(b)))return false;
         String kind=catalog.kind(a);
         return kind.equals("rail")||kind.equals("captured");
     }
     static void copy(Tile target,int[] r,int m,int aux){target.face(r[0],r[1],r[2],r[3],m,aux);}
     static byte[] legacyDetail(byte[] body)throws IOException{
-        byte[] raw=unzip(body);int n=(raw.length-1)/15;
+        return legacyRows(unzip(body));
+    }
+    static byte[] legacyRows(byte[] raw)throws IOException{
+        int n=(raw.length-1)/15;
         byte[] result=new byte[n*10+1];result[0]='S';
         int j=1;
         for(int i:new int[]{0,1,5,6,7,8,9,10,13,14}){
