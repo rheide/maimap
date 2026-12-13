@@ -1048,6 +1048,8 @@ function draw(){
     updateCameraLabels();
 }
 function updateCameraLabels(){
+    if(!moving&&placesPanel.open&&nearestFirst&&
+        (sortX!==active.x+target[0]||sortZ!==active.z+target[2]))showResults();
     showCoords();
     const heading=((Math.round(az*180/Math.PI)%360)+360)%360;
     el('compass').textContent='View from '+['S','SE','E','NE','N','NW','W','SW'][Math.round(heading/45)%8]+' · '+Math.round(pitch*180/Math.PI)+'° · '+(activeStep===-1?'Full structural detail':activeStep===1?(active.tiles?'Full detail nearby':'Full detail'):activeStep+'-block grid');
@@ -2039,16 +2041,32 @@ function goToPlace(p){
     span=Math.min(160,span);
     coverageStep=0;refreshPins();interact();syncCameraUrl();
 }
+let nearestFirst=false,sortX,sortZ;
+const placeNames=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+function sortPlaces(near){
+    nearestFirst=near;
+    el('sort-name').setAttribute('aria-pressed',String(!near));
+    el('sort-distance').setAttribute('aria-pressed',String(near));
+    showResults();
+    el('place-list').scrollTop=0;
+}
 function showResults(){
     const list=el('place-list'),q=searchPlaces.value.trim().toLowerCase();
     list.replaceChildren();
     el('mark-count').textContent=marks.length;
+    const byDistance=nearestFirst&&active&&target;
+    if(byDistance){sortX=active.x+target[0];sortZ=active.z+target[2]}
     const matches=marks.filter(p=>p.name.toLowerCase().includes(q))
-        .sort((a,b)=>Number(b.name.toLowerCase()===q)-Number(a.name.toLowerCase()===q)||a.name.localeCompare(b.name));
-    for(const p of matches.slice(0,60)){
+        .map(p=>({p,d:byDistance?Math.hypot(p.x+.5-sortX,p.z+.5-sortZ):0}))
+        .sort((a,b)=>a.d-b.d||placeNames.compare(a.p.name,b.p.name));
+    for(const {p,d} of matches.slice(0,60)){
         const button=document.createElement('button'),coords=document.createElement('small');
         button.textContent=p.name;
         coords.textContent='X '+p.x+'    Y '+p.y+'    Z '+p.z;
+        if(byDistance){
+            const blocks=Math.round(d);
+            coords.textContent+=' · '+blocks.toLocaleString()+(blocks===1?' block':' blocks');
+        }
         button.append(coords);button.onclick=()=>goToPlace(p);list.append(button);
     }
     if(!matches.length||matches.length>60){
@@ -2100,9 +2118,11 @@ async function pollPlaces(){
 }
 function initPlaces(){
     placesPanel.hidden=false;
-    placesPanel.ontoggle=()=>{if(placesPanel.open){searchPlaces.focus();pollPlaces()}};
+    placesPanel.ontoggle=()=>{if(placesPanel.open){if(nearestFirst)showResults();searchPlaces.focus();pollPlaces()}};
     showMarks.onchange=refreshPins;
-    searchPlaces.oninput=showResults;
+    el('sort-name').onclick=()=>sortPlaces(false);
+    el('sort-distance').onclick=()=>sortPlaces(true);
+    searchPlaces.oninput=()=>{showResults();el('place-list').scrollTop=0};
     placesPanel.onkeydown=e=>{
         if(e.key==='Escape')placesPanel.open=false;
         if(e.target===searchPlaces&&e.key==='Enter')el('place-list').querySelector('button')?.click();

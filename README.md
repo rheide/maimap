@@ -133,7 +133,7 @@ Use `render X Z radius` or `fill X Z radius`. Overworld players can omit both co
 
 ## Places and coordinates
 
-Open **Places** on the live map, type part of a placemark name and select a result or press Enter to fly there. Reusing a name moves the pin. Names ignore case and can include spaces. Anyone with map access can see the names and coordinates. The viewer checks for changes every five seconds.
+Open **Places** on the live map, type part of a placemark name and select a result or press Enter to fly there. Use **A–Z** to sort by name or the **target** icon to show the nearest places first. Distance is measured horizontally from the map center in blocks. Reusing a name moves the pin. Names ignore case and can include spaces. Anyone with map access can see the names and coordinates. The viewer checks for changes every five seconds.
 
 Select individual structure layers in **Places**. They start hidden. Forge 1.12.2 reads saved village, stronghold, temple, monument, mansion and mineshaft records. New standalone pregen runs also record seed predictions where available. Dashed pins distinguish predictions until saved records take precedence. NeoForge indexes saved structure starts as it reads chunks. Pins mark structure centers, which can differ from entrances. Coverage depends on available records. Opening a layer never generates chunks.
 

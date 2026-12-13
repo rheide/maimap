@@ -17,6 +17,10 @@ header,footer,.tools,#status{position:fixed;display:flex;align-items:center;gap:
 .place-toggle input{accent-color:#a4daa8;margin:0;width:15px;height:15px}
 #places small{font-size:12px;color:#b3c4bb;display:block;font-variant-numeric:tabular-nums}
 .place-toggle small{margin-left:auto}
+.place-heading{display:flex;align-items:center;gap:5px;margin:3px 0}
+.place-heading label{flex:1;margin-right:5px}
+.place-heading button{display:grid;place-items:center;width:34px;height:34px;padding:0;color:#c3d0c9}
+.place-heading button[aria-pressed=true]{color:#ffcf91;border-color:#bf9058;background:#483d2e}
 #place-list{max-height:23dvh;overflow:auto}
 #place-list>small,#structure-note{padding-top:6px}
 #place-list button{display:block;text-align:left;width:100%;padding:6px 10px;margin:3px 0;overflow-wrap:anywhere}
@@ -37,7 +41,15 @@ header,footer,.tools,#status{position:fixed;display:flex;align-items:center;gap:
 <summary><svg width="15" height="17" viewBox="0 0 18 21" aria-hidden="true"><path fill-rule="evenodd" fill="#ffc073" d="M9 21Q1 12 1 8a8 8 0 1 1 16 0q0 4-8 13M9 5a3 3 0 1 0 0 6a3 3 0 0 0 0-6"/></svg> Places</summary>
 <div class="place-panel">
 <input id="find-place" type="search" maxlength="80" placeholder="Find a placemark" aria-label="Search placemarks">
+<div class="place-heading">
 <label class="place-toggle"><input type="checkbox" id="show-marks" checked>Placemarks <small id="mark-count"></small></label>
+<button id="sort-name" title="Sort alphabetically" aria-label="Sort alphabetically" aria-pressed="true">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 3v18m-4-4 4 4 4-4M13 10l3.5-8 3.5 8m-5.5-3h4M13 14h7l-7 8h7"/></svg>
+</button>
+<button id="sort-distance" title="Nearest to map center" aria-label="Sort by distance from map center" aria-pressed="false">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/></svg>
+</button>
+</div>
 <div id="place-list"></div>
 <h3>Structures</h3><div id="structure-types"></div><small id="structure-note">Loading locations…</small>
 </div></details>
