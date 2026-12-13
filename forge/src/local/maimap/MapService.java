@@ -85,20 +85,91 @@ public final class MapService {
         return Paths.get(path).toAbsolutePath().normalize();
     }
 
-    void launch(File world) {
-        if(!options.getProperty("mode","hosted").trim().equals("hosted"))return;
-        save=world;
-        try {
-            thread=new Thread(()->{
-                try {
-                    int code=run();
-                    if(!stopping)System.err.println("[MaiMap] Map process exited with status "+code);
-                }catch(Exception e){System.err.println("[MaiMap] Cannot start map: "+e);}
-            },"MaiMap supervisor");
-            thread.setDaemon(true);
-            thread.start();
-        } catch(Exception e) {System.err.println("[MaiMap] "+e);}
+    static final String USAGE="maimap status | restart | stop | start | cancel | render [x z] <radius> | fill [x z] <radius>";
+    private static final String PROGRESS="[MaiMap task] ";
+    private volatile String progress="Starting";
+    private volatile boolean transitioning;
+    private boolean sending;
+
+    private boolean hosted(){return options.getProperty("mode","hosted").trim().equals("hosted");}
+
+    private static Thread background(String name,Runnable action){
+        Thread t=new Thread(action,"MaiMap "+name);
+        t.setDaemon(true);
+        t.start();
+        return t;
     }
+    synchronized void launch(File world) {
+        if(!hosted()||stopping)return;
+        save=world;
+        progress=Boolean.parseBoolean(options.getProperty("readOnly","false"))?"Read only":"Starting";
+        child=null;
+        thread=background("supervisor",()->{
+            try{
+                int code=run();
+                if(!stopping&&!transitioning)System.err.println("[MaiMap] Map process exited with status "+code);
+            }catch(Exception e){System.err.println("[MaiMap] Cannot start map: "+e);}
+        });
+    }
+
+    // Never wait on the worker, a pipe or disk from the Minecraft command thread.
+    synchronized String command(String[] words,Integer x,Integer z){
+        if(words.length==0||words[0].equals("help"))return USAGE;
+        if(!hosted())return "Bridge mode. Manage the separate map process on its host.";
+        if(stopping||save==null)return "Map server is not available.";
+        if(transitioning)return "Map process is changing state. Check maimap status shortly.";
+        Process p=child;
+        Thread supervisor=thread;
+        boolean running=p!=null&&p.isAlive();
+        String verb=words[0].toLowerCase(Locale.ROOT);
+        if(words.length==1&&verb.equals("status")){
+            if(!running)return supervisor!=null&&supervisor.isAlive()?"Starting":"Stopped. Use maimap restart.";
+            return "Running. "+progress;
+        }
+        if(sending)return "Sending the previous request. Try again shortly.";
+        if(words.length==1&&(verb.equals("restart")||verb.equals("stop")||verb.equals("start"))){
+            if(verb.equals("start")&&running)return "Map is already running.";
+            if(verb.equals("stop")&&!running)return "Map is already offline or starting.";
+            if(supervisor!=null&&supervisor.isAlive()&&!running)return "Map process is starting or stopping.";
+            transitioning=true;
+            background("lifecycle",()->{
+                try{
+                    if(p!=null&&p.isAlive())p.getOutputStream().close();
+                    if(supervisor!=null)supervisor.join();
+                    synchronized(this){
+                        if(!stopping&&!verb.equals("stop"))launch(save);
+                    }
+                }catch(Exception e){System.err.println("[MaiMap] Map process change failed: "+e);}
+                finally{synchronized(this){transitioning=false;}}
+            });
+            return "Map "+verb+" requested. Check maimap status.";
+        }
+        if(!running)return "Map process is offline. Use maimap restart.";
+        if(Boolean.parseBoolean(options.getProperty("readOnly","false")))return "This map is read-only.";
+        String request;
+        if(verb.equals("cancel")&&words.length==1)request=verb;
+        else if((verb.equals("render")||verb.equals("fill"))&&(words.length==2||words.length==4)){
+            try{
+                if(words.length==4){x=Integer.valueOf(words[1]);z=Integer.valueOf(words[2]);}
+                if(x==null||z==null)return "Specify overworld X Z and radius in blocks.";
+                int radius=Integer.parseInt(words[words.length-1]);
+                if(radius<0||radius>4096||Math.abs((long)x)+radius>30000000||Math.abs((long)z)+radius>30000000)
+                    return "Use a radius of 0 to 4096 blocks within ±30,000,000 blocks.";
+                request=verb+" "+x+" "+z+" "+radius;
+            }catch(NumberFormatException invalid){return USAGE;}
+        }else return USAGE;
+        sending=true;
+        background("command",()->{
+            try{
+                OutputStream pipe=p.getOutputStream();
+                pipe.write((request+"\n").getBytes(StandardCharsets.US_ASCII));
+                pipe.flush();
+            }catch(IOException e){progress="Could not send command. Check the server log.";System.err.println("[MaiMap] "+e);}
+            finally{synchronized(this){sending=false;}}
+        });
+        return "Requested "+request+". Check maimap status.";
+    }
+
 
     private int run(String... command) throws Exception {
         String arch=System.getProperty("os.arch");
@@ -133,7 +204,10 @@ public final class MapService {
             // javaw has no inherited console. Drain on the supervisor, off the game thread.
             if(save!=null)try(BufferedReader lines=new BufferedReader(new InputStreamReader(child.getInputStream()))){
                 String line;
-                while((line=lines.readLine())!=null)System.out.println(line);
+                while((line=lines.readLine())!=null){
+                    if(line.startsWith(PROGRESS))progress=line.substring(PROGRESS.length());
+                    System.out.println(line);
+                }
             }
             return child.waitFor();
         } finally {

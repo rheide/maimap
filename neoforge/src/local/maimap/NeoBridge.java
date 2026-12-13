@@ -18,11 +18,27 @@ public final class NeoBridge {
 
     public NeoBridge(){
         var bus=NeoForge.EVENT_BUS;
+        bus.addListener(this::commands);
         bus.addListener(this::start);
         bus.addListener(this::saved);
         bus.addListener(this::tick);
         bus.addListener(this::stopping);
         bus.addListener(this::stopped);
+    }
+    private void commands(net.neoforged.neoforge.event.RegisterCommandsEvent event){
+        event.getDispatcher().register(net.minecraft.commands.Commands.literal("maimap")
+            .requires(source->source.hasPermission(3))
+            .executes(ctx->command(ctx.getSource(),"help"))
+            .then(net.minecraft.commands.Commands.argument("request",com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                .executes(ctx->command(ctx.getSource(),ctx.getArgument("request",String.class)))));
+    }
+    private int command(net.minecraft.commands.CommandSourceStack source,String request){
+        var player=source.getPlayer();
+        var pos=player!=null&&player.level().dimension()==Level.OVERWORLD?player.blockPosition():null;
+        String reply=map==null?"Map service unavailable.":map.command(request.trim().split("\\s+"),
+            pos==null?null:pos.getX(),pos==null?null:pos.getZ());
+        source.sendSuccess(()->net.minecraft.network.chat.Component.literal("[MaiMap] "+reply),false);
+        return 1;
     }
     private void start(ServerStartedEvent event){
         try{

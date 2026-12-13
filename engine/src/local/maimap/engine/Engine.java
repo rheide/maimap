@@ -19,6 +19,7 @@ public final class Engine {
     long retryMaintenance;
     final Web web;
     final ExecutorService pool;
+    final AreaRender areas=new AreaRender();
     final CountDownLatch stop=new CountDownLatch(1);
     final String template;
     static final class Busy extends IOException {
@@ -141,7 +142,9 @@ public final class Engine {
                     if(models.registry!=null)db.settings.addProperty("modelPack",models.registry.version);
                     db.settings.addProperty("rendererV2",true);
                     publish();
-                    while(!stop.await(2,TimeUnit.SECONDS)){
+                    areas.ready();
+                    while(!stop.await(areas.pending()?100:2000,TimeUnit.MILLISECONDS)){
+                        areas.batch(this,null);
                         if(predictions!=null)predictions.consume();
                         try{
                             if(live){poll();nearby.expand();}
@@ -305,7 +308,10 @@ public final class Engine {
         }
         Engine engine=new Engine(args);
         Thread pipe=new Thread(()->{
-            try{while(System.in.read()!=-1){}}
+            try(BufferedReader input=new BufferedReader(new InputStreamReader(System.in,java.nio.charset.StandardCharsets.US_ASCII))){
+                String line;
+                while((line=input.readLine())!=null)engine.areas.request(line);
+            }
             catch(IOException ignored){}
             finally{engine.stop.countDown();}
         },"MaiMap parent monitor");

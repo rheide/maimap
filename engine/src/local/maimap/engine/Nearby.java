@@ -102,27 +102,30 @@ final class Nearby {
         }
         return false;
     }
+    boolean renderCell(int x,int z,boolean fill,AreaRender.Job job)throws Exception{
+        int i=(x-app.x)>>7,j=(z-app.z)>>7;
+        Integer id=id(i,j,false);
+        JsonObject prior=id==null?null:app.store.tiles.get(id);
+        Tile tile;
+        try{
+            if((fill||prior==null)&&!missing(prior,x,z))return false;
+            tile=prior!=null&&prior.has("coverage")&&app.predictions!=null
+                ?app.predictions.combine(id,x,z,128,128,null):app.surface.render(x,z,128,128);
+        }catch(IOException e){
+            AreaRender.readFailure(job,x,z,e);
+            return false;
+        }
+        if(tile==null)return false;
+        app.store.save(id(i,j,true),tile);
+        return true;
+    }
     void expand()throws Exception{
         if(!refresh(app.x,app.z))return;
         int changed=0;
         Iterator<Long> it=pending.iterator();
         for(int n=0;n<128&&changed<8&&it.hasNext()&&app.stop.getCount()!=0;n++){
             long k=it.next();it.remove();
-            int x=(int)(k>>32),z=(int)k,i=(x-app.x)>>7,j=(z-app.z)>>7;
-            Integer id=id(i,j,false);
-            JsonObject prior=id==null?null:app.store.tiles.get(id);
-            Tile tile;
-            try{
-                if(!missing(prior,x,z))continue;
-                tile=prior!=null&&prior.has("coverage")&&app.predictions!=null
-                    ?app.predictions.combine(id,x,z,128,128,null):app.surface.render(x,z,128,128);
-            }catch(IOException e){
-                System.err.println("[MaiMap] Cannot read nearby terrain: "+e);
-                continue;
-            }
-            if(tile==null)continue;
-            app.store.save(id(i,j,true),tile);
-            changed++;
+            if(renderCell((int)(k>>32),(int)k,true,null))changed++;
         }
         if(changed>0)app.publish();
     }

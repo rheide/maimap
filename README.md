@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/maimap.png" width="210" alt="MaiMap"></p>
 
-# MaiMap
+# MaiMap 1.1.0
 
 MaiMap turns a saved Forge 1.12.2 or NeoForge 1.21.1 overworld into a 3D surface map you can open in a browser. It includes its own web server. You can publish an existing save first and add the server-side bridge later if you want the map to follow edits.
 
@@ -86,13 +86,13 @@ This optional export lets a dedicated or standalone map use the shapes and textu
 1. Choose a Forge 1.12.2 client instance with matching mod versions and the resource packs you want the map to use. Put `maimap.jar` in that instance’s `mods/` folder.
 2. Add `-Dmaimap.exportModels=true` to the instance’s **JVM arguments** in your launcher.
 3. Launch Minecraft and stay at the main menu. No world is needed. Wait for `[MaiMap] Exported` in the client log. The message gives the full path to `maimap-models.zip`.
-4. Remove the JVM argument. Copy the ZIP intact to the **server root**, beside the `mods/` folder. Start or restart MaiMap to load it. In hosted mode, restart the Minecraft server.
+4. Remove the JVM argument. Copy the ZIP intact to the **server root**, beside the `mods/` folder. Start MaiMap to load it. If the hosted map is already running, use `/maimap stop` before replacing the ZIP and `/maimap start` afterward.
 
 Repeat after changing mods or resource packs. Keep the ZIP private because it contains mod assets. The export cannot capture every connection, animation or configured machine. See [model sources and limitations](TECHNICAL.md#modded-block-appearance) for how to check coverage.
 
 ### First-run defaults
 
-MaiMap creates `config/maimap.properties` if absent. Restart the map or reopen the world after changing it. Windows paths can use forward slashes, for example `clientJar=C:/Minecraft/1.12.2.jar`.
+MaiMap creates `config/maimap.properties` if absent. Restart Minecraft or reopen the singleplayer world to reload hosted settings. For standalone hosting, restart MaiMap. Windows paths can use forward slashes, for example `clientJar=C:/Minecraft/1.12.2.jar`.
 
 | Setting | Default | What happens |
 |---|---|---|
@@ -108,6 +108,24 @@ MaiMap creates `config/maimap.properties` if absent. Restart the map or reopen t
 | `playersUrl` | empty | Player markers are off. |
 
 In singleplayer, open the viewer at the address in the log (default `http://127.0.0.1:8139/`) on the same computer while the world is open. Look for `[MaiMap]` in the instance’s `logs/latest.log` for the exact map folder, listening address and startup errors. The default database is `maimap/singleplayer/<save-key>/overworld.sqlite` and the viewer files are in the adjacent `overworld/` folder. Moving or renaming the save gives it a new key. To change bounds, choose a fresh `dataDir`. For an existing 1.12.2 map, set `dataDir` to the directory containing `index.html`. Keep its matching SQLite archive and sidecars alongside it. The Java writer updates the published tiles in place. Use `readOnly=true` only when you want a viewer without updates.
+
+## Server commands
+
+In hosted mode, use the Minecraft server console or an operator account with permission level 3 or higher. Omit the leading slash in the console. Use `/maimap help` to list the commands.
+
+| Command | What it does |
+|---|---|
+| `/maimap status` | Show the map process state and the latest area render progress or result. |
+| `/maimap restart` | Restart only the map process with the current settings. Minecraft and connected players stay online. |
+| `/maimap stop` | Stop the hosted map and web server. Wait for `status` to show Stopped before replacing map files. |
+| `/maimap start` | Start the stopped map and resume following saved changes if live updates are enabled. |
+| `/maimap render 1800 -13000 256` | Rebuild existing map tiles and fill gaps around overworld X 1800, Z −13000. |
+| `/maimap fill 1800 -13000 256` | Add missing saved terrain. Skip fully mapped tiles. |
+| `/maimap cancel` | Cancel the current manual area job. Completed work stays on the map. |
+
+Use `render X Z radius` or `fill X Z radius`. Overworld players can omit both coordinates, for example `/maimap fill 256`. The radius is 0–4,096 blocks along each axis. MaiMap processes whole tiles intersecting that square, so it can include some terrain beyond the edges.
+
+**Both commands read saved chunks only.** Wait for Minecraft to save recent edits first. Neither command generates chunks. Only one area job runs at a time. Restarting the map ends that job. To preview unexplored terrain, see [standalone pregen](#preview-unexplored-terrain-on-forge-1122).
 
 ## Live updates and timeline
 

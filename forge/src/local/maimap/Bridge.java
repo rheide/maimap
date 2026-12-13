@@ -30,7 +30,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 // Preserve the original registry ID in existing Forge saves.
-@Mod(modid="surfaceatlas_bridge",name="MaiMap",version="1.0.0",
+@Mod(modid="surfaceatlas_bridge",name="MaiMap",version="1.1.0",
      acceptableRemoteVersions="*",acceptedMinecraftVersions="[1.12.2]")
 public final class Bridge implements IWorldEventListener {
     private final Map<String,Long> pending = new LinkedHashMap<>();
@@ -50,6 +50,23 @@ public final class Bridge implements IWorldEventListener {
     // The bundled map reads disk saves directly. Never call a mod's packet
     // producer here, as it can fetch neighboring chunks from the world.
     private final boolean bundled=Bridge.class.getResource("/maimap.properties")!=null;
+
+    @Mod.EventHandler
+    public void commands(net.minecraftforge.fml.common.event.FMLServerStartingEvent event){
+        if(!bundled)return;
+        event.registerServerCommand(new net.minecraft.command.CommandBase(){
+            public String getName(){return "maimap";}
+            public String getUsage(net.minecraft.command.ICommandSender sender){return MapService.USAGE;}
+            public int getRequiredPermissionLevel(){return 3;}
+            public void execute(net.minecraft.server.MinecraftServer server,net.minecraft.command.ICommandSender sender,String[] args){
+                boolean here=sender instanceof EntityPlayer&&sender.getEntityWorld().provider.getDimension()==0;
+                BlockPos pos=here?sender.getPosition():null;
+                String reply=map==null?"Map service unavailable.":map.command(args,
+                    pos==null?null:pos.getX(),pos==null?null:pos.getZ());
+                sender.sendMessage(new net.minecraft.util.text.TextComponentString("[MaiMap] "+reply));
+            }
+        });
+    }
 
     @Mod.EventHandler
     public void ready(net.minecraftforge.fml.common.event.FMLServerStartedEvent event) {

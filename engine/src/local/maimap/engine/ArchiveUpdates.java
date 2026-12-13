@@ -114,7 +114,9 @@ final class ArchiveUpdates implements AutoCloseable {
         upgradeModels();
         if(app.stop.getCount()==0)return;
         publish();
-        while(!app.stop.await(2,TimeUnit.SECONDS)){
+        app.areas.ready();
+        while(!app.stop.await(app.areas.pending()?100:2000,TimeUnit.MILLISECONDS)){
+            app.areas.batch(app,this);
             if(app.live){poll();expandNearby();}
             if(app.predictions!=null)consume();
             app.maintain();
@@ -310,23 +312,29 @@ final class ArchiveUpdates implements AutoCloseable {
         Iterator<Long> it=around.pending.iterator();
         for(int n=0;n<128&&changed.size()<8&&it.hasNext()&&app.stop.getCount()!=0;n++){
             long k=it.next();it.remove();
-            int x=(int)(k>>32),z=(int)k;
-            List<int[]> gaps=Collections.singletonList(new int[]{x,z,x+128,z+128});
-            for(JsonObject old:bins.getOrDefault(key(x>>7,z>>7),Collections.emptyList()))
-                gaps=subtract(gaps,old);
-            if(gaps.isEmpty())continue;
-            Tile real;
-            try{
-                for(int j=z;j<z+128&&!gaps.isEmpty();j+=16)for(int i=x;i<x+128;i+=16)
-                    if(!around.saved(i>>4,j>>4))gaps=subtract(gaps,obj("x",i,"z",j,"width",16,"depth",16));
-                if(gaps.isEmpty())continue;
-                real=surface.extract(x,z,128,128);
-            }catch(IOException e){
-                System.err.println("[MaiMap] Cannot read nearby terrain: "+e);
-                continue;
-            }
-            if(real!=null)insertAreas(gaps,real,changed);
+            fillCell((int)(k>>32),(int)k,changed,null);
         }
+        publishChanges(changed);
+    }
+    void fillCell(int x,int z,Set<String> changed,AreaRender.Job job)throws Exception{
+        Nearby around=app.nearby;
+        List<int[]> gaps=Collections.singletonList(new int[]{x,z,x+128,z+128});
+        for(JsonObject old:bins.getOrDefault(key(x>>7,z>>7),Collections.emptyList()))
+            gaps=subtract(gaps,old);
+        if(gaps.isEmpty())return;
+        Tile real;
+        try{
+            for(int j=z;j<z+128&&!gaps.isEmpty();j+=16)for(int i=x;i<x+128;i+=16)
+                if(!around.saved(i>>4,j>>4))gaps=subtract(gaps,obj("x",i,"z",j,"width",16,"depth",16));
+            if(gaps.isEmpty())return;
+            real=surface.extract(x,z,128,128);
+        }catch(IOException e){
+            AreaRender.readFailure(job,x,z,e);
+            return;
+        }
+        if(real!=null)insertAreas(gaps,real,changed);
+    }
+    void publishChanges(Set<String> changed)throws Exception{
         if(!changed.isEmpty()){
             expandBounds();revision(changed);db.commit();publish();
         }
@@ -392,9 +400,21 @@ final class ArchiveUpdates implements AutoCloseable {
     }
 
     static int pos(int[] r){return r[1]*16384+r[2]*128+r[0];}
+    boolean rebuild(JsonObject t,AreaRender.Job job)throws Exception{
+        return update(t,new BitSet(),Collections.emptyMap(),job);
+    }
     boolean update(JsonObject t,BitSet mask,Map<Long,WorldSource.Chunk> chunks)throws Exception{
+        return update(t,mask,chunks,null);
+    }
+    private boolean update(JsonObject t,BitSet mask,Map<Long,WorldSource.Chunk> chunks,AreaRender.Job job)throws Exception{
         int x=num(t,"x"),z=num(t,"z"),w=num(t,"width"),d=num(t,"depth");
-        Tile fresh=surface.extract(x,z,w,d);
+        Tile fresh;
+        try{fresh=surface.extract(x,z,w,d);}
+        catch(IOException e){
+            if(job==null)throw e;
+            AreaRender.readFailure(job,x,z,e);
+            return false;
+        }
         if(fresh==null)return false;
         JsonObject files=t.getAsJsonObject("files");
         Tile old=new Tile(x,z,w,d);
@@ -404,6 +424,10 @@ final class ArchiveUpdates implements AutoCloseable {
         int[] next=fresh.palette.keySet().stream().mapToInt(Integer::intValue).toArray();
         Map<Integer,int[]> before=new HashMap<>();
         BitSet changed=new BitSet();
+        // A manual refresh replaces only columns backed by a saved chunk.
+        if(job!=null){
+            for(int c=0;c<fresh.covered.length;c++)if(fresh.covered[c])changed.set(c);
+        }
         for(int[] r:old.rows){
             int c=pos(r)&16383;
             if(before.put(pos(r),r)!=null||!mask.get(c)||!fresh.covered[c])continue;
