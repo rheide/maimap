@@ -84,6 +84,12 @@ final class StaticCatalog {
     JsonObject build()throws IOException{
         // Geometry can be shared by rows on distant pages. Resolve transitive references first.
         SortedSet<Integer> needed=new TreeSet<>(export.ids.keySet());
+        JsonObject aliases=obj();
+        if(catalog.has("billboards"))for(Map.Entry<String,JsonElement> entry:catalog.getAsJsonObject("billboards").entrySet()){
+            if(!export.ids.containsKey(Integer.parseInt(entry.getKey())))continue;
+            needed.add(entry.getValue().getAsInt());
+            aliases.add(entry.getKey(),entry.getValue());
+        }
         Set<Integer> seen=new HashSet<>();
         Map<Integer,Integer> references=new HashMap<>();
         while(!needed.isEmpty()){
@@ -143,6 +149,9 @@ final class StaticCatalog {
             }
             files.add(blob(export.output,"sprites",gzip(out.toByteArray())));
         }
-        return obj("pages",pages,"pageSize",pageSize,"sprites",files,"imageCount",sprites.size(),"rgba",rgba,"pngPages",pngPages);
+        JsonObject spritesByMaterial=obj();
+        for(Map.Entry<String,JsonElement> e:aliases.entrySet())
+            spritesByMaterial.addProperty(""+export.ids.get(Integer.parseInt(e.getKey())),export.ids.get(e.getValue().getAsInt()));
+        return obj("billboards",spritesByMaterial,"pages",pages,"pageSize",pageSize,"sprites",files,"imageCount",sprites.size(),"rgba",rgba,"pngPages",pngPages);
     }
 }

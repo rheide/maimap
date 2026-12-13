@@ -15,6 +15,7 @@ final class ArchiveCatalog {
     final WorldSource world;
     final Models models;
     final JsonObject catalog;
+    final Map<String,Models.Material> billboards=new HashMap<>();
     final Set<Integer> registryIds=new HashSet<>();
     final Set<Integer> unresolved=new HashSet<>();
     final Map<String,Models.Material> known=new HashMap<>();
@@ -25,6 +26,7 @@ final class ArchiveCatalog {
     int rows,images;
     ArchiveCatalog(Path site,JsonObject catalog,WorldSource world,Models m,Connection db)throws Exception{
         this.site=site;this.world=world;this.catalog=catalog;this.db=db;models=m;
+        Set<String> seenCaptures=new HashSet<>();
         for(JsonElement page:catalog.getAsJsonArray("pages")){
             byte[] raw=unzip(Files.readAllBytes(site.resolve(page.getAsString())));
             int n=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).getInt();
@@ -34,6 +36,14 @@ final class ArchiveCatalog {
                 int i=names.size();
                 if("unresolved".equals(str(r,"source","")))unresolved.add(i);
                 metadata.add(r.has("meta")?r.get("meta").getAsInt():0);names.add(name);kinds.add(kind);m.rows.add(null);
+                if(kind.equals("captured")&&!"forge-registry".equals(str(r,"source",""))){
+                    String key=name+"#"+metadata.get(i);
+                    // Never generalize a placement when different captures exist.
+                    if(!seenCaptures.add(key))billboards.remove(key);
+                    else if(isBillboard(r))billboards.put(key,new Models.Material(i,kind));
+                    if("forge".equals(str(r,"source","")))
+                        m.materialIds.put(hex(hash(bytes(JSON.toJson(r)))),i);
+                }
                 if("forge-registry".equals(str(r,"source",""))){
                     registryIds.add(i);
                     known.put(name+"#"+str(r,"meta","0"),new Models.Material(i,kind,r.get("solid").getAsBoolean()));
@@ -45,6 +55,11 @@ final class ArchiveCatalog {
                 }
             }
         }
+        billboards.entrySet().removeIf(e->{
+            Models.Material fallback=known.get(e.getKey());
+            return fallback==null||!unresolved.contains(fallback.id);
+        });
+        known.putAll(billboards);
         rows=names.size();
         images=catalog.get("imageCount").getAsInt();
         try(Statement s=db.createStatement();ResultSet rs=s.executeQuery("SELECT images FROM catalog WHERE id=1")){
@@ -57,6 +72,20 @@ final class ArchiveCatalog {
             if(images!=m.images.size())throw new IOException("Published sprite count differs from archive");
         }
         m.published=this;
+    }
+    static boolean isBillboard(JsonObject row){
+        if(!row.has("variants"))return false;
+        JsonObject variants=row.getAsJsonObject("variants");
+        if(variants.size()!=1||!variants.has("0"))return false;
+        JsonArray faces=variants.getAsJsonArray("0");
+        if(faces.size()!=1)return false;
+        JsonArray q=faces.get(0).getAsJsonArray();
+        if(q.size()<8||!q.get(7).isJsonArray())return false;
+        JsonArray sprite=q.get(7).getAsJsonArray();
+        if(sprite.size()!=2||sprite.get(1).getAsJsonArray().size()!=4)return false;
+        JsonArray center=sprite.get(0).getAsJsonArray();
+        for(JsonElement v:center)if(Math.abs(v.getAsDouble()-.5)>.001)return false;
+        return center.size()==3;
     }
     static JsonObject summary(JsonObject row){
         JsonObject simple=obj();

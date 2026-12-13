@@ -17,6 +17,8 @@ final class Tile {
     boolean predicted;
     final boolean[] covered=new boolean[N*N];
     final List<int[]> rows=new ArrayList<>();
+    // Position observations for the live archive merge, including empty renders.
+    final Map<Integer,Integer> observed=new HashMap<>();
     final Map<Integer,Integer> spans=new HashMap<>();
     Tile(int x,int z,int w,int d){
         this.x=x;this.z=z;width=w;depth=d;

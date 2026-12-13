@@ -63,6 +63,8 @@ final class Surface {
                     if(state==null)continue;
                     Material sample=captured.isEmpty()?null:captured.get((entry.getKey()<<12)|k);
                     if(sample!=null){
+                        if(a>=H&&a<width+H&&b>=H&&b<depth+H)
+                            tile.observed.put(((entry.getKey()*16+(k>>8))*Tile.N+b-H)*Tile.N+a-H,sample.id);
                         if(sample!=RenderSamples.EMPTY)grid[p]=sample;
                         continue;
                     }

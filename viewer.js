@@ -1394,6 +1394,25 @@ function districtWorker(){
         }
         return output;
     }
+    function resolveSprites(rows,tile){
+        const aliases=catalog.files?.billboards;
+        if(!aliases||!tile.palette.some(id=>aliases[id]!==undefined))return rows;
+        const seen=new Set(),result=[];
+        for(const row of rows){
+            const material=aliases[row[6]];
+            if(material===undefined){result.push(row);continue}
+            // Older tiles store exposed rectangles. Emit one sprite per block.
+            const [x,y,z,f,w,h]=row;
+            for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+                const a=x+(f<2?0:i),b=y+(f===2||f===3?0:j),c=z+(f<2?i:f<4?j:0);
+                const key=a+','+b+','+c;
+                if(seen.has(key))continue;
+                seen.add(key);
+                result.push([a,b,c,6,1,1,material,0]);
+            }
+        }
+        return result;
+    }
     function mergeSlabs(rows){
         const groups=new Map(),result=[];
         for(const r of rows){
@@ -1512,6 +1531,7 @@ function districtWorker(){
                 const ids=new Set(placements.map(r=>r[6]));
                 rows=rows.filter(r=>!ids.has(r[6]));
             }
+            if(step<=1)rows=resolveSprites(rows,tile);
             if(step===-1){
                 await loadMaterials(rows);
                 const pack=packOverview(mergeSlabs(rows),catalog);
@@ -1547,7 +1567,7 @@ function districtWorker(){
                 if(regions.size){
                     const detail=detailColumns(await decode(tile,tile.files.structure?'structure':1),regions,dx,dz,tile.palette);
                     const railIds=new Set((tile.rails??[]).map(r=>tile.palette[r[3]]));
-                    for(const row of detail)if(!railIds.has(row[6]))rows.push(row);
+                    for(const row of resolveSprites(detail,tile))if(!railIds.has(row[6]))rows.push(row);
                 }
             }
             const merged=step>1?mergeGridFaces(rows):rows;
@@ -1684,7 +1704,7 @@ async function loadDistrictTiles(scene,step){
                 finally{reply.close()}
             };
             worker.postMessage({port:channel?.port2,catalog:{materials:data.materials??[],images:{length:data.images.length},compactMobile,budget:(compactMobile?3:20)*1024*1024/count,
-                files:data.catalogFiles?{pageSize:data.catalogFiles.pageSize,pages:data.catalogFiles.pages.map(name=>new URL(name,document.baseURI).href)}:null}},channel?[channel.port2]:[]);
+                files:data.catalogFiles?{billboards:data.catalogFiles.billboards,pageSize:data.catalogFiles.pageSize,pages:data.catalogFiles.pages.map(name=>new URL(name,document.baseURI).href)}:null}},channel?[channel.port2]:[]);
             districtWorkers.push(worker);
         }
         URL.revokeObjectURL(url);
@@ -2196,7 +2216,7 @@ async function checkLiveTiles(){
         const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
         // Model indices are append-only. Workers can reopen changed model pages
         // without discarding any GPU meshes or rebuilding the sprite atlas.
-        if(patch.reload||!old||!next||old.imageCount!==next.imageCount||
+        if(patch.reload||!old||!next||!same(old.billboards,next.billboards)||old.imageCount!==next.imageCount||
            old.rgba!==next.rgba||!same(old.sprites,next.sprites)||!same(old.pngPages??[],next.pngPages??[])||
            (known&&((patch.complete&&known.size!==Object.keys(patch.tiles).length)||
                     Object.keys(patch.tiles).some(k=>!known.has(k))))){

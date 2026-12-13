@@ -76,7 +76,32 @@ public class RendererTest {
             if(result.size()!=2||!"captured".equals(result.get(16384).kind)||result.get(16385)!=RenderSamples.EMPTY)
                 throw new AssertionError("Position, metadata or empty-model handling");
             if(!samples.resolve(1,2,c).isEmpty())throw new AssertionError("Unexpected sample");
+            // Place a fake chunk at the left edge of a tile with an unaligned origin.
+            Files.createDirectories(root.resolve("region"));
+            try(java.io.RandomAccessFile f=new java.io.RandomAccessFile(Anvil.region(root,-1,2).toFile(),"rw")){
+                f.seek(4*(31+2*32));f.writeInt(513);
+                f.seek(8192);f.writeInt(27);f.writeByte(3);
+                f.writeByte(10);f.writeUTF("");
+                f.writeByte(3);f.writeUTF("xPos");f.writeInt(-1);
+                f.writeByte(3);f.writeUTF("zPos");f.writeInt(2);
+                f.writeByte(0);
+            }
+            WorldSource world=new WorldSource(root,new Anvil.Tag(),"1.12.2",0,256){
+                Chunk decode(Anvil.Tag ignored){return c;}
+            };
+            Surface surface=new Surface(world,m);surface.samples=samples;
+            Tile tile=surface.extract(-17,31,4,4);
+            int pos=64*16384+128+1;
+            if(tile.observed.size()!=2||!Objects.equals(tile.observed.get(pos),result.get(16384).id)
+                    ||!Objects.equals(tile.observed.get(pos+1),-1))throw new AssertionError("Sample position shifted by terrain border");
         }
+        JsonObject sprite=parse("{\"variants\":{\"0\":[[4,1,[],[],true,null,null,[[0.5,0.5,0.5],[[0,0],[1,0],[1,1],[0,1]]]] ]}}");
+        if(!ArchiveCatalog.isBillboard(sprite))throw new AssertionError("Centered sprite not recognized");
+        JsonArray face=sprite.getAsJsonObject("variants").getAsJsonArray("0").get(0).getAsJsonArray();
+        face.get(7).getAsJsonArray().get(0).getAsJsonArray().set(0,new JsonPrimitive(3));
+        if(ArchiveCatalog.isBillboard(sprite))throw new AssertionError("Position-specific sprite generalized");
+        face.remove(7);
+        if(ArchiveCatalog.isBillboard(sprite))throw new AssertionError("Ordinary quad generalized");
         registry(root,jar);
         System.out.println("Renderer sample and registry checks passed");
     }

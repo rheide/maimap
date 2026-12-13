@@ -82,6 +82,7 @@ final class ArchiveUpdates implements AutoCloseable {
         models=new Models(app.server,app.options.getProperty("clientJar",""),world.version);
         catalog=new ArchiveCatalog(site,data.getAsJsonObject("catalogFiles"),world,models,db);
         surface=new Surface(world,models);
+        if(world instanceof WorldSource.Legacy)surface.samples=new RenderSamples(app.bridge,models);
         data.addProperty("liveUpdates",app.live);scene.addProperty("predict",false);
         db.setAutoCommit(false);
     }
@@ -125,7 +126,18 @@ final class ArchiveUpdates implements AutoCloseable {
     // The archive holds already exposed faces. Retain their local palette slots
     // (including overview samples) and convert only affected faces to instances.
     void upgradeModels()throws Exception{
-        if(models.registry==null||catalog.unresolved.isEmpty())return;
+        // Resolve repeated missing sprites once in the catalog. Their legacy
+        // cube faces can be instanced on demand without rewriting terrain.
+        JsonObject manifest=data.getAsJsonObject("catalogFiles"),sprites=obj();
+        for(int id:catalog.unresolved){
+            Models.Material m=catalog.billboards.get(catalog.name(id)+"#"+catalog.metadata.get(id));
+            if(m!=null)sprites.addProperty(""+id,m.id);
+        }
+        if(!sprites.equals(manifest.get("billboards"))&&(sprites.size()>0||manifest.has("billboards"))){
+            manifest.add("billboards",sprites);
+            revision(Collections.emptySet());db.commit();
+        }
+        if(catalog.unresolved.isEmpty()||models.registry==null)return;
         Map<Integer,Models.Material> replacements=new HashMap<>();
         Set<String> changed=new LinkedHashSet<>();
         for(JsonObject t:tiles.values()){
@@ -247,6 +259,12 @@ final class ArchiveUpdates implements AutoCloseable {
             if(chunk==null)continue;
             chunks.put(k,chunk);
             int[] hashes=new int[256];
+            // Tile renderers can change without any state or metadata change.
+            if(surface.samples!=null){
+                Path file=surface.samples.folder.resolve(cx+"_"+cz+".json.gz");
+                if(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))
+                    Arrays.fill(hashes,Files.getLastModifiedTime(file).toInstant().hashCode());
+            }
             for(Map.Entry<Integer,WorldSource.Section> e:chunk.sections.entrySet()){
                 WorldSource.State[] states=e.getValue().blocks;
                 for(int j=0;j<states.length;j++)if(states[j]!=null){
@@ -281,7 +299,7 @@ final class ArchiveUpdates implements AutoCloseable {
     }
     void revision(Set<String> changed)throws Exception{
         catalog.flush();
-        if(scene.has("wide"))new WideUpdate(this).refresh(changed);
+        if(!changed.isEmpty()&&scene.has("wide"))new WideUpdate(this).refresh(changed);
         JsonObject patch=obj("tiles",delta,"catalogFiles",data.get("catalogFiles"));
         if(scene.has("wide"))patch.add("wide",scene.get("wide"));
         byte[] body=bytes(JSON.toJson(patch));
@@ -440,13 +458,18 @@ final class ArchiveUpdates implements AutoCloseable {
             if(actual==null||!catalog.name(m).equals(catalog.name(actual))){
                 changed.set(c);continue;
             }
+            Integer observed=fresh.observed.get(pos(r));
+            if(observed!=null){
+                if(observed!=m)changed.set(c);
+                continue;
+            }
             Models.Material known=catalog.find(actual);
             if(known!=null&&m!=known.id&&!matches(m,known.id))changed.set(c);
         }
         for(int[] r:fresh.rows){
             int c=pos(r)&16383;if(!mask.get(c)||before.containsKey(pos(r))||catalog.unresolved.contains(next[r[6]]))continue;
             // New placements above the exposed surface, or in an open span.
-            if(r[1]>old.heights[c]||r[3]==2&&r[1]>0&&before.containsKey(pos(r)-16384))changed.set(c);
+            if(fresh.observed.containsKey(pos(r))||r[1]>old.heights[c]||r[3]==2&&r[1]>0&&before.containsKey(pos(r)-16384))changed.set(c);
         }
         if(changed.isEmpty())return false;
         BitSet patch=new BitSet();
@@ -470,7 +493,7 @@ final class ArchiveUpdates implements AutoCloseable {
             int m=next[r[6]],aux=r[7];
             if(catalog.unresolved.contains(m)&&!before.containsKey(pos(r)))continue;
             int[] prior=before.get(pos(r));
-            if(prior!=null&&matches(palette[prior[6]],m)){
+            if(prior!=null&&!fresh.observed.containsKey(pos(r))&&matches(palette[prior[6]],m)){
                 int original=palette[prior[6]];
                 String kind=catalog.kind(original);
                 if(kind.equals("captured")||kind.equals("rail")||kind.equals("space glass")){
