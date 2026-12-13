@@ -10,6 +10,7 @@ import static local.maimap.engine.IO.*;
 /** The coordinator owns the only JDBC connection. Immutable files precede publication. */
 final class Storage implements AutoCloseable {
     final Path site;
+    Timeline timeline;
     final Connection db;
     final Models models;
     final TreeMap<Integer,JsonObject> tiles=new TreeMap<>();
@@ -106,6 +107,7 @@ final class Storage implements AutoCloseable {
         }
         sql("DELETE FROM lods WHERE scene=?",id);
         sql("DELETE FROM scenes WHERE id=?",id);
+        if(timeline!=null&&tiles.containsKey(id))timeline.edited(0,tiles.get(id),true);
         if(t==null){tiles.remove(id);return;}
         JsonObject meta=t.metadata(),files=obj();
         for(Map.Entry<Integer,byte[]> level:t.levels.entrySet()){
@@ -116,6 +118,7 @@ final class Storage implements AutoCloseable {
             files.addProperty(""+step,blob(site,"lod-"+step,level.getValue()));
         }
         meta.add("files",files);tiles.put(id,meta);
+        if(timeline!=null)timeline.edited(0,meta,false);
     }
     JsonObject commit()throws Exception{
         List<String> pages=new ArrayList<>(),sprites=new ArrayList<>();

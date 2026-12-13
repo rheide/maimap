@@ -15,9 +15,12 @@ final class History {
     final boolean enabled,cleanup;
     final int minutes,hours,days,months;
     private Instant last;
+    final Timeline timeline;
+
 
     History(Properties p){
         enabled=flag(p,p.containsKey("historyEnabled")?"historyEnabled":"hourlyHistory",true);
+        timeline=enabled?new Timeline():null;
         cleanup=flag(p,"historyCleanup",true);
         minutes=setting(p,"snapshotIntervalMinutes",60,1,1440);
         if(1440%minutes!=0)throw new IllegalArgumentException("snapshotIntervalMinutes must divide 1440 evenly");
@@ -68,24 +71,12 @@ final class History {
         // Earlier writers used the actual first save time rather than the bucket boundary.
         boolean present=false;
         for(String date:dates)if(bucket(Instant.from(STAMP.parse(date))).equals(start)){present=true;break;}
-        if(!present){
-            JsonObject snapshot=manifest(web.site.resolve("index.html"));
-            snapshot.remove("liveUpdates");snapshot.remove("liveRevision");
-            byte[] body=gzip(bytes(JSON.toJson(snapshot)));
-            Path dest=web.history.resolve(stamp+".json.gz");
-            boolean linked=false;
-            if(!dates.isEmpty()){
-                Path previous=web.history.resolve(dates.get(dates.size()-1)+".json.gz");
-                if(Files.isRegularFile(previous,LinkOption.NOFOLLOW_LINKS)&&Files.size(previous)==body.length&&
-                   Arrays.equals(body,Files.readAllBytes(previous))){
-                    try{Files.createLink(dest,previous);linked=true;}
-                    catch(IOException|UnsupportedOperationException ignored){ /* Filesystem lacks hard links. */ }
-                }
-            }
-            if(!linked)atomic(dest,body);
+        if(!present&&timeline.capture(web.history,stamp)){
             dates.add(stamp);Collections.sort(dates);
         }
-        for(String old:expired(dates,start))Files.deleteIfExists(web.history.resolve(old+".json.gz"));
+        List<String> drop=expired(dates,start);
+        Timeline.prune(web.history,drop);
+        for(String old:drop)Files.deleteIfExists(web.history.resolve(old+".json.gz"));
         last=start;
     }
 }

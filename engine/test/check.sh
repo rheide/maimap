@@ -24,6 +24,10 @@ done
 java -Xmx512m -cp ".:$engine" local.maimap.engine.Fixture "$client"
 "${JAVA8:-java}" -Xmx256m -cp ".:$engine" local.maimap.engine.Upgrade
 java -Xmx512m -cp ".:$engine" local.maimap.engine.Upgrade "$client"
+# Exercise automatic recovery only on a disposable child with no game or web listener.
+mkdir recovery
+javac --release 8 -proc:none -cp "$root/forge/maimap.jar" -d recovery "$root/forge/RecoveryTest.java"
+(cd recovery && "${JAVA8:-java}" -Xmx96m -cp ".:$root/forge/maimap.jar" local.maimap.RecoveryTest)
 # Re-exporting the checked-in site also tests pack slicing and palette restoration.
 "${JAVA8:-java}" -Xmx256m -cp ".:$engine" local.maimap.engine.StaticExport "$root/demo" crop 1800 -13000 128
 java -Xmx256m -cp ".:$engine" local.maimap.engine.StaticExport crop second

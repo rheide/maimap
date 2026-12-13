@@ -78,7 +78,7 @@ The SQLite application ID and tables for blobs, scenes, LODs and catalog follow 
 
 * Detail marker `J` uses 15 byte planes in little-endian field order. Each row contains local X (u8), absolute Y (i32), local Z, side, width and depth or height (u8 each), local material (u32) and auxiliary data (u16).
 * Grid marker `G` is followed by tile size and stride (u8 each), then row-major cells containing Y (i32), local material plus one (u32, zero for absent) and auxiliary data (u16). Current strides are 2, 4, 8 and 16.
-* Keep asset indices stable across saves. A changed PNG gets a new digest. Snapshot manifests keep the original files reachable. The [timeline settings](README.md#live-updates-and-timeline) control retention. The surface writer waits a day before collecting unused published assets. The 1.12.2 archive writer retains old blobs even after a snapshot expires. Use a fresh directory for a complete rebake after asset changes.
+* Keep asset indices stable across saves. A changed PNG gets a new digest. Timeline versions and older snapshot manifests keep the original files reachable. The [timeline settings](README.md#live-updates-and-timeline) control retention. The surface writer waits a day before collecting unused published assets. The 1.12.2 archive writer retains old blobs even after a snapshot expires. Use a fresh directory for a complete rebake after asset changes.
 
 ### Local checks
 
@@ -130,3 +130,12 @@ Build the standalone 1.12.2 explorer on Linux with a JDK 21, Bash, curl, sha256s
 ```sh
 ./build-vanilla-explorer --output ./public-vanilla --asm /path/to/asm-debug-all-5.2.jar
 ```
+
+
+## Timeline storage and recovery
+
+The writer reconciles the published index with `snapshots/timeline.sqlite` on the first eligible interval after startup. It tracks subsequent changed tile keys in memory, including removals and refreshed overview pages. Individual tile records reference immutable assets. Each row is valid from its first timestamp up to, and excluding, its replacement. One SQLite transaction commits the versions and date together. If no descriptor changed, the timeline gains no entry. Expiration deletes closed versions only when no retained date needs them. Earlier gzip snapshots remain readable.
+
+The timeline endpoint streams the selected versions as compressed JSON in a read transaction. The writer no longer reparses the complete HTML and builds another complete JSON string for each snapshot. Hosted recovery uses the existing supervisor thread. It waits for the child process to exit, reports the exit status and retries with bounded delays. It does not monitor stalled requests or restart Minecraft.
+
+Forge tile entity capture temporarily requests the non-VBO path during the synchronous renderer call so that tessellator submissions remain observable. The original setting is restored in a finally block. An empty result gets a second attempt with the original VBO setting. MaiMap never combines the two passes. Direct GPU draws with no CPU path still require separate support.

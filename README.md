@@ -145,6 +145,8 @@ In hosted mode, use the Minecraft server console or an operator account with per
 | `/maimap unmark Glassworks Tower` | Remove a placemark by name. |
 | `/maimap cancel` | Cancel the current manual area job. Completed work stays on the map. |
 
+If the hosted map process exits unexpectedly, Minecraft logs the failure and retries after 5, 15 and 60 seconds. Ten minutes of uptime resets the retry count. Use `/maimap status` to check recovery. A deliberate stop stays stopped.
+
 Use `render X Z radius` or `fill X Z radius`. Overworld players can omit both coordinates, for example `/maimap fill 256`. The radius is 0–4,096 blocks along each axis. MaiMap processes whole tiles intersecting that square, so it can include some terrain beyond the edges.
 
 **Both commands read saved chunks only.** Wait for Minecraft to save recent edits first. Neither command generates chunks. Only one area job runs at a time. Restarting the map ends that job. To preview unexplored terrain, see [standalone pregen](#preview-unexplored-terrain-on-forge-1122).
@@ -171,14 +173,16 @@ Open **Timeline** to revisit a date or play the history at your current camera p
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `historyEnabled` | `true` | Capture the published view once per UTC interval. Turning this off leaves existing history available. |
-| `snapshotIntervalMinutes` | `60` | Minutes between snapshots. Choose a whole number that divides 1440 evenly, such as 15, 60 or 1440. |
+| `historyEnabled` | `true` | Record changes at most once per UTC interval. Turning this off leaves existing history available. |
+| `snapshotIntervalMinutes` | `60` | Minutes between checks. Choose a whole number that divides 1440 evenly, such as 15, 60 or 1440. |
 | `historyCleanup` | `true` | Automatically remove excess snapshots. Set to `false` to keep every capture. |
 | `keepHourlyHours` | `48` | Keep every capture this many hours, even with a shorter interval. |
 | `keepDailyDays` | `30` | After the first window, keep one per UTC day up to this age in days. Zero skips this tier. |
 | `keepMonthlyMonths` | `0` | Then keep one per UTC month. Zero keeps those indefinitely. A positive value expires older months by age. |
 
-Snapshots share terrain and texture files. The writer saves a compressed index under the published site's `snapshots/` directory for each interval it runs. It keeps the first available capture in each older day or month. Ages count from the present. Shortening retention can permanently remove dates on the next run. Removing snapshots from an existing 1.12.2 archive does not reclaim all of its stored assets. Snapshots preserve the rendered view only. Keep separate backups of your Minecraft save.
+The first snapshot records the map index once. Later dates store only changed map tile references, overview pages and metadata in `snapshots/timeline.sqlite`. Unchanged intervals add no date. Each map tile normally spans 128 × 128 blocks (8 × 8 Minecraft chunks). Unchanged terrain and textures are shared. Keep the map directory together when moving it.
+
+Cleanup follows the retention settings. It keeps the first available capture in each older day or month. Ages count from the present. Shortening retention can permanently remove dates on the next run. Removing snapshots from an existing 1.12.2 archive does not reclaim all of its stored assets. Snapshots preserve the rendered view only. Keep separate backups of your Minecraft save.
 
 
 ## Preview unexplored terrain on Forge 1.12.2

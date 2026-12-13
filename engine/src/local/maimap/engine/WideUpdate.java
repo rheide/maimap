@@ -85,6 +85,7 @@ final class WideUpdate {
                 next.put(key(x>>1,z>>1),best);
             }
             for(Page page:dirty.values()){
+                if(writer.app.history.enabled)writer.app.history.timeline.edited(step,page.tile,false);
                 ByteArrayOutputStream out=new ByteArrayOutputStream();
                 out.write(page.cells.array(),0,END);out.write(bytes(JSON.toJson(page.palette)));
                 page.tile.getAsJsonObject("files").addProperty(""+step,blob(writer.site,"lod-"+step,gzip(out.toByteArray())));

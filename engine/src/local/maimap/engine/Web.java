@@ -46,6 +46,7 @@ final class Web implements AutoCloseable {
                 if(name.matches(DATE+"\\.json\\.gz"))result.add(name.substring(0,20));
             }
         }
+        Timeline.dates(history,result);
         Collections.sort(result);return result;
     }
     JsonObject clock(){
@@ -117,6 +118,7 @@ final class Web implements AutoCloseable {
             else if(route.matches("timeline/"+DATE)){
                 file=history.resolve(route.substring(9)+".json.gz");
                 headers.set("Content-Encoding","gzip");
+                if(!Files.isRegularFile(file)&&Timeline.serve(history,route.substring(9),req,head))return;
             }else if(route.equals("clock.json"))body=bytes(JSON.toJson(clock()));
             else if(route.equals("players.json"))body=bytes(JSON.toJson(players()));
             else if(route.equals("places.json")){

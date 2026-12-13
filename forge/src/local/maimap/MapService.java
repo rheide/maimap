@@ -90,6 +90,9 @@ public final class MapService {
     private volatile String progress="Starting";
     private volatile boolean transitioning;
     private boolean sending;
+    private boolean retrying;
+    private volatile boolean heapFailure;
+    private static final int[] RETRY_SECONDS={5,15,60};
 
     private boolean hosted(){return options.getProperty("mode","hosted").trim().equals("hosted");}
 
@@ -104,12 +107,44 @@ public final class MapService {
         save=world;
         progress=Boolean.parseBoolean(options.getProperty("readOnly","false"))?"Read only":"Starting";
         child=null;
-        thread=background("supervisor",()->{
+        thread=background("supervisor",this::supervise);
+    }
+    private void supervise(){
+        int failures=0;
+        while(!stopping){
+            long began=System.nanoTime();
+            heapFailure=false;
+            String reason;
             try{
                 int code=run();
-                if(!stopping&&!transitioning)System.err.println("[MaiMap] Map process exited with status "+code);
-            }catch(Exception e){System.err.println("[MaiMap] Cannot start map: "+e);}
-        });
+                reason="Map process exited with status "+code;
+            }catch(Exception e){reason="Map process failed: "+e;}
+            synchronized(this){
+                if(stopping||transitioning)return;
+                if(heapFailure)reason+=" (Java heap exhausted, processMemoryMiB="+options.getProperty("processMemoryMiB","768")+")";
+                if(System.nanoTime()-began>=TimeUnit.MINUTES.toNanos(10))failures=0;
+                if(failures==RETRY_SECONDS.length||child!=null&&child.isAlive()){
+                    progress=reason+". Automatic recovery stopped. Check logs and use maimap restart.";
+                    System.err.println("[MaiMap] "+progress);
+                    return;
+                }
+                int delay=RETRY_SECONDS[failures++];
+                progress=reason+". Restart "+failures+"/"+RETRY_SECONDS.length+" in "+delay+" seconds.";
+                System.err.println("[MaiMap] "+progress);
+                retrying=true;
+                long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(delay);
+                try{
+                    while(!stopping&&!transitioning){
+                        long remaining=until-System.nanoTime();
+                        if(remaining<=0)break;
+                        TimeUnit.NANOSECONDS.timedWait(this,remaining);
+                    }
+                }catch(InterruptedException e){Thread.currentThread().interrupt();return;}
+                finally{retrying=false;}
+                if(stopping||transitioning)return;
+                progress="Restarting";
+            }
+        }
     }
 
     // Never wait on the worker, a pipe or disk from the Minecraft command thread.
@@ -123,20 +158,22 @@ public final class MapService {
         boolean running=p!=null&&p.isAlive();
         String verb=words[0].toLowerCase(Locale.ROOT);
         if(words.length==1&&verb.equals("status")){
-            if(!running)return supervisor!=null&&supervisor.isAlive()?"Starting":"Stopped. Use maimap restart.";
+            if(!running)return retrying||progress.contains("recovery stopped")?progress:
+                supervisor!=null&&supervisor.isAlive()?"Starting":"Stopped. Use maimap restart.";
             return "Running. "+progress;
         }
         if(sending)return "Sending the previous request. Try again shortly.";
         if(words.length==1&&(verb.equals("restart")||verb.equals("stop")||verb.equals("start"))){
             if(verb.equals("start")&&running)return "Map is already running.";
-            if(verb.equals("stop")&&!running)return "Map is already offline or starting.";
-            if(supervisor!=null&&supervisor.isAlive()&&!running)return "Map process is starting or stopping.";
-            transitioning=true;
+            if(verb.equals("stop")&&!running&&!retrying)return "Map is already offline or starting.";
+            if(supervisor!=null&&supervisor.isAlive()&&!running&&!retrying)return "Map process is starting or stopping.";
+            transitioning=true;notifyAll();
             background("lifecycle",()->{
                 try{
                     if(p!=null&&p.isAlive())p.getOutputStream().close();
                     if(supervisor!=null)supervisor.join();
                     synchronized(this){
+                        transitioning=false;
                         if(!stopping&&!verb.equals("stop"))launch(save);
                     }
                 }catch(Exception e){System.err.println("[MaiMap] Map process change failed: "+e);}
@@ -206,7 +243,7 @@ public final class MapService {
             // Some Prism instances ship Java 8u51, before ActiveProcessorCount.
             // Keep the CPU hint optional. Extraction still has an explicit pool limit.
             List<String> args=new ArrayList<>(Arrays.asList(java,"-Xmx"+heap+"m",
-                "-XX:+IgnoreUnrecognizedVMOptions","-XX:ActiveProcessorCount=2",
+                "-XX:+IgnoreUnrecognizedVMOptions","-XX:+ExitOnOutOfMemoryError","-XX:ActiveProcessorCount=2",
                 "-Djava.awt.headless=true","-Dorg.sqlite.tmpdir="+root,"-jar",engine.toString()));
             Collections.addAll(args,command);
             for(String key:options.stringPropertyNames())args.add(key+"="+options.getProperty(key).trim());
@@ -222,6 +259,7 @@ public final class MapService {
             if(save!=null)try(BufferedReader lines=new BufferedReader(new InputStreamReader(child.getInputStream()))){
                 String line;
                 while((line=lines.readLine())!=null){
+                    if(line.contains("OutOfMemoryError"))heapFailure=true;
                     if(line.startsWith(PROGRESS))progress=line.substring(PROGRESS.length());
                     System.out.println(line);
                 }
@@ -250,7 +288,7 @@ public final class MapService {
 
     void stop() {
         Process p;
-        synchronized(this){stopping=true;p=child;}
+        synchronized(this){stopping=true;p=child;notifyAll();}
         try {
             if(p!=null){
                 p.getOutputStream().close();

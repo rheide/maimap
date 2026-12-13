@@ -20,11 +20,15 @@
 - A trusted client can now refresh nearby models on a dedicated server through a private shared folder. The feature is optional and off by default.
 - Recheck loaded chunks after edits, on reconnect, after texture reloads and periodically for silent changes. This includes configured textures that change without a block ID or metadata change.
 - Split dense chunks into bounded batches. Publish the completed chunk together and keep previous observations where a renderer failed.
+- Capture tile renderers that can bypass the tessellator using cached vertex buffers. This restores geometry such as sloped wings when a CPU rendering path is available.
 
 See the [setup guide](README.md#refresh-configured-blocks-on-forge-1122) for capture requirements. Previously stored maps may need a fresh client visit to recover missing details.
 
 ### Performance and reliability
 
+- Store changed tile references in SQLite and stream timeline playback. Skip unchanged intervals and preserve existing snapshot files.
+- Log unexpected hosted map exits and retry up to three times without restarting Minecraft.
+- Keep finer terrain at regional desktop zoom levels while bounding the number of visible cells.
 - Reduce the client capture time budget from 1.5 to 0.85 ms per frame. Back off when the integrated server is busy. Cache block names, halve the pending batch limit, reuse texture readback memory and coalesce client notifications for neighboring chunks.
 - Refresh the map after an explicit capture even when a shared filesystem reports the same modification time. The server processes capture notifications on its journal thread.
 

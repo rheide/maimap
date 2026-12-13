@@ -1109,8 +1109,11 @@ function targetStep(){
     // geometry on ultrawide displays and at grazing camera angles as well.
     if(active.wide){
         const area=span*span*canvas.clientWidth/canvas.clientHeight/Math.sin(pitch);
-        const spacing=Math.max(3/pixels,Math.sqrt(area/(compactMobile?45000:205000)));
+        const spacing=compactMobile?Math.max(3/pixels,Math.sqrt(area/45000)):
+            Math.max(1.7/pixels,Math.sqrt(area/420000));
         for(const step of [256,128,64,32,16])if(spacing>=step/2&&active.wide[step])return step;
+        // Bridge the 16-block overview and detailed terrain without a jump to millions of cells.
+        if(!compactMobile&&area>10000000&&active.tiles[0]?.files[8])return 8;
     }
     if(active.tiles?.[0]?.files[16] && pixels<.1)return 16;
     if(active.tiles){

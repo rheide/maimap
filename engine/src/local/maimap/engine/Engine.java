@@ -133,7 +133,7 @@ public final class Engine {
             "x",center("centerX",world.spawnX)-size/2,"z",center("centerZ",world.spawnZ)-size/2);
         try(Models models=new Models(server,options.getProperty("clientJar",""),world.version);
             Storage db=new Storage(site,models,settings)){
-            store=db;
+            store=db;db.timeline=history.timeline;
             surface=new Surface(world,models);
             if(world instanceof WorldSource.Legacy)surface.samples=new RenderSamples(bridge,models);
             x=db.settings.get("x").getAsInt();z=db.settings.get("z").getAsInt();
@@ -276,6 +276,7 @@ public final class Engine {
         atomic(site.resolve(revision),patch);
         atomic(index,bytes(template.replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
         atomic(site.resolve("live-revision.json"),bytes(JSON.toJson(obj("revision",revision))));
+        if(history.enabled)history.timeline.publish(data,store.tiles.values());
         System.out.println("[MaiMap] Published "+store.tiles.size()+" tiles in "+site);
         maintain();
     }
@@ -304,8 +305,11 @@ public final class Engine {
         // Never sweep another publisher's files. Allow a day for stale browser tabs.
         Set<String> keep=new HashSet<>();
         retain(manifest(site.resolve("index.html")),keep);
-        for(String date:web.dates())
-            retain(parse(text(unzip(Files.readAllBytes(web.history.resolve(date+".json.gz"))))),keep);
+        Timeline.retain(web.history,keep);
+        if(Files.isDirectory(web.history))try(DirectoryStream<Path> snapshots=Files.newDirectoryStream(web.history,"*.json.gz")){
+            for(Path old:snapshots)if(old.getFileName().toString().matches(Web.DATE+"[.]json[.]gz"))
+                retain(parse(text(unzip(Files.readAllBytes(old)))),keep);
+        }
         long cutoff=System.currentTimeMillis()-86400000L;
         try(DirectoryStream<Path> paths=Files.newDirectoryStream(site,"*.gz")){
             for(Path p:paths){
@@ -318,11 +322,14 @@ public final class Engine {
     void retain(JsonObject data,Set<String> keep)throws IOException{
         if(!data.has("surfaceFormat"))throw new IOException("Unexpected history format");
         if(data.has("liveRevision"))keep.add(data.get("liveRevision").getAsString());
-        for(String key:new String[]{"pages","sprites"})
-            for(JsonElement v:data.getAsJsonObject("catalogFiles").getAsJsonArray(key))keep.add(v.getAsString());
+        retainCatalog(data,keep);
         for(JsonElement scene:data.getAsJsonArray("scenes"))
             for(JsonElement tile:scene.getAsJsonObject().getAsJsonArray("tiles"))
                 tile.getAsJsonObject().getAsJsonObject("files").entrySet().forEach(e->keep.add(e.getValue().getAsString()));
+    }
+    static void retainCatalog(JsonObject data,Set<String> keep){
+        for(String key:new String[]{"pages","sprites"})
+            for(JsonElement v:data.getAsJsonObject("catalogFiles").getAsJsonArray(key))keep.add(v.getAsString());
     }
     public static void main(String[] args)throws Exception{
         if(args.length>0&&args[0].equals("pregen")){

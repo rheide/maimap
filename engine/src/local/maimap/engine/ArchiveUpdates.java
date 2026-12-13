@@ -204,6 +204,7 @@ final class ArchiveUpdates implements AutoCloseable {
     }
     void publish()throws IOException{
         atomic(site.resolve("index.html"),bytes(app.template.replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
+        if(app.history.enabled)app.history.timeline.publish(data,tiles.values());
         if(data.has("liveRevision"))atomic(site.resolve("live-revision.json"),bytes(JSON.toJson(obj("revision",data.get("liveRevision")))));
     }
     void sql(String query,Object... args)throws SQLException{
@@ -303,6 +304,7 @@ final class ArchiveUpdates implements AutoCloseable {
     }
     void revision(Set<String> changed)throws Exception{
         catalog.flush();
+        if(app.history.enabled)for(String k:changed)app.history.timeline.edited(0,tiles.get(k),false);
         if(!changed.isEmpty()&&scene.has("wide"))new WideUpdate(this).refresh(changed);
         JsonObject patch=obj("tiles",delta,"catalogFiles",data.get("catalogFiles"));
         if(scene.has("wide"))patch.add("wide",scene.get("wide"));

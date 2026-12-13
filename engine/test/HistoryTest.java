@@ -3,10 +3,18 @@ package local.maimap.engine;
 import java.nio.file.*;
 import java.time.Instant;
 import java.util.*;
+import java.sql.*;
+import java.io.*;
+import com.google.gson.JsonObject;
 import static local.maimap.engine.IO.*;
 
 public class HistoryTest {
     static void check(boolean value){if(!value)throw new AssertionError();}
+    static String render(Connection c,String stamp)throws Exception{
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        Timeline.stream(c,stamp,out);
+        return JSON.toJson(parse(text(out.toByteArray())));
+    }
     public static void main(String[] args)throws Exception{
         Properties p=new Properties();
         History h=new History(p);
@@ -24,14 +32,45 @@ public class HistoryTest {
         p.setProperty("snapshotIntervalMinutes","15");
         Path dir=Files.createTempDirectory(Paths.get("."),"timeline");
         try(Web web=new Web(dir,dir,p)){
-            Files.write(dir.resolve("index.html"),bytes("<script id=\"data\" type=\"application/json\">{\"liveUpdates\":true,\"scenes\":[]}</script>"));
+            JsonObject tile=obj("x",-128,"z",0,"files",obj("1","first"));
+            JsonObject other=obj("x",0,"z",0,"files",obj("1","unchanged"));
+            JsonObject overview=obj("x",0,"z",0,"files",obj("16","overview"));
+            JsonObject manifest=obj("liveUpdates",true,"liveRevision","revision","surfaceFormat",1,
+                "catalogFiles",obj("pages",new String[]{"page"},"sprites",new String[]{"sprite"}),
+                "scenes",new Object[]{obj("wide",obj("16",new Object[]{overview}))});
+            List<JsonObject> tiles=new ArrayList<>(Arrays.asList(tile,other));
             h=new History(p);
+            h.timeline.publish(manifest,tiles);
             h.capture(web,now);
-            new History(p).capture(web,now.plusSeconds(60));
+            String first=web.dates().get(0);
             h.capture(web,now.plusSeconds(900));
-            check(web.dates().equals(Arrays.asList("2026-12-12T12-30-00Z","2026-12-12T12-45-00Z")));
-            for(String date:web.dates())
-                check(!parse(text(unzip(Files.readAllBytes(web.history.resolve(date+".json.gz"))))).has("liveUpdates"));
+            check(web.dates().size()==1);
+            h=new History(p);
+            h.timeline.publish(manifest,tiles);
+            h.capture(web,now.plusSeconds(1800));
+            check(web.dates().size()==1);
+            tile.getAsJsonObject("files").addProperty("1","updated");
+            h.timeline.edited(0,tile,false);
+            h.timeline.publish(manifest,tiles);
+            h.capture(web,now.plusSeconds(2700));
+            check(web.dates().size()==2);
+            String second=web.dates().get(1);
+            try(Connection c=DriverManager.getConnection("jdbc:sqlite:"+web.history.resolve("timeline.sqlite"));
+                Statement st=c.createStatement()){
+                try(ResultSet result=st.executeQuery("SELECT count(*) FROM versions")){
+                    check(result.next()&&result.getInt(1)==5);
+                }
+                check(render(c,first).contains("first")&&!render(c,first).contains("liveUpdates"));
+                check(render(c,second).contains("updated")&&render(c,second).contains("overview"));
+                Timeline.prune(web.history,Collections.singletonList(first));
+                check(render(c,second).contains("unchanged"));
+                Set<String> keep=new HashSet<>();Timeline.retain(web.history,keep);
+                check(!keep.contains("first")&&keep.containsAll(Arrays.asList("updated","page","sprite","overview")));
+                h.timeline.edited(0,tile,true);tiles.remove(tile);
+                h.timeline.publish(manifest,tiles);
+                h.capture(web,now.plusSeconds(3600));
+                check(!render(c,web.dates().get(1)).contains("updated")&&render(c,second).contains("updated"));
+            }
             p.setProperty("hourlyHistory","false");
             check(!new History(p).enabled);
             p.setProperty("historyEnabled","false");

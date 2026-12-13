@@ -33,13 +33,26 @@ final class SpecialQuads extends WorldVertexBufferUploader {
             throws ReflectiveOperationException, IOException {
         TileEntityRendererDispatcher dispatcher=TileEntityRendererDispatcher.instance;
         if(tile==null || dispatcher.getRenderer(tile)==null)return Collections.emptyList();
+        List<Object> faces=recordTile(mc,tile,terrain,textures,false);
+        // Some renderers submit geometry only on the normal client path.
+        // Never combine passes: that would duplicate translucent faces.
+        if(faces.isEmpty()&&mc.gameSettings.useVbo)return recordTile(mc,tile,terrain,textures,true);
+        return faces;
+    }
+    private static List<Object> recordTile(Minecraft mc,TileEntity tile,WorldQuads terrain,Set<String> textures,boolean useVbo)
+            throws ReflectiveOperationException, IOException {
+        TileEntityRendererDispatcher dispatcher=TileEntityRendererDispatcher.instance;
         Tessellator tess=Tessellator.getInstance();
         Field uploader=WorldQuads.field(Tessellator.class,"vboUploader","field_178182_b");
         Object original=uploader.get(tess);
         SpecialQuads recorder=new SpecialQuads(mc,terrain,textures);
         int mode=GlStateManager.glGetInteger(0x0BA0);
         GlStateManager.matrixMode(0x1700);GlStateManager.pushMatrix();GlStateManager.loadIdentity();
+        // A cached VBO can draw without ever visiting the tessellator. Ask for
+        // the ordinary CPU vertex path during this render-thread call only.
+        boolean vbo=mc.gameSettings.useVbo;
         try {
+            mc.gameSettings.useVbo=useVbo;
             uploader.set(tess,recorder);
             int previous=MinecraftForgeClient.getRenderPass();
             try {
@@ -50,6 +63,7 @@ final class SpecialQuads extends WorldVertexBufferUploader {
             } finally { ForgeHooksClient.setRenderPass(previous); }
         }catch(UncheckedIOException error){throw error.getCause();}
         finally{
+            mc.gameSettings.useVbo=vbo;
             uploader.set(tess,original);
             GlStateManager.matrixMode(0x1700);GlStateManager.popMatrix();GlStateManager.matrixMode(mode);
         }
