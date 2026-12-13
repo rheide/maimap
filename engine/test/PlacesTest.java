@@ -1,0 +1,47 @@
+package local.maimap.engine;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import static local.maimap.engine.IO.*;
+import static local.maimap.engine.Anvil.Tag;
+
+public final class PlacesTest {
+    static String encode(String name){return Base64.getEncoder().encodeToString(bytes(name));}
+    static void check(boolean ok){if(!ok)throw new AssertionError();}
+    public static void main(String[] args)throws Exception{
+        Path dir=Files.createTempDirectory(Paths.get("."),"places");
+        Places marks=new Places(dir);
+        String name=encode("North <Station>");
+        check(marks.apply("mark "+name+" 1 70 -3").startsWith("Added"));
+        check(new Places(dir).apply("mark "+encode("north <Station>")+" 1 82 -4").startsWith("Moved"));
+        try{marks.apply("mark "+name+" 1 2 30000001");throw new AssertionError();}
+        catch(IOException expected){}
+        check(text(Files.readAllBytes(marks.file)).contains("\"y\":82"));
+        marks.apply("unmark "+name);
+        check(text(Files.readAllBytes(marks.file)).equals("[]"));
+
+        Tag start=new Tag(),a=new Tag(),b=new Tag();
+        start.put("ChunkX",-1);start.put("ChunkZ",2);
+        a.put("BB",new int[]{-11,30,32,-1,40,43});
+        b.put("BB",new int[]{-6,40,44,2,50,52});
+        start.put("Children",Arrays.asList(a,b));
+        Structures.Point p=Structures.point("Village",start);
+        check(p.x==-5&&p.y==40&&p.z==42);
+        p.predicted=true;
+        ByteArrayOutputStream buf=new ByteArrayOutputStream();
+        DataOutputStream out=new DataOutputStream(buf);
+        byte[] body=bytes(JSON.toJson(Collections.singletonList(p)));
+        out.writeByte(2);out.writeInt(body.length);out.write(body);
+        Structures index=new Structures(dir);
+        Predictions.readStructures(new DataInputStream(new ByteArrayInputStream(buf.toByteArray())),index);
+        check(index.points.get(p.key()).predicted);
+        start.put("BB",new int[]{-4,60,32,2,70,48});
+        index.add(Structures.point("Village",start));index.add(p);
+        index.publish();
+        Structures restored=new Structures(dir);restored.restore();
+        check(restored.points.size()==1&&!restored.points.get(p.key()).predicted&&restored.points.get(p.key()).y==65);
+        start.put("id","INVALID");check(Structures.point("Village",start)==null);
+        System.out.println("Placemark and structure tests passed");
+    }
+}

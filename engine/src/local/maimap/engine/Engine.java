@@ -19,6 +19,8 @@ public final class Engine {
     long retryMaintenance;
     final Web web;
     final ExecutorService pool;
+    final Places places;
+    Structures structures;
     final AreaRender areas=new AreaRender();
     final CountDownLatch stop=new CountDownLatch(1);
     final String template;
@@ -51,6 +53,7 @@ public final class Engine {
         if(workers<1||workers>2)throw new IOException("workers must be 1 or 2");
         live=Boolean.parseBoolean(options.getProperty("liveUpdates","true"));
         history=new History(options);
+        places=new Places(site);
         nearby=new Nearby(this);
         template=template();
         pool=Executors.newFixedThreadPool(workers);
@@ -89,74 +92,89 @@ public final class Engine {
                     if(!Boolean.parseBoolean(options.getProperty("waitForSave","false")))throw new IOException("No save in "+save);
                     if(stop.await(1,TimeUnit.SECONDS))return;
                 }
-                WorldSource world=WorldSource.open(save);
-                if(world instanceof WorldSource.Legacy)try{
-                    predictions=new Predictions(this,(WorldSource.Legacy)world);
-                }catch(IOException e){
-                    if(drain)throw e;
-                    System.err.println("[MaiMap] Prediction queue unavailable: "+e);
-                }
-                if(drain&&predictions==null)throw new IOException("Unsupported prediction target");
-                if(Files.exists(index)){
-                    JsonObject existing=manifest(index);
-                    if(existing.has("staticDemo"))throw new IOException("Cannot write to a static export");
-                    if(!existing.has("surfaceFormat")){
-                        try(ArchiveUpdates updater=new ArchiveUpdates(this,world,existing)){
-                            updater.run();
-                        }
-                        return;
-                    }
-                }
-                size=Integer.parseInt(options.getProperty("size","512"));
-                if(size<1||size>65536)throw new IOException("Invalid map size");
-                JsonObject settings=obj("world",hex(hash(bytes(save.toString()))),"size",size,
-                    "x",center("centerX",world.spawnX)-size/2,"z",center("centerZ",world.spawnZ)-size/2);
-                try(Models models=new Models(server,options.getProperty("clientJar",""),world.version);
-                    Storage db=new Storage(site,models,settings)){
-                    store=db;
-                    surface=new Surface(world,models);
-                    if(world instanceof WorldSource.Legacy)surface.samples=new RenderSamples(bridge,models);
-                    x=db.settings.get("x").getAsInt();z=db.settings.get("z").getAsInt();
-                    size=db.settings.get("size").getAsInt();cols=(size+127)/128;
-                    nearby.index();
-                    if(drain){
-                        db.settings.addProperty("built",true);
-                        while(stop.getCount()!=0&&predictions.consume()){}
-                        return;
-                    }
-                    boolean packChanged=models.registry!=null&&!models.registry.version.equals(str(db.settings,"modelPack",""));
-                    if(db.settings.has("built")&&surface.samples!=null&&(!db.settings.has("rendererV2")||packChanged)){
-                        render(new LinkedHashSet<>(db.tiles.keySet()));
-                        if(stop.getCount()==0)return;
-                    }
-                    if(!db.settings.has("built")){
-                        // A full render supersedes older journal entries. Retain concurrent saves.
-                        Path journal=bridge.resolve("updates.tsv");
-                        if(Files.exists(journal))db.settings.addProperty("cursor",Files.size(journal));
-                        Set<Integer> all=new LinkedHashSet<>();
-                        for(int i=0;i<cols*cols;i++)all.add(i);
-                        render(all);
-                        if(stop.getCount()==0)return;
-                        db.settings.addProperty("built",true);
-                    }
-                    if(models.registry!=null)db.settings.addProperty("modelPack",models.registry.version);
-                    db.settings.addProperty("rendererV2",true);
-                    publish();
-                    areas.ready();
-                    while(!stop.await(areas.pending()?100:2000,TimeUnit.MILLISECONDS)){
-                        areas.batch(this,null);
-                        if(predictions!=null)predictions.consume();
-                        try{
-                            if(live){poll();nearby.expand();}
-                            maintain();
-                        }catch(IOException e){
-                            // Never advance the durable journal cursor on an incomplete region read.
-                            System.err.println("[MaiMap] Will retry: "+e);
-                        }
-                    }
-                }
+                try{runWriter(index);}finally{places.flush();}
             }
         }finally{pool.shutdownNow();}
+    }
+    private void runWriter(Path index)throws Exception{
+        WorldSource world=WorldSource.open(save);
+        if(Boolean.parseBoolean(options.getProperty("structureLayers","true"))){
+            try{
+                structures=new Structures(site);
+                structures.restore();
+                if(world instanceof WorldSource.Legacy)structures.scan(save);
+                else{world.structures=structures;structures.next=Long.MAX_VALUE;}
+                structures.publish();
+            }catch(IOException|RuntimeException e){
+                structures=null;world.structures=null;
+                System.err.println("[MaiMap] Structure index unavailable: "+e);
+            }
+        }
+        if(world instanceof WorldSource.Legacy)try{
+            predictions=new Predictions(this,(WorldSource.Legacy)world);
+        }catch(IOException e){
+            if(drain)throw e;
+            System.err.println("[MaiMap] Prediction queue unavailable: "+e);
+        }
+        if(drain&&predictions==null)throw new IOException("Unsupported prediction target");
+        if(Files.exists(index)){
+            JsonObject existing=manifest(index);
+            if(existing.has("staticDemo"))throw new IOException("Cannot write to a static export");
+            if(!existing.has("surfaceFormat")){
+                try(ArchiveUpdates updater=new ArchiveUpdates(this,world,existing)){
+                    updater.run();
+                }
+                return;
+            }
+        }
+        size=Integer.parseInt(options.getProperty("size","512"));
+        if(size<1||size>65536)throw new IOException("Invalid map size");
+        JsonObject settings=obj("world",hex(hash(bytes(save.toString()))),"size",size,
+            "x",center("centerX",world.spawnX)-size/2,"z",center("centerZ",world.spawnZ)-size/2);
+        try(Models models=new Models(server,options.getProperty("clientJar",""),world.version);
+            Storage db=new Storage(site,models,settings)){
+            store=db;
+            surface=new Surface(world,models);
+            if(world instanceof WorldSource.Legacy)surface.samples=new RenderSamples(bridge,models);
+            x=db.settings.get("x").getAsInt();z=db.settings.get("z").getAsInt();
+            size=db.settings.get("size").getAsInt();cols=(size+127)/128;
+            nearby.index();
+            if(drain){
+                db.settings.addProperty("built",true);
+                while(stop.getCount()!=0&&predictions.consume()){}
+                return;
+            }
+            boolean packChanged=models.registry!=null&&!models.registry.version.equals(str(db.settings,"modelPack",""));
+            if(db.settings.has("built")&&surface.samples!=null&&(!db.settings.has("rendererV2")||packChanged)){
+                render(new LinkedHashSet<>(db.tiles.keySet()));
+                if(stop.getCount()==0)return;
+            }
+            if(!db.settings.has("built")){
+                // A full render supersedes older journal entries. Retain concurrent saves.
+                Path journal=bridge.resolve("updates.tsv");
+                if(Files.exists(journal))db.settings.addProperty("cursor",Files.size(journal));
+                Set<Integer> all=new LinkedHashSet<>();
+                for(int i=0;i<cols*cols;i++)all.add(i);
+                render(all);
+                if(stop.getCount()==0)return;
+                db.settings.addProperty("built",true);
+            }
+            if(models.registry!=null)db.settings.addProperty("modelPack",models.registry.version);
+            db.settings.addProperty("rendererV2",true);
+            publish();
+            areas.ready();
+            while(!stop.await(areas.pending()?100:2000,TimeUnit.MILLISECONDS)){
+                areas.batch(this,null);
+                if(predictions!=null)predictions.consume();
+                try{
+                    if(live){poll();nearby.expand();}
+                    maintain();
+                }catch(IOException e){
+                    // Never advance the durable journal cursor on an incomplete region read.
+                    System.err.println("[MaiMap] Will retry: "+e);
+                }
+            }
+        }
     }
     void render(Set<Integer> ids)throws Exception{
         Iterator<Integer> it=ids.iterator();
@@ -260,7 +278,15 @@ public final class Engine {
         System.out.println("[MaiMap] Published "+store.tiles.size()+" tiles in "+site);
         maintain();
     }
+    void overlays(){
+        places.flush();
+        if(structures!=null)try{
+            structures.scan(save);
+            structures.publish();
+        }catch(IOException e){System.err.println("[MaiMap] Structure index: "+e);}
+    }
     void maintain(){
+        overlays();
         if(store!=null&&store.tiles.isEmpty())return;
         Instant now=Instant.now();
         if(now.getEpochSecond()<retryMaintenance)return;
@@ -310,7 +336,10 @@ public final class Engine {
         Thread pipe=new Thread(()->{
             try(BufferedReader input=new BufferedReader(new InputStreamReader(System.in,java.nio.charset.StandardCharsets.US_ASCII))){
                 String line;
-                while((line=input.readLine())!=null)engine.areas.request(line);
+                while((line=input.readLine())!=null){
+                    if(line.startsWith("mark ")||line.startsWith("unmark "))engine.places.request(line);
+                    else engine.areas.request(line);
+                }
             }
             catch(IOException ignored){}
             finally{engine.stop.countDown();}

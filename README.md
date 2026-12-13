@@ -105,6 +105,7 @@ MaiMap creates `config/maimap.properties` if absent. Restart Minecraft or reopen
 | `playerRadius` | `8` | With live updates, fill missing saved terrain within eight chunks of each overworld player, including outside the initial square. Set to 0 to disable or choose 1–32. |
 | `liveUpdates`, `bridgeDir` | `true`, `maimap-bridge` | Follows saved changes. Unexplored chunks stay blank unless you run pregen. |
 | `workers`, `processMemoryMiB` | `1`, `768` | One extraction worker. Up to two workers share this Java heap limit. |
+| `structureLayers` | `true` | Publish indexed structure locations to anyone with viewer access. Set to `false` to hide them. |
 | `playersUrl` | empty | Player markers are off. |
 
 In singleplayer, open the viewer at the address in the log (default `http://127.0.0.1:8139/`) on the same computer while the world is open. Look for `[MaiMap]` in the instance’s `logs/latest.log` for the exact map folder, listening address and startup errors. The default database is `maimap/singleplayer/<save-key>/overworld.sqlite` and the viewer files are in the adjacent `overworld/` folder. Moving or renaming the save gives it a new key. To change bounds, choose a fresh `dataDir`. For an existing 1.12.2 map, set `dataDir` to the directory containing `index.html`. Keep its matching SQLite archive and sidecars alongside it. The Java writer updates the published tiles in place. Use `readOnly=true` only when you want a viewer without updates.
@@ -121,11 +122,24 @@ In hosted mode, use the Minecraft server console or an operator account with per
 | `/maimap start` | Start the stopped map and resume following saved changes if live updates are enabled. |
 | `/maimap render 1800 -13000 256` | Rebuild existing map tiles and fill gaps around overworld X 1800, Z −13000. |
 | `/maimap fill 1800 -13000 256` | Add missing saved terrain. Skip fully mapped tiles. |
+| `/maimap mark Glassworks Tower` | Save your current overworld position. |
+| `/maimap markat 1800 94 -13000 Glassworks Tower` | Save an explicit X Y Z position from the console or in game. |
+| `/maimap unmark Glassworks Tower` | Remove a placemark by name. |
 | `/maimap cancel` | Cancel the current manual area job. Completed work stays on the map. |
 
 Use `render X Z radius` or `fill X Z radius`. Overworld players can omit both coordinates, for example `/maimap fill 256`. The radius is 0–4,096 blocks along each axis. MaiMap processes whole tiles intersecting that square, so it can include some terrain beyond the edges.
 
 **Both commands read saved chunks only.** Wait for Minecraft to save recent edits first. Neither command generates chunks. Only one area job runs at a time. Restarting the map ends that job. To preview unexplored terrain, see [standalone pregen](#preview-unexplored-terrain-on-forge-1122).
+
+## Places and coordinates
+
+Open **Places** on the live map, type part of a placemark name and select a result or press Enter to fly there. Reusing a name moves the pin. Names ignore case and can include spaces. Anyone with map access can see the names and coordinates. The viewer checks for changes every five seconds.
+
+Select individual structure layers in **Places**. They start hidden. Forge 1.12.2 reads saved village, stronghold, temple, monument, mansion and mineshaft records. New standalone pregen runs also record seed predictions where available. Dashed pins distinguish predictions until saved records take precedence. NeoForge indexes saved structure starts as it reads chunks. Pins mark structure centers, which can differ from entrances. Coverage depends on available records. Opening a layer never generates chunks.
+
+The current map stores these overlays in `places.json` and `structures.json.gz` in the map directory. Timeline views and static exports omit them.
+
+Move the mouse over terrain to see X, Y and Z in the footer. The reading follows the visible surface. **≈** indicates simplified terrain. Zoom in for block detail.
 
 ## Live updates and timeline
 

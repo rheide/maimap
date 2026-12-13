@@ -862,6 +862,7 @@ function settle(){
     requestDraw();
 }
 function interact(){
+    cursorLabel='';
     moving=true;
     if(data.seedMode&&active)queueSeedChunks();
     else if(active?.tiles&&window.maimapDistrict)window.maimapDistrict.update();
@@ -1001,6 +1002,8 @@ function draw(){
     const sy=span/2,sx=sy*width/height,reach=Math.max(600,active.size*1.5,data.publicVanilla?span*8:0);
     const screenProjection=matrix(az,pitch,target,sx,sy,reach);
     positionPlayers(screenProjection);
+    positionPlaces(screenProjection);
+    queueCursor();
     if(hit){displayPixels(...hit,width,height);updateCameraLabels();return}
     const nextSun=matrix(radians(180-sunBearing),radians(Math.max(1,sunAltitude)),frameMesh.sunCenter??[active.size/2,active.height,active.size/2],frameMesh.sunRadius??active.size,frameMesh.sunRadius??active.size,frameMesh.sunRadius?frameMesh.sunRadius*2:300);
     gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND);
@@ -1045,7 +1048,7 @@ function draw(){
     updateCameraLabels();
 }
 function updateCameraLabels(){
-    el('coords').textContent='X '+Math.round(active.x+target[0])+'   /   Z '+Math.round(active.z+target[2]);
+    showCoords();
     const heading=((Math.round(az*180/Math.PI)%360)+360)%360;
     el('compass').textContent='View from '+['S','SE','E','NE','N','NW','W','SW'][Math.round(heading/45)%8]+' · '+Math.round(pitch*180/Math.PI)+'° · '+(activeStep===-1?'Full structural detail':activeStep===1?(active.tiles?'Full detail nearby':'Full detail'):activeStep+'-block grid');
 }
@@ -1799,7 +1802,7 @@ function pan(dx,dy){
     target[0]+=scale*(-dx*Math.cos(az)-dy*Math.sin(az)/Math.sin(pitch));
     target[2]+=scale*(dx*Math.sin(az)-dy*Math.cos(az)/Math.sin(pitch));
 }
-// Pick once at gesture start. The 1-pixel pass uses the visible geometry,
+// The 1-pixel pass uses the visible geometry,
 // including cutouts and translucent surfaces, without retaining a CPU mesh.
 let pickBuffer, orbitAnchor;
 function surfaceDepth(center){
@@ -1814,7 +1817,8 @@ function surfaceDepth(center){
         }
         gl.bindRenderbuffer(gl.RENDERBUFFER,null);
     }else gl.bindFramebuffer(gl.FRAMEBUFFER,pickBuffer);
-    const reach=Math.max(600,active.size*1.5),radius=span/(2*canvas.clientHeight);
+    const height=Math.max(Math.abs(center[1]-(active.minY??-64)),Math.abs(center[1]-(active.maxY??320)));
+    const reach=Math.max(600,(height+128)/Math.sin(pitch)),radius=span/(2*canvas.clientHeight);
     const projection=matrix(az,pitch,center,radius,radius,reach);
     const pixel=new Uint8Array(4);
     gl.viewport(0,0,1,1);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND);
@@ -1835,12 +1839,14 @@ function surfaceDepth(center){
     const distance=(pixel[0]*65536+pixel[1]*256+pixel[2])/16777215;
     return pixel[3]?(1-2*distance)*reach:null;
 }
-function beginOrbit(pointer,x,y){
+function beginOrbit(pointer,x,y,requireHit=false){
     const bounds=canvas.getBoundingClientRect(),scale=span/bounds.height;
     const u=(x-bounds.left-bounds.width/2)*scale,v=(bounds.top+bounds.height/2-y)*scale;
     const a=Math.sin(az),b=Math.cos(az),s=Math.sin(pitch),c=Math.cos(pitch);
     const center=[target[0]+b*u-a*s*v,target[1]+c*v,target[2]-a*u-b*s*v];
-    const distance=surfaceDepth(center)??(-v*c/s);
+    const hit=surfaceDepth(center);
+    if(requireHit&&hit===null)return null;
+    const distance=hit??(-v*c/s);
     return {pointer,u,v,point:[center[0]+a*c*distance,center[1]+s*distance,center[2]+b*c*distance]};
 }
 function orbit(dx,dy,anchor){
@@ -1853,6 +1859,33 @@ function orbit(dx,dy,anchor){
 }
 
 const pointers=new Map();
+// Reuse orbit picking, throttling synchronous GPU reads during pointer motion.
+let cursor=null,cursorTimer=0,lastPick=0,cursorLabel='';
+function showCoords(){
+    if(active&&target)el('coords').textContent=cursorLabel||'Center X '+Math.round(active.x+target[0])+'   /   Z '+Math.round(active.z+target[2]);
+}
+function queueCursor(){
+    if(!cursor||cursorTimer||moving||pointers.size||!mesh)return;
+    cursorTimer=setTimeout(()=>{
+        cursorTimer=0;
+        if(!cursor||!active||!mesh||moving||pointers.size||document.hidden)return;
+        lastPick=performance.now();
+        const hit=beginOrbit(null,...cursor,true);
+        cursorLabel='No terrain';
+        if(hit){
+            // Step just inside the face so a block's upper face gives its own Y.
+            const [x,y,z]=hit.point,d=.005*Math.cos(pitch);
+            const bx=Math.floor(active.x+x-d*Math.sin(az)),by=Math.floor(y-.005*Math.sin(pitch)),bz=Math.floor(active.z+z-d*Math.cos(az));
+            cursorLabel=(activeStep===1&&!coverageStep?'Block ':'≈ ')+'X '+bx+'   Y '+by+'   Z '+bz;
+        }
+        showCoords();
+    },Math.max(0,90+lastPick-performance.now()));
+}
+canvas.addEventListener('pointermove',e=>{
+    if(e.pointerType!=='touch'){cursor=[e.clientX,e.clientY];queueCursor()}
+});
+canvas.addEventListener('pointerleave',()=>{cursor=null;cursorLabel='';showCoords()});
+
 canvas.onpointerdown=e=>{
     canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY]);
     orbitAnchor=active&&pointers.size===1&&(e.button===2||e.shiftKey)?beginOrbit(e.pointerId,e.clientX,e.clientY):null;
@@ -1957,6 +1990,128 @@ el('sun-follow-label').hidden=!canFollowSun;el('sun-follow').checked=canFollowSu
 el('sun-follow').onchange=()=>{configureSun();syncCameraUrl()};
 el('shadow').onclick=()=>{shadows=!shadows;el('shadow').setAttribute('aria-pressed',shadows);requestDraw()};
 window.addEventListener('resize',()=>{requestDraw();if(active)loadScene(true).catch(fail)});
+// Keep overlay changes independent of terrain and the rendered-view cache.
+const placesPanel=el('places'),searchPlaces=el('find-place'),showMarks=el('show-marks');
+const placeLayers=new Set(),pinPool=[];
+let marks=[],structures=[],shownPlaces=[],lastPlaces='',lastStructures='',structureCheck=0;
+function refreshPins(){
+    shownPlaces=showMarks.checked?marks.slice():[];
+    for(const p of structures)if(placeLayers.has(p.type))shownPlaces.push(p);
+    if(active&&target){
+        const sy=span/2;
+        positionPlaces(matrix(az,pitch,target,sy*canvas.clientWidth/canvas.clientHeight,sy,Math.max(600,active.size*1.5)));
+    }
+}
+function positionPlaces(m){
+    if(!shownPlaces.length&&!pinPool.length)return;
+    let used=0;
+    const occupied=new Set(),w=canvas.clientWidth,h=canvas.clientHeight;
+    for(const p of shownPlaces){
+        const x=p.x+.5-active.x,y=p.y+1,z=p.z+.5-active.z;
+        const u=m[0]*x+m[4]*y+m[8]*z+m[12],v=m[1]*x+m[5]*y+m[9]*z+m[13];
+        if(Math.abs(u)>1||Math.abs(v)>1)continue;
+        const px=(1+u)*w/2,py=(1-v)*h/2;
+        const col=Math.floor(px/75),row=Math.floor(py/20);
+        if(occupied.has(row*65536+col))continue;
+        for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)occupied.add((row+i)*65536+col+j);
+        if(!pinPool[used]){
+            const pin=document.createElement('div');
+            pin.append(document.createElement('span'));el('map-pins').append(pin);pinPool.push(pin);
+        }
+        const pin=pinPool[used++];
+        if(pin.place!==p){
+            pin.place=p;
+            pin.className='place-pin'+(p.type?' structure':'')+(p.predicted?' predicted':'');
+            pin.firstChild.textContent=p.type?structureName(p.type)+(p.predicted?' · Seed':''):p.name;
+        }
+        pin.hidden=false;pin.style.left=px+'px';pin.style.top=py+'px';
+        if(used>=120)break;
+    }
+    for(let i=used;i<pinPool.length;i++)pinPool[i].hidden=true;
+}
+function goToPlace(p){
+    if(!active)return;
+    el('player-follow').value='';
+    showMarks.checked=true;
+    marks=[p,...marks.filter(other=>p!==other)];
+    placesPanel.open=false;
+    target=[p.x+.5-active.x,p.y+1,p.z+.5-active.z];
+    span=Math.min(160,span);
+    coverageStep=0;refreshPins();interact();syncCameraUrl();
+}
+function showResults(){
+    const list=el('place-list'),q=searchPlaces.value.trim().toLowerCase();
+    list.replaceChildren();
+    el('mark-count').textContent=marks.length;
+    const matches=marks.filter(p=>p.name.toLowerCase().includes(q))
+        .sort((a,b)=>Number(b.name.toLowerCase()===q)-Number(a.name.toLowerCase()===q)||a.name.localeCompare(b.name));
+    for(const p of matches.slice(0,60)){
+        const button=document.createElement('button'),coords=document.createElement('small');
+        button.textContent=p.name;
+        coords.textContent='X '+p.x+'    Y '+p.y+'    Z '+p.z;
+        button.append(coords);button.onclick=()=>goToPlace(p);list.append(button);
+    }
+    if(!matches.length||matches.length>60){
+        const info=document.createElement('small');
+        info.textContent=matches.length?'Showing 60 results. Refine your search.':marks.length?'No matching placemarks.':'No placemarks yet.';
+        list.append(info);
+    }
+}
+function structureName(type){
+    return type.replace(/^minecraft:/,'').replaceAll('_',' ').replace(/\b[a-z]/g,c=>c.toUpperCase());
+}
+function showLayers(){
+    const list=el('structure-types'),counts=new Map();
+    list.replaceChildren();
+    for(const p of structures)counts.set(p.type,(counts.get(p.type)||0)+1);
+    for(const type of [...counts.keys()].sort()){
+        const label=document.createElement('label'),input=document.createElement('input'),n=document.createElement('small');
+        label.className='place-toggle';input.type='checkbox';input.checked=placeLayers.has(type);
+        input.onchange=()=>{if(input.checked)placeLayers.add(type);else placeLayers.delete(type);refreshPins()};
+        n.textContent=counts.get(type).toLocaleString();
+        label.append(input,document.createTextNode(structureName(type)),n);list.append(label);
+    }
+    el('structure-note').textContent=!counts.size?'No structure locations indexed.':
+        structures.some(p=>p.predicted)?'Dashed pins show seed predictions.':'Pins show structure centers.';
+}
+let loadingPlaces=false;
+async function pollPlaces(){
+    if(loadingPlaces||document.hidden)return;
+    loadingPlaces=true;
+    try{
+        const res=await fetch('places.json',{cache:'no-store'});
+        if(res.ok){
+            const text=await res.text();
+            if(text!==lastPlaces){
+                marks=JSON.parse(text);lastPlaces=text;showResults();refreshPins();
+            }
+        }
+        if((placesPanel.open||placeLayers.size)&&Date.now()>=structureCheck){
+            structureCheck=Date.now()+60000;
+            const res=await fetch('structures.json',{cache:'no-store'});
+            if(!res.ok){el('structure-note').textContent='Structure layers unavailable.';return}
+            const text=await res.text();
+            if(text!==lastStructures){
+                structures=JSON.parse(text);lastStructures=text;showLayers();refreshPins();
+            }
+        }
+    }catch{structureCheck=0;el('structure-note').textContent='Could not refresh locations.'}
+    finally{loadingPlaces=false}
+}
+function initPlaces(){
+    placesPanel.hidden=false;
+    placesPanel.ontoggle=()=>{if(placesPanel.open){searchPlaces.focus();pollPlaces()}};
+    showMarks.onchange=refreshPins;
+    searchPlaces.oninput=showResults;
+    placesPanel.onkeydown=e=>{
+        if(e.key==='Escape')placesPanel.open=false;
+        if(e.target===searchPlaces&&e.key==='Enter')el('place-list').querySelector('button')?.click();
+    };
+    pollPlaces();setInterval(pollPlaces,5000);
+    document.addEventListener('visibilitychange',pollPlaces);
+}
+
+
 let players=[],playerPollBusy=false;
 const playerPins=new Map();
 function positionPlayers(m){
@@ -2140,6 +2295,7 @@ async function init(){
             document.addEventListener('visibilitychange',checkLiveTiles);
         }
         const opening=loadScene();
+        if(canFollowSun)initPlaces();
         if(!captureDate && canFollowSun && data.liveUpdates){
             el('player-follow').onchange=followPlayer;el('player-visible').onchange=requestDraw;
             pollPlayers();setInterval(pollPlayers,2000);

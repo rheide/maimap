@@ -366,6 +366,7 @@ final class ArchiveUpdates implements AutoCloseable {
             db.commit();
         }
         publish();
+        app.overlays();
         Predictions.finish(file);
         return true;
     }

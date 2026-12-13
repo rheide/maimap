@@ -58,6 +58,29 @@ final class Anvil {
             default:throw new IOException("Bad NBT type "+type);
         }
     }
+    // Some Forge feature lists exceed the per-chunk NBT budget. Decode and
+    // discard one start at a time, retaining no inventories or piece data.
+    static void features(Path path,java.util.function.Consumer<Tag> consume)throws IOException{
+        try(InputStream src=Files.newInputStream(path); GZIPInputStream gz=new GZIPInputStream(src)){
+            Anvil n=new Anvil(gz);
+            if(n.in.readUnsignedByte()!=10)throw new IOException("Expected root tag");
+            n.in.readUTF();
+            n.features(0,consume);
+            if(n.in.read()!=-1)throw new IOException("Trailing NBT");
+        }
+    }
+    private void features(int depth,java.util.function.Consumer<Tag> consume)throws IOException{
+        int type;
+        while((type=in.readUnsignedByte())!=0){
+            String name=in.readUTF();
+            if(depth==2){
+                count=0;
+                Object start=value(type,0);
+                if(start instanceof Tag)consume.accept((Tag)start);
+            }else if(type==10&&name.equals(depth==0?"data":"Features"))features(depth+1,consume);
+            else value(type,0);
+        }
+    }
     static Tag level(Path save)throws IOException{
         try(InputStream in=Files.newInputStream(save.resolve("level.dat"))){return read(new GZIPInputStream(in));}
     }

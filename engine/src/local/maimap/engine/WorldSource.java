@@ -10,6 +10,7 @@ import local.maimap.engine.Anvil.Tag;
 abstract class WorldSource {
     final Path path;
     Path original;
+    Structures structures;
     final int spawnX,spawnZ;
     final String version;
     final int bottom,top;
@@ -68,6 +69,7 @@ abstract class WorldSource {
         if(t.containsKey("Level"))t=t.tag("Level");
         if(t.number("xPos",Integer.MIN_VALUE)!=x||t.number("zPos",Integer.MIN_VALUE)!=z)
             throw new IOException("Wrong coordinates at "+x+","+z);
+        if(structures!=null)structures.chunk(t);
         return decode(t);
     }
     abstract Chunk decode(Tag t)throws IOException;

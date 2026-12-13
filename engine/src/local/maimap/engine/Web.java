@@ -119,6 +119,13 @@ final class Web implements AutoCloseable {
                 headers.set("Content-Encoding","gzip");
             }else if(route.equals("clock.json"))body=bytes(JSON.toJson(clock()));
             else if(route.equals("players.json"))body=bytes(JSON.toJson(players()));
+            else if(route.equals("places.json")){
+                if(Files.isRegularFile(site.resolve(route),LinkOption.NOFOLLOW_LINKS))file=site.resolve(route);
+                else body=bytes("[]");
+            }else if(route.equals("structures.json")&&Boolean.parseBoolean(config.getProperty("structureLayers","true"))){
+                file=site.resolve("structures.json.gz");
+                headers.set("Content-Encoding","gzip");
+            }
             else if(route.equals("live-revision.json"))file=site.resolve(route);
             else if(route.startsWith("batch/")||route.matches("region-[a-f0-9]{64}[.]json[.]gz")){
                 body=route.startsWith("batch/")?LiveIndex.batch(site,route):liveIndex.region(route);

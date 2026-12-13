@@ -55,8 +55,42 @@ final class Predictions {
                 out.writeInt(detail.length);out.write(detail);
             }
             out.writeByte(0);
+            if(Boolean.parseBoolean(job.app.options.getProperty("structureLayers","true")))
+                writeStructures(out,world.path,area);
         }
         Files.move(temp,area.ready(),StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    // Keep starts discovered in the isolated generator before its world is
+    // removed. Only starts within the exported rectangle belong to this job.
+    static void writeStructures(DataOutputStream out,Path save,Pregen.Area area)throws IOException{
+        List<Structures.Point> found=new ArrayList<>();
+        for(String type:Structures.LEGACY){
+            Path file=save.resolve("data/"+type+".dat");
+            if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))continue;
+            for(Structures.Point p:Structures.legacy(file,type)){
+                if(p.x<area.x||p.z<area.z||p.x>=area.x+area.w||p.z>=area.z+area.d)continue;
+                p.predicted=true;
+                found.add(p);
+            }
+        }
+        if(!found.isEmpty()){
+            byte[] body=bytes(JSON.toJson(found));
+            out.writeByte(2);out.writeInt(body.length);out.write(body);
+        }
+    }
+    static void readStructures(DataInputStream in,Structures index)throws IOException{
+        int tag=in.read();
+        if(tag==-1)return;
+        if(tag!=2)throw new IOException("Trailing data in prediction");
+        int n=in.readInt();
+        if(n<2||n>4*1024*1024)throw new IOException("Invalid structure index size");
+        byte[] body=new byte[n];in.readFully(body);
+        if(in.read()!=-1)throw new IOException("Trailing structure data");
+        Structures.Point[] points=JSON.fromJson(text(body),Structures.Point[].class);
+        for(Structures.Point p:points)
+            if(!p.valid()||!p.predicted||!Structures.LEGACY.contains(p.type))throw new IOException("Invalid structure start");
+        if(index!=null)for(Structures.Point p:points)index.add(p);
     }
 
     final Path queue;
@@ -92,7 +126,7 @@ final class Predictions {
                 Arrays.fill(t.covered,true);
                 consumer.accept(t);
             }
-            if(in.read()!=-1)throw new IOException("Trailing data in prediction");
+            readStructures(in,app.structures);
         }
     }
     Path next()throws IOException{

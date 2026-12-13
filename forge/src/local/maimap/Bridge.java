@@ -62,7 +62,7 @@ public final class Bridge implements IWorldEventListener {
                 boolean here=sender instanceof EntityPlayer&&sender.getEntityWorld().provider.getDimension()==0;
                 BlockPos pos=here?sender.getPosition():null;
                 String reply=map==null?"Map service unavailable.":map.command(args,
-                    pos==null?null:pos.getX(),pos==null?null:pos.getZ());
+                    pos==null?null:pos.getX(),pos==null?null:pos.getY(),pos==null?null:pos.getZ());
                 sender.sendMessage(new net.minecraft.util.text.TextComponentString("[MaiMap] "+reply));
             }
         });

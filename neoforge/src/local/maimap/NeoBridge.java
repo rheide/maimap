@@ -36,7 +36,7 @@ public final class NeoBridge {
         var player=source.getPlayer();
         var pos=player!=null&&player.level().dimension()==Level.OVERWORLD?player.blockPosition():null;
         String reply=map==null?"Map service unavailable.":map.command(request.trim().split("\\s+"),
-            pos==null?null:pos.getX(),pos==null?null:pos.getZ());
+            pos==null?null:pos.getX(),pos==null?null:pos.getY(),pos==null?null:pos.getZ());
         source.sendSuccess(()->net.minecraft.network.chat.Component.literal("[MaiMap] "+reply),false);
         return 1;
     }

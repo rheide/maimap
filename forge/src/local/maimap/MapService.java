@@ -85,7 +85,7 @@ public final class MapService {
         return Paths.get(path).toAbsolutePath().normalize();
     }
 
-    static final String USAGE="maimap status | restart | stop | start | cancel | render [x z] <radius> | fill [x z] <radius>";
+    static final String USAGE="maimap status | restart | stop | start | cancel | mark <name> | markat <x> <y> <z> <name> | unmark <name> | render [x z] <radius> | fill [x z] <radius>";
     private static final String PROGRESS="[MaiMap task] ";
     private volatile String progress="Starting";
     private volatile boolean transitioning;
@@ -113,7 +113,7 @@ public final class MapService {
     }
 
     // Never wait on the worker, a pipe or disk from the Minecraft command thread.
-    synchronized String command(String[] words,Integer x,Integer z){
+    synchronized String command(String[] words,Integer x,Integer y,Integer z){
         if(words.length==0||words[0].equals("help"))return USAGE;
         if(!hosted())return "Bridge mode. Manage the separate map process on its host.";
         if(stopping||save==null)return "Map server is not available.";
@@ -147,7 +147,23 @@ public final class MapService {
         if(!running)return "Map process is offline. Use maimap restart.";
         if(Boolean.parseBoolean(options.getProperty("readOnly","false")))return "This map is read-only.";
         String request;
-        if(verb.equals("cancel")&&words.length==1)request=verb;
+        if(verb.equals("mark")||verb.equals("markat")||verb.equals("unmark")){
+            boolean remove=verb.equals("unmark"),explicit=verb.equals("markat");
+            int start=explicit?4:1;
+            if(words.length<=start)return USAGE;
+            if(explicit)try{
+                x=Integer.valueOf(words[1]);y=Integer.valueOf(words[2]);z=Integer.valueOf(words[3]);
+            }catch(NumberFormatException invalid){return USAGE;}
+            String name=String.join(" ",Arrays.copyOfRange(words,start,words.length)).trim();
+            if(name.isEmpty()||name.length()>80||name.chars().anyMatch(Character::isISOControl))
+                return "Use a placemark name of 1 to 80 characters.";
+            if(!remove){
+                if(x==null||y==null||z==null)return "Use maimap markat X Y Z <name> for an overworld location.";
+                if(Math.abs((long)x)>30000000||Math.abs((long)z)>30000000||Math.abs((long)y)>32768)return "Coordinates outside range.";
+            }
+            String encoded=Base64.getEncoder().encodeToString(name.getBytes(StandardCharsets.UTF_8));
+            request=remove?"unmark "+encoded:"mark "+encoded+" "+x+" "+y+" "+z;
+        }else if(verb.equals("cancel")&&words.length==1)request=verb;
         else if((verb.equals("render")||verb.equals("fill"))&&(words.length==2||words.length==4)){
             try{
                 if(words.length==4){x=Integer.valueOf(words[1]);z=Integer.valueOf(words[2]);}
@@ -167,6 +183,7 @@ public final class MapService {
             }catch(IOException e){progress="Could not send command. Check the server log.";System.err.println("[MaiMap] "+e);}
             finally{synchronized(this){sending=false;}}
         });
+        if(request.startsWith("mark ")||request.startsWith("unmark "))return "Placemark request sent. Check maimap status.";
         return "Requested "+request+". Check maimap status.";
     }
 

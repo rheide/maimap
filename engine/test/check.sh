@@ -15,6 +15,7 @@ javac --release 8 -proc:none -cp "$engine" -d . "$root"/engine/test/*.java
 for jvm in "${JAVA8:-java}" java; do
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.HistoryTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.LiveIndexTest
+    "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.PlacesTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.PregenTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.RendererTest
 done
