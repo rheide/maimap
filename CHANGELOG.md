@@ -1,0 +1,33 @@
+# MaiMap changelog
+
+## 1.1.0 (unreleased)
+
+### Server controls
+
+- Operators and the server console can check status, start, stop or restart the hosted map without restarting Minecraft.
+- Use `/maimap render` to rebuild a saved area, `fill` to cover gaps, and `cancel` to stop an area job. These commands never generate Minecraft chunks.
+
+### Places and navigation
+
+- Add and remove placemarks from the console or in game. Search the scrollable Places list and sort by name or distance from the map center.
+- Toggle structure layers for villages, strongholds and other recorded structures. Supported Forge pregeneration runs also supply predictions. Saved locations take precedence.
+- See coordinates under the pointer. An approximation sign identifies simplified terrain.
+
+### Forge 1.12.2 rendering
+
+- Live updates to imported maps now use matching Forge captures, including custom multiblocks and invisible supports. This fixes cases where edits replaced a detailed model with cubes.
+- Reuse an unambiguous captured sprite when an unresolved block has the same registry name and metadata. Static exports keep those sprite references.
+- A trusted client can now refresh nearby models on a dedicated server through a private shared folder. The feature is optional and off by default.
+- Recheck loaded chunks after edits, on reconnect, after texture reloads and periodically for silent changes. This includes configured textures that change without a block ID or metadata change.
+- Split dense chunks into bounded batches. Publish the completed chunk together and keep previous observations where a renderer failed.
+
+See the [setup guide](README.md#refresh-configured-blocks-on-forge-1122) for capture requirements. Previously stored maps may need a fresh client visit to recover missing details.
+
+### Performance and reliability
+
+- Reduce the client capture time budget from 1.5 to 0.85 ms per frame. Back off when the integrated server is busy. Cache block names, halve the pending batch limit, reuse texture readback memory and coalesce client notifications for neighboring chunks.
+- Refresh the map after an explicit capture even when a shared filesystem reports the same modification time. The server processes capture notifications on its journal thread.
+
+## 1.0.0
+
+Initial versioned release for Forge 1.12.2 and NeoForge 1.21.1.

@@ -29,6 +29,8 @@ final class RenderSamples {
     RenderSamples(Path bridge,Models models){
         this.folder=bridge.resolve("rendered");this.models=models;
     }
+    // Explicit renderer notifications override coarse filesystem timestamps.
+    synchronized void invalidate(int x,int z){pages.remove(ArchiveUpdates.key(x,z));}
     synchronized Map<Integer,Models.Material> resolve(int x,int z,WorldSource.Chunk chunk){
         Path file=folder.resolve(x+"_"+z+".json.gz");
         if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))return Collections.emptyMap();

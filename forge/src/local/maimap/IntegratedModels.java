@@ -5,9 +5,9 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.zip.GZIPOutputStream;
+import net.minecraft.client.multiplayer.WorldClient;
 import javax.imageio.ImageIO;
-import com.google.gson.Gson;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
@@ -20,16 +20,41 @@ import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
-/** Physical client only. Never request a chunk, change a block, or sample a remote server. */
+/** Physical client only. Remote capture requires explicit server and private output settings. */
 public final class IntegratedModels {
     private final Bridge bridge;
     private SaveJournal journal;
+    private final String server=System.getProperty("maimap.captureServer","").trim();
+    private final String share=System.getProperty("maimap.captureRendered","").trim();
+    private final AtomicBoolean retry=new AtomicBoolean();
+    private WorldClient listening;
+    private final CapturePolicy edits=new CapturePolicy();
+    private long started;
+    private boolean remote,preferRefresh;
+    private static final class Target {
+        final String name;
+        final boolean builtin;
+        Target(Block block){
+            name=block.getRegistryName().toString();
+            builtin=block.getRegistryName().getResourceDomain().equals("minecraft");
+        }
+    }
+    private final Map<Block,Target> targets=new IdentityHashMap<>();
+
+    private void changed(int x,int z){
+        if(listening!=null&&Minecraft.getMinecraft().isCallingFromMinecraftThread())
+            edits.changed(x,z,System.currentTimeMillis());
+    }
+    private boolean matched(Minecraft mc){
+        return mc.getIntegratedServer()==null&&
+            mc.getCurrentServerData()!=null&&CapturePolicy.enabled(server,share,mc.getCurrentServerData().serverIP);
+    }
     private WorldQuads dispatcher;
     private Set<String> requests;
     private final Map<Chunk,Long> done=new WeakHashMap<>();
     private final Map<TextureAtlasSprite,String> sprites=new IdentityHashMap<>();
     private final ThreadPoolExecutor writer=new ThreadPoolExecutor(0,1,20,TimeUnit.SECONDS,
-        new ArrayBlockingQueue<>(4),r->{Thread t=new Thread(r,"MaiMap client models");t.setDaemon(true);t.setPriority(Thread.MIN_PRIORITY);return t;});
+        new ArrayBlockingQueue<>(2),r->{Thread t=new Thread(r,"MaiMap client models");t.setDaemon(true);t.setPriority(Thread.MIN_PRIORITY);return t;});
     private Chunk chunk;
     private Batch batch;
     private int cursor,delay;
@@ -43,63 +68,105 @@ public final class IntegratedModels {
         if(e.phase!=TickEvent.Phase.END)return;
         Minecraft mc=Minecraft.getMinecraft();
         SaveJournal current=bridge.clientJournal();
-        if(journal!=current){
-            journal=current;done.clear();sprites.clear();chunk=null;batch=null;dispatcher=null;
+        boolean companion=current==null&&matched(mc);
+        WorldClient next=(companion||current!=null&&mc.getIntegratedServer()!=null)&&mc.world!=null&&
+            mc.world.provider.getDimension()==0?mc.world:null;
+        if(journal!=current||next!=listening||remote!=companion){
+            if(listening!=null)listening.removeEventListener(bridge);
+            listening=next;remote=companion;edits.clear();
+            bridge.clientChange=next==null?null:this::changed;
+            if(next!=null){
+                next.addEventListener(bridge);
+                if(remote)System.out.println("[MaiMap] Trusted Forge capture active for "+server);
+            }
+            journal=current;targets.clear();done.clear();sprites.clear();chunk=null;batch=null;dispatcher=null;
             delay=60;warned=false;
         }
-        if(current==null||mc.world==null||mc.player==null||mc.getIntegratedServer()==null||
+        if(listening==null||mc.player==null||
             mc.world.provider.getDimension()!=0||mc.isGamePaused()||delay-->0||writer.getQueue().remainingCapacity()==0)return;
         try{
-            if(requests!=current.requests){requests=current.requests;done.clear();chunk=null;batch=null;sprites.clear();}
+            Set<String> wanted=remote?Collections.emptySet():current.requests;
+            if(retry.getAndSet(false)){
+                done.clear();chunk=null;batch=null;sprites.clear();
+                delay=300;return;
+            }
+            if(requests!=wanted){targets.clear();requests=wanted;done.clear();chunk=null;batch=null;sprites.clear();}
+            int budget=CapturePolicy.budget(remote?null:mc.getIntegratedServer().tickTimeArray);
+            if(budget==0){delay=10;return;}
             if(dispatcher==null)dispatcher=new WorldQuads(mc);
             if(chunk!=null&&mc.world.getChunkProvider().getLoadedChunk(chunk.x,chunk.z)!=chunk){chunk=null;batch=null;sprites.clear();}
+            long deadline=System.nanoTime()+budget;
             if(chunk==null){
                 int x=mc.player.chunkCoordX,z=mc.player.chunkCoordZ;
                 long time=System.currentTimeMillis();
-                for(int r=0;r<=8&&chunk==null;r++)for(int b=-r;b<=r&&chunk==null;b++)for(int a=-r;a<=r;a++){
+                // Alternate fresh coverage and invalidations so a busy machine cannot starve outer chunks.
+                Chunk oldest=null;
+                long oldestStart=Long.MAX_VALUE;
+                search: for(int r=0;r<=8;r++)for(int b=-r;b<=r;b++)for(int a=-r;a<=r;a++){
                     if(Math.max(Math.abs(a),Math.abs(b))!=r)continue;
                     Chunk c=mc.world.getChunkProvider().getLoadedChunk(x+a,z+b);
                     if(c==null||!c.isLoaded())continue;
                     Long last=done.get(c);
-                    if(last!=null&&(time-last<30000||current.lastSave(c.x,c.z)<=last))continue;
-                    chunk=c;cursor=0;batch=new Batch(current,c.x,c.z);break;
+                    if(last!=null){
+                        if(last<oldestStart&&CapturePolicy.due(time,last,edits.at(c.x,c.z),
+                                remote?0:current.lastSave(c.x,c.z))){
+                            oldest=c;oldestStart=last;
+                        }
+                    }else if(chunk==null)chunk=c;
+                    if(chunk!=null&&(!preferRefresh||oldest!=null))break search;
                 }
+                if(oldest!=null&&(chunk==null||preferRefresh))chunk=oldest;
+                preferRefresh=chunk!=oldest;
                 if(chunk==null){delay=30;return;}
+                started=time;cursor=0;batch=new Batch(current,chunk.x,chunk.z,new CapturePage());
             }
-            long deadline=System.nanoTime()+1500000;
+
             ExtendedBlockStorage[] sections=chunk.getBlockStorageArray();
             while(cursor<sections.length*4096){
+                if(CapturePolicy.full(batch.count,batch.rows.size())){
+                    writer.execute(batch);
+                    batch=new Batch(current,chunk.x,chunk.z,batch.page);
+                    return;
+                }
+                if((cursor&1023)==0&&System.nanoTime()>deadline)return;
                 int p=cursor++;
                 ExtendedBlockStorage section=sections[p>>12];
                 if(section==null||section.isEmpty()){cursor=(p|4095)+1;continue;}
                 int x=p&15,y=p>>8,z=(p>>4)&15;
                 IBlockState s=section.get(x,y&15,z);
                 Block block=s.getBlock();
-                boolean builtin=block.getRegistryName()!=null&&block.getRegistryName().getResourceDomain().equals("minecraft");
-                if(block.getRegistryName()!=null&&(!builtin||
-                    (s.getRenderType()==net.minecraft.util.EnumBlockRenderType.MODEL&&
-                     requests.contains(block.getRegistryName().toString())&&!block.hasTileEntity(s)))){
+                Target target=targets.get(block);
+                if(target==null){
+                    if(block.getRegistryName()==null)continue;
+                    target=new Target(block);
+                    targets.put(block,target);
+                }
+                boolean builtin=target.builtin;
+                if(!builtin||requests.contains(target.name)&&
+                    s.getRenderType()==net.minecraft.util.EnumBlockRenderType.MODEL&&!block.hasTileEntity(s)){
+                    if(System.nanoTime()>deadline){cursor--;return;}
                     BlockPos pos=new BlockPos(chunk.x*16+x,y,chunk.z*16+z);
+                    batch.skipped.set(p);
                     try{
                         List<Object> faces=dispatcher.build(mc,pos,s,batch);
-                        TileEntity tile=chunk.getTileEntity(pos,Chunk.EnumCreateEntityType.CHECK);
+                        TileEntity tile=builtin?null:chunk.getTileEntity(pos,Chunk.EnumCreateEntityType.CHECK);
+                        if(!builtin&&tile==null&&block.hasTileEntity(s)&&faces.isEmpty())continue;
                         if(!builtin&&tile!=null&&TileEntityRendererDispatcher.instance.getRenderer(tile)!=null){
-                            if(bridge.sampleTiles()){
+                            if(remote||bridge.sampleTiles()){
                                 try{faces.addAll(SpecialQuads.capture(mc,tile,dispatcher,batch));}
-                                catch(IOException unsupported){if(faces.isEmpty())continue;}
+                                catch(IOException unsupported){continue;}
                             }else if(faces.isEmpty())continue;
                         }
                         // Match BlockStateContainer.getDataForNBT, including non-bijective metadata.
                         int saved=Block.BLOCK_STATE_IDS.get(s);
-                        if(saved>=0&&faces.size()<=4096)batch.record(p,block.getRegistryName().toString(),saved&15,faces);
+                        if(saved>=0&&faces.size()<=4096)batch.record(p,target.name,saved&15,faces);
                     }catch(Exception|LinkageError error){
                         if(!warned){warned=true;System.err.println("[MaiMap] Client model skipped at "+pos+": "+error);}
                     }
-                    if(System.nanoTime()>deadline)return;
                 }
-                if((cursor&1023)==0&&System.nanoTime()>deadline)return;
             }
-            done.put(chunk,System.currentTimeMillis());
+            done.put(chunk,started);
+            batch.last=true;
             writer.execute(batch);
             batch=null;chunk=null;
         }catch(Exception|LinkageError problem){
@@ -109,12 +176,15 @@ public final class IntegratedModels {
     }
     // Copy frame pixels while on the render thread. PNG encoding and all disk IO run on the writer.
     final class Batch extends HashSet<String> implements Runnable {
+        final CapturePage page;
+        final BitSet skipped=new BitSet();
+        boolean last;
         final SaveJournal sink;
         final int x,z;
         final List<Object> rows=new ArrayList<>();
         final Map<String,int[]> pixels=new HashMap<>();
         int count;
-        Batch(SaveJournal sink,int x,int z){this.sink=sink;this.x=x;this.z=z;}
+        Batch(SaveJournal sink,int x,int z,CapturePage page){this.page=page;this.sink=sink;this.x=x;this.z=z;}
         String sprite(TextureAtlasSprite s)throws IOException{
             String file=sprites.get(s);
             if(file!=null)return file;
@@ -122,21 +192,21 @@ public final class IntegratedModels {
             int w=s.getIconWidth(),h=s.getIconHeight();
             int[] src=s.getFrameCount()>0?s.getFrameTextureData(0)[0]:null;
             if(src==null)src=Capture.readAtlasSprite(s,w,h);
-            file=image(src,w,h);sprites.put(s,file);
+            file=image(java.nio.IntBuffer.wrap(src),w,h);sprites.put(s,file);
             return file;
         }
-        String image(int[] src,int w,int h){
+        String image(java.nio.IntBuffer src,int w,int h){
             int[] data=new int[1024];
             java.nio.ByteBuffer bytes=java.nio.ByteBuffer.allocate(4096);
             for(int i=0;i<1024;i++){
                 int u=((i%32)*2+1)*w/64,v=((i/32)*2+1)*h/64;
-                bytes.putInt(data[i]=src[v*w+u]);
+                bytes.putInt(data[i]=src.get(v*w+u));
             }
             String file=UUID.nameUUIDFromBytes(bytes.array())+".png";
             pixels.put(file,data);return file;
         }
         void record(int p,String name,int meta,List<Object> faces){
-            if(count+faces.size()>24576)return;
+            // Split before starting a block so even a 4096-quad model fits.
             count+=faces.size();
             List<Object> quads=new ArrayList<>();
             for(Object item:faces){
@@ -153,12 +223,16 @@ public final class IntegratedModels {
                 quads.add(new Object[]{side,face.get("png"),points,uv,"TRANSLUCENT".equals(face.get("layer")),null,face.get("litColors")});
             }
             rows.add(new Object[]{p,name,meta,quads});
+            skipped.clear(p);
         }
         public void run(){
             try{
-                Path dir=sink.directory.resolve("rendered"),file=dir.resolve(x+"_"+z+".json.gz");
-                if(rows.isEmpty()&&!Files.exists(file))return;
-                Files.createDirectories(dir);
+                if(page.failed)return;
+                Path dir=sink==null?Paths.get(share):sink.directory.resolve("rendered");
+                Path file=dir.resolve(x+"_"+z+".json.gz");
+                if(sink==null){
+                    if(!dir.isAbsolute()||!Files.isDirectory(dir))throw new IOException("Mount the absolute captureRendered folder first");
+                }else Files.createDirectories(dir);
                 for(Map.Entry<String,int[]> e:pixels.entrySet()){
                     Path png=dir.resolve(e.getKey());
                     if(Files.exists(png))continue;
@@ -167,15 +241,23 @@ public final class IntegratedModels {
                     ByteArrayOutputStream bytes=new ByteArrayOutputStream();
                     ImageIO.write(image,"PNG",bytes);write(png,bytes.toByteArray());
                 }
-                ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-                try(Writer out=new OutputStreamWriter(new GZIPOutputStream(bytes),"UTF-8")){
-                    new Gson().toJson(rows,out);
+                if(!last){page.append(rows,skipped);return;}
+                byte[] compressed=page.finish(file,rows,skipped);
+                if(compressed==null)return;
+                boolean same=Files.exists(file)&&Arrays.equals(compressed,Files.readAllBytes(file));
+                Path pending=dir.resolve(x+"_"+z+".pending");
+                if(same&&(sink!=null||!Files.exists(pending)))return;
+                if(sink==null)Files.write(pending,new byte[0]);
+                if(!same)write(file,compressed);
+                if(sink!=null)sink.rendered(x,z);
+                else{
+                    CaptureInbox.signal(dir,x,z);
+                    Files.deleteIfExists(pending);
                 }
-                byte[] compressed=bytes.toByteArray();
-                if(Files.exists(file)&&Arrays.equals(compressed,Files.readAllBytes(file)))return;
-                write(file,compressed);
-                sink.rendered(x,z);
-            }catch(IOException|RuntimeException error){System.err.println("[MaiMap] Cannot publish client models: "+error);}
+            }catch(IOException|RuntimeException error){
+                page.failed=true;
+                if(!retry.getAndSet(true))System.err.println("[MaiMap] Cannot publish client models: "+error);
+            }
         }
         void write(Path file,byte[] data)throws IOException{
             Path tmp=Files.createTempFile(file.getParent(),"render-",".tmp");

@@ -12,6 +12,7 @@ final class SaveJournal {
     final Path directory;
     private final ConcurrentMap<Long,Long> recent=new ConcurrentHashMap<>();
     private final java.util.Set<String> refreshed=ConcurrentHashMap.newKeySet();
+    private final java.util.Set<String> publishing=new java.util.HashSet<>();
     private long lastRefresh;
     long lastSave(int x,int z){return recent.getOrDefault(((long)x<<32)|(z&0xffffffffL),0L);}
     void rendered(int x,int z){refreshed.add("0\t"+x+"\t"+z);}
@@ -72,17 +73,22 @@ final class SaveJournal {
         try{
             long now=System.currentTimeMillis();
             if(now-lastRefresh>12000){
+                try{CaptureInbox.drain(directory.resolve("rendered"),this::rendered);}
+                catch(IOException e){System.err.println("[MaiMap] Cannot read capture notifications: "+e);}
                 lastRefresh=now;
                 recent.values().removeIf(t->now-t>180000);
-                for(String k:refreshed)if(refreshed.remove(k))chunks.putIfAbsent(k,0L);
+                for(String k:refreshed)if(refreshed.remove(k))publishing.add(k);
             }
-            if(!chunks.isEmpty()){
+            if(!chunks.isEmpty()||!publishing.isEmpty()){
                 Files.createDirectories(directory);
                 Map<String,Long> batch=new java.util.HashMap<>(chunks);
                 StringBuilder lines=new StringBuilder();
                 batch.forEach((key,time)->lines.append(time).append('\t').append(key).append('\n'));
+                // Keep the save timestamp and the explicit cache invalidation, even on a collision.
+                for(String key:publishing)lines.append("0\t").append(key).append('\n');
                 Files.write(directory.resolve("updates.tsv"),lines.toString().getBytes(StandardCharsets.UTF_8),
                     StandardOpenOption.CREATE,StandardOpenOption.APPEND);
+                publishing.clear();
                 batch.forEach((key,time)->chunks.remove(key,time));
             }
             for(Map.Entry<Integer,JsonObject> sample:clocks.entrySet()){

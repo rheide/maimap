@@ -226,6 +226,7 @@ public final class Engine {
                     int extent=cols*128;
                     if(!extra.isEmpty()||a<extent+h&&a+16+h>0&&b<extent+h&&b+16+h>0){
                         if(now-stamp<1500||Anvil.timestamp(save,cx,cz)<stamp&&now-stamp<30000)break;
+                        if(stamp==0&&surface.samples!=null)surface.samples.invalidate(cx,cz);
                         dirty.addAll(extra);
                         for(int j=Math.max(0,b-h)>>7;j<=Math.min(cols-1,(b+15+h)>>7);j++)
                             for(int i=Math.max(0,a-h)>>7;i<=Math.min(cols-1,(a+15+h)>>7);i++)dirty.add(j*cols+i);

@@ -21,9 +21,16 @@ import net.minecraftforge.client.ForgeHooksClient;
 /** The same dispatcher and vertex layout used by the 1.12 terrain chunk builder. */
 public final class WorldQuads {
     private static final int GL_QUADS=7;
+    private static final BlockRenderLayer[] LAYERS=BlockRenderLayer.values();
     private final BufferBuilder buffer=new BufferBuilder(4096);
     private final Map<Integer,List<TextureAtlasSprite>> buckets=new HashMap<>();
     private final int[] lightmap;
+    private IntBuffer scratch;
+    IntBuffer textureBuffer(int pixels){
+        if(scratch==null||scratch.capacity()<pixels)
+            scratch=ByteBuffer.allocateDirect(4*pixels).order(ByteOrder.nativeOrder()).asIntBuffer();
+        scratch.clear();scratch.limit(pixels);return scratch;
+    }
 
     @SuppressWarnings("unchecked")
     WorldQuads(Minecraft mc) throws ReflectiveOperationException {
@@ -54,13 +61,14 @@ public final class WorldQuads {
         if ((lightmap[255]&0xffffff)==0) throw new IOException("Wait for the client to finish lighting the world");
         List<Object> out=new ArrayList<>();
         try{
-            for(BlockRenderLayer layer:BlockRenderLayer.values()){
+            for(BlockRenderLayer layer:LAYERS){
                 if(!state.getBlock().canRenderInLayer(state,layer))continue;
                 ForgeHooksClient.setRenderLayer(layer);
                 buffer.begin(GL_QUADS,DefaultVertexFormats.BLOCK);
                 buffer.setTranslation(-pos.getX(),-pos.getY(),-pos.getZ());
                 try{mc.getBlockRendererDispatcher().renderBlock(state,pos,mc.world,buffer);}
                 finally{buffer.finishDrawing();}
+                if(buffer.getVertexCount()==0)continue;
                 ByteBuffer data=buffer.getByteBuffer().duplicate().order(ByteOrder.nativeOrder());
                 VertexFormat fmt=DefaultVertexFormats.BLOCK;
                 int stride=fmt.getNextOffset(),uv=fmt.getUvOffsetById(0);

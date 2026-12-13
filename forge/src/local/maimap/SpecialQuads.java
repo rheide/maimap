@@ -66,14 +66,15 @@ final class SpecialQuads extends WorldVertexBufferUploader {
         int h=GlStateManager.glGetTexLevelParameteri(3553,0,4097);
         if(w<1||h<1||w>8192||h>8192)throw new IOException("Unreadable tile renderer texture "+w+" x "+h);
         if(textures instanceof IntegratedModels.Batch&&w*h>2097152)throw new IOException("Oversized renderer texture");
-        ByteBuffer bytes=ByteBuffer.allocateDirect(w*h*4).order(ByteOrder.nativeOrder());
-        IntBuffer data=bytes.asIntBuffer();
-        GlStateManager.glGetTexImage(3553,0,0x80E1,0x8367,data);
         if(textures instanceof IntegratedModels.Batch){
-            int[] pixels=new int[w*h];data.get(pixels);
+            IntBuffer pixels=terrain.textureBuffer(w*h);
+            GlStateManager.glGetTexImage(3553,0,0x80E1,0x8367,pixels);
             String file=((IntegratedModels.Batch)textures).image(pixels,w,h);
             textureFiles.put(id,file);return file;
         }
+        ByteBuffer bytes=ByteBuffer.allocateDirect(w*h*4).order(ByteOrder.nativeOrder());
+        IntBuffer data=bytes.asIntBuffer();
+        GlStateManager.glGetTexImage(3553,0,0x80E1,0x8367,data);
         byte[] raw=new byte[bytes.capacity()];bytes.get(raw);
         String file=UUID.nameUUIDFromBytes(raw)+"-"+w+"x"+h+".png";
         Path path=Paths.get("maimap-capture").resolve(file);

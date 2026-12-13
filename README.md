@@ -2,6 +2,8 @@
 
 # MaiMap 1.1.0
 
+[What changed in 1.1.0](CHANGELOG.md)
+
 MaiMap turns a saved Forge 1.12.2 or NeoForge 1.21.1 overworld into a 3D surface map you can open in a browser. It includes its own web server. You can publish an existing save first and add the server-side bridge later if you want the map to follow edits.
 
 ## AI slop disclaimer
@@ -89,6 +91,22 @@ This optional export lets a dedicated or standalone map use the shapes and textu
 4. Remove the JVM argument. Copy the ZIP intact to the **server root**, beside the `mods/` folder. Start MaiMap to load it. If the hosted map is already running, use `/maimap stop` before replacing the ZIP and `/maimap start` afterward.
 
 Repeat after changing mods or resource packs. Keep the ZIP private because it contains mod assets. The export cannot capture every connection, animation or configured machine. See [model sources and limitations](TECHNICAL.md#modded-block-appearance) for how to check coverage.
+
+### Refresh configured blocks on Forge 1.12.2
+
+A registry export cannot show which texture you chose on a particular machine. In singleplayer, MaiMap automatically samples nearby loaded overworld chunks. On a dedicated server, you can opt in with **one trusted Forge client**. Other players need no extra software.
+
+1. Install the matching MaiMap JAR on the server and the trusted client. Use the same mod versions and your preferred resource packs.
+2. Create the `rendered` folder inside the server’s configured bridge directory (usually `maimap-bridge/rendered`). Give only the trusted client read and write access to that folder. It must support atomic file replacement.
+3. In that client’s launcher, add these JVM arguments. Use the exact server address saved in Minecraft, including the port if present, and an absolute path to the shared folder as seen from the client.
+
+```text
+-Dmaimap.captureServer=play.example.org -Dmaimap.captureRendered=Z:/rendered
+```
+
+4. Join the server and visit the build. Look for **Trusted Forge capture active** in the client log. Leave the area loaded while the map refreshes. Remove the arguments to disable sharing.
+
+MaiMap revisits nearby chunks after edits, reconnects and texture reloads. After a mod update, restart with the matching client pack and revisit affected areas. The server keeps the last available captures when the client is offline. Only appearances the client receives and can render are available. Keep the folder private and separate for each world.
 
 ### First-run defaults
 

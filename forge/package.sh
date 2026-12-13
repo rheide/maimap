@@ -33,7 +33,7 @@ if [[ "$target" == both || "$target" == neoforge ]]; then
     cp "$root/neoforge/neoforge.mods.toml" neo/META-INF/
     cp "$root/LICENSE" neo/META-INF/
     classpath="$deps/mapped.jar:$deps/neo-universal.jar:$deps/mergetool-2.0.0-api.jar:$deps/loader-4.0.39.jar:$deps/bus-8.0.2.jar:$deps/gson-2.10.1.jar:$deps/brigadier-1.3.10.jar:$deps/datafixerupper-8.0.16.jar:$deps/guava-32.1.2-jre.jar"
-    javac --release 21 -proc:none -cp "$classpath" -d neo "$root"/forge/src/local/maimap/{MapService,SaveJournal,SunClock}.java "$root/neoforge/src/local/maimap/NeoBridge.java"
+    javac --release 21 -proc:none -cp "$classpath" -d neo "$root"/forge/src/local/maimap/{MapService,SaveJournal,SunClock,CaptureInbox}.java "$root/neoforge/src/local/maimap/NeoBridge.java"
     jar cfe maimap-neoforge-1.21.1.jar local.maimap.MapService -C neo . maimap-engine.jar maimap.properties
     cp maimap-neoforge-1.21.1.jar "$root/forge/"
 fi

@@ -44,6 +44,8 @@ public final class Bridge implements IWorldEventListener {
     private MapService map;
     private boolean integrated;
     private volatile SaveJournal journal;
+    interface ClientChange { void accept(int x,int z); }
+    ClientChange clientChange;
     private boolean sampleModels,sampleTileRenderers;
     SaveJournal clientJournal(){return sampleModels?journal:null;}
     boolean sampleTiles(){return sampleTileRenderers;}
@@ -170,6 +172,7 @@ public final class Bridge implements IWorldEventListener {
 
     @Override
     public void notifyBlockUpdate(World world, BlockPos pos, IBlockState oldState, IBlockState newState, int flags) {
+        if(world.isRemote){if(clientChange!=null)clientChange.accept(pos.getX(),pos.getZ());return;}
         boolean stateChanged = !oldState.equals(newState);
         if (!stateChanged && !newState.getBlock().hasTileEntity(newState)) return;
         int dimension = world.provider.getDimension();
@@ -274,7 +277,11 @@ public final class Bridge implements IWorldEventListener {
     }
 
     @Override public void notifyLightSet(BlockPos p) {}
-    @Override public void markBlockRangeForRenderUpdate(int a,int b,int c,int d,int e,int f) {}
+    @Override public void markBlockRangeForRenderUpdate(int a,int b,int c,int d,int e,int f) {
+        // Mods can invalidate the client mesh directly without replacing the state.
+        if(clientChange!=null&&d-a<=2&&e-b<=2&&f-c<=2)
+            clientChange.accept((a+d)>>1,(c+f)>>1);
+    }
     @Override public void playSoundToAllNearExcept(EntityPlayer p,SoundEvent s,SoundCategory c,double x,double y,double z,float v,float f) {}
     @Override public void playRecord(SoundEvent s,BlockPos p) {}
     @Override public void spawnParticle(int i,boolean b,double x,double y,double z,double a,double c,double d,int... extra) {}

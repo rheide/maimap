@@ -76,6 +76,18 @@ public class RendererTest {
             if(result.size()!=2||!"captured".equals(result.get(16384).kind)||result.get(16385)!=RenderSamples.EMPTY)
                 throw new AssertionError("Position, metadata or empty-model handling");
             if(!samples.resolve(1,2,c).isEmpty())throw new AssertionError("Unexpected sample");
+            // Same saved block, different texture after a client-side configuration update.
+            Path page=folder.resolve("-1_2.json.gz");
+            java.nio.file.attribute.FileTime previous=Files.getLastModifiedTime(page);
+            String other="ffffffffffffffffffffffffffffffff.png";
+            Files.write(folder.resolve(other),bytes("other"));
+            Files.write(page,gzip(bytes(JSON.toJson(rows).replace(file,other))));
+            Files.setLastModifiedTime(page,previous);
+            samples.invalidate(-1,2);
+            int oldId=result.get(16384).id;
+            result=samples.resolve(-1,2,c);
+            if(result.get(16384).id==oldId||result.get(16385)!=RenderSamples.EMPTY)
+                throw new AssertionError("Stale texture after recapture at unchanged metadata");
             // Place a fake chunk at the left edge of a tile with an unaligned origin.
             Files.createDirectories(root.resolve("region"));
             try(java.io.RandomAccessFile f=new java.io.RandomAccessFile(Anvil.region(root,-1,2).toFile(),"rw")){

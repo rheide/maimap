@@ -244,7 +244,7 @@ final class ArchiveUpdates implements AutoCloseable {
                     if(now-stamp<1200)break;
                     long saved=Anvil.timestamp(world.path,x,z);
                     if(saved<stamp&&now-stamp<20000)break;
-                    if(saved>0)pending.put(key(x,z),stamp);
+                    if(saved>0)pending.merge(key(x,z),stamp,Math::min);
                 }catch(NumberFormatException ignored){}
                 end=next;
             }
@@ -261,6 +261,10 @@ final class ArchiveUpdates implements AutoCloseable {
             int[] hashes=new int[256];
             // Tile renderers can change without any state or metadata change.
             if(surface.samples!=null){
+                if(pending.get(k)==0){
+                    surface.samples.invalidate(cx,cz);
+                    fingerprints.remove(k);
+                }
                 Path file=surface.samples.folder.resolve(cx+"_"+cz+".json.gz");
                 if(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))
                     Arrays.fill(hashes,Files.getLastModifiedTime(file).toInstant().hashCode());
