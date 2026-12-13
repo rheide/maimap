@@ -24,6 +24,13 @@
 
 See the [setup guide](README.md#refresh-configured-blocks-on-forge-1122) for capture requirements. Previously stored maps may need a fresh client visit to recover missing details.
 
+### Timeline
+
+- Keep daily history indefinitely with `keepDailyForever=true`. The default retention schedule stays unchanged.
+- Compact existing timeline records and load historical tile metadata by region. Share unchanged 16 × 16 groups of detailed geometry when the patch is smaller.
+- Reclaim unused intermediate files on imported and native maps after a 24-hour grace period. Preserve overview files, historical model catalogs and geometry bases.
+- Check the cached Forge bridge against its sources before packaging a release.
+
 ### Performance and reliability
 
 - Store changed tile references in SQLite and stream timeline playback. Skip unchanged intervals and preserve existing snapshot files.

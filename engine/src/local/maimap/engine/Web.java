@@ -16,6 +16,7 @@ final class Web implements AutoCloseable {
     final Path site,bridge,history;
     final Properties config;
     final LiveIndex liveIndex;
+    final LegacyRegions legacy=new LegacyRegions();
     final List<HttpServer> servers=new ArrayList<>();
     final ExecutorService pool=new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(64),new ThreadPoolExecutor.CallerRunsPolicy());
@@ -101,7 +102,11 @@ final class Web implements AutoCloseable {
             headers.set("Cache-Control","no-store");
             headers.set("X-Content-Type-Options","nosniff");
             if(!head&&!req.getRequestMethod().equals("GET"))code=404;
-            else if(route.isEmpty()||route.equals("index.html")){
+            else if((route.isEmpty()||route.equals("index.html"))&&req.getRequestURI().getRawQuery()!=null&&
+                    Arrays.stream(req.getRequestURI().getRawQuery().split("&")).anyMatch(v->v.matches("at="+DATE))){
+                type="text/html; charset=utf-8";
+                body=bytes(Engine.template().replace("/*DATASET*/","{\"scenes\":[]}"));
+            }else if(route.isEmpty()||route.equals("index.html")){
                 type="text/html; charset=utf-8";
                 file=site.resolve("index.html");
                 headers.set("Vary","Accept-Encoding");
@@ -115,10 +120,22 @@ final class Web implements AutoCloseable {
                     body=bytes("<!doctype html><meta http-equiv=refresh content=4><title>MaiMap</title>"+status);
                 }
             }else if(route.equals("timeline.json"))body=bytes(JSON.toJson(dates()));
-            else if(route.matches("timeline/"+DATE)){
+            else if(route.matches("history-region/"+DATE+"/-?[0-9]{1,19}")){
+                String[] parts=route.split("/");
+                Path old=history.resolve(parts[1]+".json.gz");
+                body=Files.isRegularFile(old)?legacy.get(old,parts[1],parts[2]):Timeline.region(history,parts[1],parts[2]);
+                type="application/octet-stream";
+                if(body==null)code=404;
+                else headers.set("Cache-Control","private,max-age=3600");
+            }else if(route.matches("timeline/"+DATE)){
                 file=history.resolve(route.substring(9)+".json.gz");
                 headers.set("Content-Encoding","gzip");
-                if(!Files.isRegularFile(file)&&Timeline.serve(history,route.substring(9),req,head))return;
+                if(!Files.isRegularFile(file)){
+                    if(Timeline.serve(history,route.substring(9),req,head))return;
+                }else if("packed=1".equals(req.getRequestURI().getRawQuery())){
+                    body=legacy.get(file,route.substring(9),null);
+                    if(body!=null)file=null;
+                }
             }else if(route.equals("clock.json"))body=bytes(JSON.toJson(clock()));
             else if(route.equals("players.json"))body=bytes(JSON.toJson(players()));
             else if(route.equals("places.json")){
@@ -141,7 +158,10 @@ final class Web implements AutoCloseable {
                 file=site.resolve(route);type="application/octet-stream";
                 headers.set("Cache-Control","public,max-age=31536000,immutable");
             }else code=404;
-            if(file!=null&&!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))code=404;
+            if(file!=null&&!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)){
+                body=HistoryDetail.restore(history,route);file=null;
+                if(body==null)code=404;
+            }
             if(code==404){req.sendResponseHeaders(code,-1);return;}
             headers.set("Content-Type",type);
             // Open once so the length and contents agree across atomic index replacements.

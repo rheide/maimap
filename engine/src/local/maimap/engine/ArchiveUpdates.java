@@ -204,6 +204,7 @@ final class ArchiveUpdates implements AutoCloseable {
     }
     void publish()throws IOException{
         atomic(site.resolve("index.html"),bytes(app.template.replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
+        app.publication=data;app.archive=db;
         if(app.history.enabled)app.history.timeline.publish(data,tiles.values());
         if(data.has("liveRevision"))atomic(site.resolve("live-revision.json"),bytes(JSON.toJson(obj("revision",data.get("liveRevision")))));
     }

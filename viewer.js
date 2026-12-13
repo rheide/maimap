@@ -2265,7 +2265,7 @@ async function setupTimeline(){
     if(data.staticDemo||data.seedMode||!/^https?:$/.test(location.protocol)||location.pathname.includes('/snapshots/'))return;
     if(captureDate){
         if(!/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/.test(captureDate))throw Error('Invalid snapshot date');
-        const response=await fetch('/timeline/'+captureDate);
+        const response=await fetch('/timeline/'+captureDate+'?packed=1');
         if(!response.ok)throw Error('Snapshot unavailable: '+captureDate);
         data=await response.json();el('render-chunk').hidden=true;
     }

@@ -12,7 +12,7 @@ import static local.maimap.engine.IO.*;
 final class History {
     static final DateTimeFormatter STAMP=DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH-mm-ss'Z'",Locale.ROOT)
         .withResolverStyle(ResolverStyle.STRICT).withZone(ZoneOffset.UTC);
-    final boolean enabled,cleanup;
+    final boolean enabled,cleanup,dailyForever;
     final int minutes,hours,days,months;
     private Instant last;
     final Timeline timeline;
@@ -22,6 +22,7 @@ final class History {
         enabled=flag(p,p.containsKey("historyEnabled")?"historyEnabled":"hourlyHistory",true);
         timeline=enabled?new Timeline():null;
         cleanup=flag(p,"historyCleanup",true);
+        dailyForever=flag(p,"keepDailyForever",false);
         minutes=setting(p,"snapshotIntervalMinutes",60,1,1440);
         if(1440%minutes!=0)throw new IllegalArgumentException("snapshotIntervalMinutes must divide 1440 evenly");
         hours=setting(p,"keepHourlyHours",48,1,876000);
@@ -53,7 +54,7 @@ final class History {
         for(String date:sorted){
             Instant when=Instant.from(STAMP.parse(date));
             if(!when.isBefore(recent))continue;
-            if(!when.isBefore(daily)){
+            if(dailyForever||!when.isBefore(daily)){
                 if(!keptDays.add(date.substring(0,10)))drop.add(date);
             }else if((months>0&&when.isBefore(oldest))||!keptMonths.add(date.substring(0,7)))drop.add(date);
         }

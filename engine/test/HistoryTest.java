@@ -23,6 +23,9 @@ public class HistoryTest {
         List<String> dates=Arrays.asList("2020-01-02T00-00-00Z","2020-01-05T01-00-00Z",
             "2026-12-01T03-00-00Z","2026-12-01T04-00-00Z","2026-12-10T12-00-00Z","2026-12-10T13-00-00Z");
         check(h.expired(dates,h.bucket(now)).equals(Arrays.asList(dates.get(1),dates.get(3))));
+        p.setProperty("keepDailyForever","true");
+        check(new History(p).expired(dates,now).equals(Collections.singletonList(dates.get(3))));
+        p.remove("keepDailyForever");
         p.setProperty("keepMonthlyMonths","6");
         check(new History(p).expired(dates,now).size()==3);
         p.setProperty("historyCleanup","false");

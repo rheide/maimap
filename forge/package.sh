@@ -4,6 +4,14 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 deps="$(realpath "$1")"
 target="${2:-both}"
+if [[ "$target" == both || "$target" == forge ]]; then
+    bridge="$root/forge/.build/maimap-bridge.jar"
+    if [[ ! -f "$bridge" || ! -f "$bridge.sha256" ]] ||
+       ! (cd "$root/forge" && sha256sum --check --status .build/maimap-bridge.jar.sha256); then
+        echo "Rebuild the Forge bridge with forge/build.sh before packaging." >&2
+        exit 1
+    fi
+fi
 case "$target" in forge|neoforge|both) ;; *) echo "Expected forge, neoforge or both" >&2; exit 2;; esac
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT

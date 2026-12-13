@@ -177,10 +177,15 @@ Open **Timeline** to revisit a date or play the history at your current camera p
 | `snapshotIntervalMinutes` | `60` | Minutes between checks. Choose a whole number that divides 1440 evenly, such as 15, 60 or 1440. |
 | `historyCleanup` | `true` | Automatically remove excess snapshots. Set to `false` to keep every capture. |
 | `keepHourlyHours` | `48` | Keep every capture this many hours, even with a shorter interval. |
+| `keepDailyForever` | `false` | Set to `true` to keep the earliest available snapshot per UTC day indefinitely after the hourly window. This overrides both age settings below. |
 | `keepDailyDays` | `30` | After the first window, keep one per UTC day up to this age in days. Zero skips this tier. |
 | `keepMonthlyMonths` | `0` | Then keep one per UTC month. Zero keeps those indefinitely. A positive value expires older months by age. |
 
 The first snapshot records the map index once. Later dates store only changed map tile references, overview pages and metadata in `snapshots/timeline.sqlite`. Unchanged intervals add no date. Each map tile normally spans 128 × 128 blocks (8 × 8 Minecraft chunks). Unchanged terrain and textures are shared. Keep the map directory together when moving it.
+
+For permanent daily history, set `keepDailyForever=true` and leave `historyCleanup=true`. Days with no changes reuse the previous state. Old dates already removed by a previous retention policy cannot be recovered. Both imported and newly generated maps automatically reclaim unused files after a grace period of at least 24 hours.
+
+The first start with an older timeline upgrades its SQLite index. Update any separate read-only servers too. See [timeline storage and recovery](TECHNICAL.md#timeline-storage-and-recovery).
 
 Cleanup follows the retention settings. It keeps the first available capture in each older day or month. Ages count from the present. Shortening retention can permanently remove dates on the next run. Removing snapshots from an existing 1.12.2 archive does not reclaim all of its stored assets. Snapshots preserve the rendered view only. Keep separate backups of your Minecraft save.
 

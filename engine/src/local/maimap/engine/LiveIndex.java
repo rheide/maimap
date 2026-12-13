@@ -67,7 +67,7 @@ final class LiveIndex {
         regions=next;html=result;stamp=current;
         return html;
     }
-    private static final String[] BOUNDS={"x","z","width","depth","ymin","ymax"};
+    static final String[] BOUNDS={"x","z","width","depth","ymin","ymax"};
 
     synchronized byte[] region(String name)throws IOException{
         if(stamp==null)page();
@@ -80,12 +80,18 @@ final class LiveIndex {
         if(route.length()>1100||!route.matches("batch/(models|sprites|structure|lod-[0-9]{1,3})/[a-f0-9]{64}(-[a-f0-9]{64}){1,15}"))return null;
         String[] parts=route.split("/"),hashes=parts[2].split("-");
         Path[] paths=new Path[hashes.length];
+        byte[][] restored=new byte[paths.length][];
         int header=4*hashes.length,length=header;
         int[] ends=new int[hashes.length];
         for(int i=0;i<hashes.length;i++){
             Path path=paths[i]=site.resolve(parts[1]+"-"+hashes[i]+".bin.gz");
-            if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))return null;
-            long size=Files.size(path);
+            long size;
+            if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))size=Files.size(path);
+            else{
+                restored[i]=HistoryDetail.restore(site.resolve("snapshots"),path.getFileName().toString());
+                if(restored[i]==null)return null;
+                size=restored[i].length;
+            }
             if(size<=0||size>4*1024*1024-length)return null;
             length+=size;ends[i]=length;
         }
@@ -94,7 +100,8 @@ final class LiveIndex {
         int start=header;
         for(int i=0;i<paths.length;i++){
             table.putInt(ends[i]);
-            try(DataInputStream in=new DataInputStream(Files.newInputStream(paths[i]))){
+            if(restored[i]!=null)System.arraycopy(restored[i],0,result,start,restored[i].length);
+            else try(DataInputStream in=new DataInputStream(Files.newInputStream(paths[i]))){
                 in.readFully(result,start,ends[i]-start);
             }
             start=ends[i];

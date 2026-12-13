@@ -17,3 +17,4 @@ mkdir -p "$scratch/classes" "$scratch/tool"
 mkdir -p "$scratch/META-INF"
 cp "$here/../LICENSE" "$scratch/META-INF/LICENSE"
 "${JAR:-jar}" uf "$here/.build/maimap-bridge.jar" -C "$scratch" META-INF/LICENSE
+(cd "$here" && sha256sum src/local/maimap/*.java Remap.java build.sh .build/maimap-bridge.jar >.build/maimap-bridge.jar.sha256)

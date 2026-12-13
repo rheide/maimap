@@ -33,7 +33,10 @@ public final class Engine {
     Storage store;
     Surface surface;
     int x,z,size,cols;
-    String lastHour;
+    long nextSweep;
+    Future<AssetCleanup> sweep;
+    JsonObject publication;
+    java.sql.Connection archive;
 
     Engine(String[] args)throws IOException{
         for(String arg:args){
@@ -87,6 +90,7 @@ public final class Engine {
                 FileLock exclusive=channel.tryLock()){
                 if(exclusive==null)throw new Busy();
                 System.out.println("[MaiMap] Map directory: "+site);
+                if(history.enabled)Timeline.upgrade(web.history);
                 web.start();
                 while(!Files.isRegularFile(save.resolve("level.dat"))){
                     if(!Boolean.parseBoolean(options.getProperty("waitForSave","false")))throw new IOException("No save in "+save);
@@ -276,6 +280,7 @@ public final class Engine {
         atomic(site.resolve(revision),patch);
         atomic(index,bytes(template.replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
         atomic(site.resolve("live-revision.json"),bytes(JSON.toJson(obj("revision",revision))));
+        publication=data;
         if(history.enabled)history.timeline.publish(data,store.tiles.values());
         System.out.println("[MaiMap] Published "+store.tiles.size()+" tiles in "+site);
         maintain();
@@ -294,38 +299,28 @@ public final class Engine {
         if(now.getEpochSecond()<retryMaintenance)return;
         try{
             history.capture(web,now);
-            String hour=History.STAMP.format(now.truncatedTo(ChronoUnit.HOURS));
-            if(store!=null&&!hour.equals(lastHour)){collect();lastHour=hour;}
+            if(publication!=null&&!drain)collect(now.toEpochMilli());
         }catch(IOException|RuntimeException e){
             retryMaintenance=now.getEpochSecond()+60;
             System.err.println("[MaiMap] Snapshot maintenance failed, retrying in one minute: "+e);
         }
     }
-    void collect()throws IOException{
-        // Never sweep another publisher's files. Allow a day for stale browser tabs.
-        Set<String> keep=new HashSet<>();
-        retain(manifest(site.resolve("index.html")),keep);
-        Timeline.retain(web.history,keep);
-        if(Files.isDirectory(web.history))try(DirectoryStream<Path> snapshots=Files.newDirectoryStream(web.history,"*.json.gz")){
-            for(Path old:snapshots)if(old.getFileName().toString().matches(Web.DATE+"[.]json[.]gz"))
-                retain(parse(text(unzip(Files.readAllBytes(old)))),keep);
+    void collect(long now)throws IOException{
+        if(sweep==null&&now>=nextSweep){
+            AssetCleanup job=new AssetCleanup(site,web.dates());
+            sweep=pool.submit(()->{job.scan();return job;});
         }
-        long cutoff=System.currentTimeMillis()-86400000L;
-        try(DirectoryStream<Path> paths=Files.newDirectoryStream(site,"*.gz")){
-            for(Path p:paths){
-                String name=p.getFileName().toString();
-                if(name.matches(Web.ASSET)&&!keep.contains(name)&&Files.getLastModifiedTime(p).toMillis()<cutoff)
-                    Files.deleteIfExists(p);
-            }
-        }
-    }
-    void retain(JsonObject data,Set<String> keep)throws IOException{
-        if(!data.has("surfaceFormat"))throw new IOException("Unexpected history format");
-        if(data.has("liveRevision"))keep.add(data.get("liveRevision").getAsString());
-        retainCatalog(data,keep);
-        for(JsonElement scene:data.getAsJsonArray("scenes"))
-            for(JsonElement tile:scene.getAsJsonObject().getAsJsonArray("tiles"))
-                tile.getAsJsonObject().getAsJsonObject("files").entrySet().forEach(e->keep.add(e.getValue().getAsString()));
+        if(sweep==null||!sweep.isDone())return;
+        try{
+            AssetCleanup job=sweep.get();
+            if(!job.dates.equals(web.dates()))return; // New historical roots appeared during the scan.
+            int count=job.finish(publication,now,archive);
+            System.out.println("[MaiMap] Retired "+count+" assets after 24h grace");
+            nextSweep=now+(count==2048?3600000L:AssetCleanup.DAY);
+        }catch(InterruptedException e){
+            Thread.currentThread().interrupt();throw new InterruptedIOException();
+        }catch(ExecutionException|java.sql.SQLException e){throw new IOException("Asset cleanup failed",e);}
+        finally{sweep=null;}
     }
     static void retainCatalog(JsonObject data,Set<String> keep){
         for(String key:new String[]{"pages","sprites"})
