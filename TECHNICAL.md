@@ -185,21 +185,3 @@ The desktop viewer checks its own cache first. On a miss it groups up to 12 matc
 Packed static exports derive their browser cache identity from the catalog, scene descriptors and compressed palettes before palette restoration. The scene contains immutable, content-addressed pack references. Desktop clients can read baked gzip members from an optional `meshes` table of mesh keys to pack ranges. The vanilla village demo uses this table for all 16 full-detail tiles. Its 512 × 512 area is centered at X 656, Z −304 on Java Edition 1.21.1 seed 42. To compare browser builds with the precomputed version, append `?sharedMeshes=0` to the locally hosted demo URL. The modded city demo and regular exports use the original packs and build missing geometry in the browser. No static page sends cache demand to the map API.
 
 Run `electron review/mesh-cache.cjs` to check codec round trips, cache invalidation and eviction in an isolated browser partition.
-
-## Exact seed experiment
-
-Open [the bedrock cutaway](seed/exact/index.html) directly in a browser. Enter a signed 64-bit seed and **chunk** coordinates. The default chunk (41, −19) contains the village demo center. The slider hides layers above the selected Y. The page runs offline with embedded WebAssembly.
-
-This experiment implements the Java 1.21.1 Overworld bedrock floor rule at Y −64 through −60. It derives the positional random source once per seed, evaluates a chunk per WebAssembly call and writes one five-bit mask per column into 256 bytes. A clear bit means the rule did not select bedrock. It says nothing about which other material occupies that position. Terrain density, aquifers, other surface rules, structures, decoration and later edits are outside this experiment.
-
-To rebuild, install the development dependency `wabt@1.0.37` for Node and run `node seed/exact/build.cjs`. It checks 1,392,640 positions against two hashes derived independently from vanilla saves before embedding the module. To reproduce the first hash with a saved vanilla 1.21.1 Overworld (seed 42), run the following from the repository root with JDK 21 after building the Forge package.
-
-```sh
-work="$(mktemp -d)"
-jarfile="$PWD/forge/maimap.jar"
-(cd "$work" && jar xf "$jarfile" maimap-engine.jar)
-javac -cp "$work/maimap-engine.jar" -d "$work" seed/exact/Reference.java
-java -cp "$work:$work/maimap-engine.jar" local.maimap.engine.Reference /path/to/world 25 -35 32 | sha256sum
-```
-
-The three numbers specify the minimum chunk X, minimum chunk Z and square width in chunks. For the second fixture use seed −8675309 with `-256 32 8`. Both saves need all selected chunks generated and untouched. The reference reader visits chunks in Z-major order, with X varying fastest, then does the same for the 256 columns within each chunk. Bit zero corresponds to Y −64.
