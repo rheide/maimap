@@ -35,6 +35,34 @@ public final class PublishReplay {
         return state!=null&&row.get(1).getAsString().equals(world.registryNames.get(state))&&
                row.get(2).getAsString().equals(state.props.get("meta"));
     }
+    static void sprites(Path stage,Path dest,JsonArray faces)throws IOException{
+        for(JsonElement e:faces){
+            String png=e.getAsJsonArray().get(1).getAsString();
+            if(!png.matches("[a-zA-Z0-9_-]+[.]png"))throw new IOException("Unsafe sprite path");
+            if(!Files.exists(dest.resolve(png)))write(dest.resolve(png),Files.readAllBytes(stage.resolve(png)));
+        }
+    }
+    static void defaults(Path stage,Path dest,String[] fields,WorldSource.Legacy world)throws IOException{
+        Path file=dest.resolve("defaults.json.gz");
+        Set<String> expected=new HashSet<>(Arrays.asList(fields).subList(2,fields.length));
+        Map<String,JsonArray> rows=new TreeMap<>();
+        for(JsonArray r:read(file).values())rows.put(r.get(1).getAsString()+"#"+r.get(2).getAsInt(),r);
+        for(JsonArray r:read(stage.resolve("defaults.json.gz")).values()){
+            String name=r.get(1).getAsString(),key=name+"#"+r.get(2).getAsInt();
+            JsonArray faces=r.get(3).getAsJsonArray();
+            if(!expected.remove(key)||!world.ids.containsValue(name)||faces.size()==0||faces.size()>4096)
+                throw new IOException("Invalid default capture "+key);
+            sprites(stage,dest,faces);
+            rows.put(key,r);
+        }
+        if(!expected.isEmpty())throw new IOException("Missing default states "+expected);
+        int index=0;
+        for(JsonArray r:rows.values())r.set(0,new JsonPrimitive(index++));
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        try(Writer out=new OutputStreamWriter(new GZIPOutputStream(bytes),"UTF-8")){JSON.toJson(rows.values(),out);}
+        write(file,bytes.toByteArray());
+        System.out.println("Published "+rows.size()+" isolated default states for the next archive load");
+    }
     public static void main(String[] args)throws Exception{
         if(args.length!=4&&args.length!=5)throw new IllegalArgumentException("Expected WORLD QUEUE STAGING RENDERED [RESULTS]");
         WorldSource.Legacy world=(WorldSource.Legacy)WorldSource.open(Paths.get(args[0]));
@@ -48,6 +76,7 @@ public final class PublishReplay {
         try(BufferedReader queue=Files.newBufferedReader(Paths.get(args[1]))){
             for(String line;(line=queue.readLine())!=null;){
                 String[] fields=line.split(" ");
+                if(line.startsWith("defaults isolated ")){defaults(stage,dest,fields,world);continue;}
                 int x=Integer.parseInt(fields[0]),z=Integer.parseInt(fields[1]);
                 String key=x+"_"+z;
                 Path file=dest.resolve(key+".json.gz"),pending=dest.resolve(key+".repair-pending");
@@ -67,11 +96,7 @@ public final class PublishReplay {
                     boolean blank=faces.size()==0;
                     if(faces.size()>4096||blank&&!proof.invisible(x,z,p,row)&&!proof.linked(x,z,p,row.get(1).getAsString())){skipped++;continue;}
                     if(row.equals(rows.get(p)))continue;
-                    for(JsonElement e:faces){
-                        String png=e.getAsJsonArray().get(1).getAsString();
-                        if(!png.matches("[a-zA-Z0-9_-]+[.]png"))throw new IOException("Unsafe sprite path");
-                        if(!Files.exists(dest.resolve(png)))write(dest.resolve(png),Files.readAllBytes(stage.resolve(png)));
-                    }
+                    sprites(stage,dest,faces);
                     if(blank)supports++;
                     rows.put(p,row);dirty=true;accepted++;
                 }

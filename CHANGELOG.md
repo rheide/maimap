@@ -43,6 +43,7 @@
 
 - Match captures to saved Forge registry names before normalizing block colors and other variants. This keeps adjoining stained panes connected.
 - Keep proven camera-facing sprites when a second capture freezes the same quad at a single angle.
+- Repair unresolved materials on older generated terrain with isolated Forge defaults and remove unregistered numeric placeholders from detail and overview layers.
 - Respect removed blocks that Forge substitutes with air. Keep registered blocks whose assets are missing available for recapture.
 - Add [saved-world repair and verification](tools/replay/README.md) for hidden multiblock supports, paired blocks and renderers that need neighboring chunks attached during initialization.
 - Limit pending geometry during bulk repairs and append compressed catalog rows without reprocessing older meshes on each write.

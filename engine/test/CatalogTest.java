@@ -28,6 +28,15 @@ public final class CatalogTest {
            RenderSamples.matches(entry,source.resolve(3*16+12),source)||
            RenderSamples.matches(entry,source.resolve(16+11),source))
             throw new AssertionError("Saved registry name and metadata must select the captured pane");
+        if(!ArchiveUpdates.unregistered("unknown:id_65535",source.ids)||
+           ArchiveUpdates.unregistered("unknown:block_1",source.ids)||
+           ArchiveUpdates.unregistered("example:no_texture",source.ids))
+            throw new AssertionError("Archive placeholder removal must respect the saved registry");
+        byte[] grid={'L',8,4,64,2,0,24,0,68,3,0,21,0,63,1,0,12,0,0,0,0,0,0,
+                     0,0,1,3,4,1,0,0,0, 0,0,2,4,5,2,0,6,0};
+        if(!Arrays.equals(ArchiveUpdates.remapGrid(grid,new int[]{0,-1,1}),
+            new byte[]{'L',8,4,0,0,0,0,0,68,2,0,21,0,63,1,0,12,0,0,0,0,0,0, 0,0,2,4,5,1,0,6,0}))
+            throw new AssertionError("Overview must use the repaired palette");
         byte[] light=new byte[190000];new Random(17).nextBytes(light);
         List<JsonObject> rows=new ArrayList<>();
         rows.add(obj("name","brackets ][] and "+(char)34+" and "+(char)92+" ]","geometry",new int[]{1,2}));

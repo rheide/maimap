@@ -52,3 +52,23 @@ java -XX:ActiveProcessorCount=1 -Xmx1100m -cp "/tmp/replay-build:/tmp/replay-bui
 The verifier compares visible detail rows with trusted samples for the same saved block and metadata. It checks the published model including geometry, sprite IDs and colors. It exits with a failure and writes a position queue for mismatches. It cannot verify blocks with no sample, blocks missing from the surface entirely, or a renderer that produced a plausible but incorrect capture. Inspect the renderer log and compare screenshots as well.
 
 Repairs affect the current map. Historical snapshots and exported static sites are independent. Re-export static sites after the live importer finishes.
+
+## Missing states on generated terrain
+
+The verifier also checks the whole active detail layer for unresolved materials, including areas with no corresponding save. It reports the registry names and metadata even when there is no position to replay. An old unregistered numeric placeholder is discarded only if that ID is absent from the save registry. This also repairs the overview palette and facade bands.
+
+When the underlying chunk was never saved, a tile entity's original contents cannot be recovered. To supply a default model for an unresolved state, run the isolated client with a separate empty staging directory. Prepare a queue containing one line with up to 16 registered states from the report. For example, to render an unconfigured container and blank sign, use the following commands.
+
+```sh
+printf '%s\n' 'defaults isolated minecraft:chest#2 minecraft:wall_sign#4' > "$work/defaults"
+cp "$work/defaults" "$privateGame/maimap-capture/request.tmp"
+mv "$privateGame/maimap-capture/request.tmp" "$privateGame/maimap-capture/replay.txt"
+```
+
+Wait for the replay log to report completion. Check for errors and then publish the defaults.
+
+```sh
+java -Xmx512m -cp "/tmp/replay-build:/tmp/replay-build/maimap-engine.jar" local.maimap.engine.PublishReplay "$world" "$work/defaults" "$staging" "$bridge/rendered"
+```
+
+Restart the map process with `maimap restart`. The writer uses the default states only for unresolved materials. Matching position captures still take priority. The isolated fixture uses temporary in-memory blocks. It does not write chunks to the Minecraft save.

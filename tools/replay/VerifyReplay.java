@@ -4,9 +4,7 @@ import java.io.*;
 import java.nio.file.*;
 import java.sql.*;
 import java.util.*;
-import java.util.zip.GZIPInputStream;
 import com.google.gson.*;
-import com.google.gson.stream.JsonReader;
 import static local.maimap.engine.IO.*;
 import static local.maimap.engine.ArchiveUpdates.key;
 
@@ -14,36 +12,30 @@ import static local.maimap.engine.ArchiveUpdates.key;
  * Only positions with a published surface are checked. Unexposed blocks need no model. */
 public final class VerifyReplay {
     final Map<Long,Map<Integer,Models.Material>> captures=new HashMap<>();
-    final Map<Integer,Integer> aliases=new HashMap<>();
     final List<String> names=new ArrayList<>();
     final Map<String,Integer> errors=new TreeMap<>();
     final SortedMap<Long,Set<Integer>> repair=new TreeMap<>();
-    long verified;
-    void catalog(Connection db,Models models)throws Exception{
-        byte[] data;
-        try(Statement q=db.createStatement();ResultSet r=q.executeQuery("SELECT materials,images FROM catalog WHERE id=1")){
-            if(!r.next())throw new IOException("No catalog");
-            data=r.getBytes(1);
-            for(JsonElement ref:JsonParser.parseString(r.getString(2)).getAsJsonArray()){
-                models.spriteIds.put(ref.getAsJsonArray().get(1).getAsString(),models.images.size());
-                models.images.add(null);
-            }
+    final Map<Integer,String> unresolved=new HashMap<>();
+    final Map<String,Long> missing=new TreeMap<>();
+    long verified,scenes;
+    void catalog(Connection db,Models models,Path site,WorldSource.Legacy world)throws Exception{
+        // Compare the exact JSON and texture indices delivered to the browser.
+        // MC01 can use a different representation for the same geometry.
+        JsonObject manifest;
+        try(Statement s=db.createStatement();ResultSet r=s.executeQuery("SELECT revision FROM live_publication WHERE id=1")){
+            if(r.next()){
+                Path file=site.resolve(r.getString(1)).normalize();
+                if(!file.startsWith(site))throw new IOException("Invalid publication");
+                manifest=parse(text(unzip(Files.readAllBytes(file)))).getAsJsonObject();
+            }else manifest=manifest(site.resolve("index.html"));
         }
-        try(DataInputStream in=new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(data)))){
-            if(in.readInt()!=0x4d433031)throw new IOException("Expected MC01 catalog");
-            in.readInt();
-            JsonReader reader=new JsonReader(new InputStreamReader(in,"UTF-8"));
-            reader.beginArray();reader.beginArray();
-            while(reader.hasNext()){
-                JsonObject row=JsonParser.parseReader(reader).getAsJsonObject();
-                int id=names.size();
-                names.add(str(row,"name","?"));models.rows.add(null);
-                if("forge".equals(str(row,"source",""))){
-                    String digest=hex(hash(bytes(JSON.toJson(row))));
-                    Integer prior=models.materialIds.putIfAbsent(digest,id);
-                    if(prior!=null)aliases.put(id,prior);
-                }
-            }
+        ArchiveCatalog published=new ArchiveCatalog(site,manifest.getAsJsonObject("catalogFiles"),world,models,db);
+        names.addAll(published.names);
+        JsonObject aliases=published.catalog.getAsJsonObject("billboards");
+        for(int id=0;id<names.size();id++){
+            if(aliases!=null&&aliases.has(""+id))continue;
+            if(published.unresolved.contains(id)||names.get(id).startsWith("unknown:"))
+                unresolved.put(id,names.get(id)+"#"+published.metadata.get(id));
         }
     }
     void load(Path bridge,WorldSource.Legacy world,Models models)throws Exception{
@@ -70,8 +62,10 @@ public final class VerifyReplay {
         boolean found=false;
         for(int a=x>>4;a<=(x+num(t,"width")-1)>>4&&!found;a++)
             for(int b=z>>4;b<=(z+num(t,"depth")-1)>>4;b++)if(captures.containsKey(key(a,b))){found=true;break;}
-        if(!found)return;
+        scenes++;
         int[] palette=JSON.fromJson(t.get("palette"),int[].class);
+        if(!found)for(int id:palette)if(unresolved.containsKey(id)){found=true;break;}
+        if(!found)return;
         blob.setBytes(1,digest);
         byte[] bytes;
         try(ResultSet r=blob.executeQuery()){
@@ -80,6 +74,7 @@ public final class VerifyReplay {
         }
         for(int[] row:Detail.read(bytes)){
             int f=row[3],id=palette[row[6]];
+            if(unresolved.containsKey(id))missing.merge(unresolved.get(id),(long)row[4]*row[5],Long::sum);
             for(int j=0;j<row[5];j++)for(int i=0;i<row[4];i++){
                 int a=x+row[0]+(f<2?0:i),b=row[1]+(f==2||f==3?0:j),c=z+row[2]+(f<2?i:f<4?j:0);
                 long k=key(a>>4,c>>4);
@@ -88,7 +83,7 @@ public final class VerifyReplay {
                 int p=b*256+(c&15)*16+(a&15);
                 Models.Material expected=samples.get(p);
                 if(expected==null)continue;
-                if(f==6&&aliases.getOrDefault(id,id)==expected.id)verified++;
+                if(f==6&&id==expected.id)verified++;
                 else if(repair.computeIfAbsent(k,q->new TreeSet<>()).add(p)){
                     String name=id<names.size()?names.get(id):"newer catalog";
                     errors.merge(name+(expected.id<0?" (expected empty)":""),1,Integer::sum);
@@ -104,7 +99,8 @@ public final class VerifyReplay {
         Models models=new Models(bridge,"",world.version);
         Class.forName("org.sqlite.JDBC");
         try(Connection db=DriverManager.getConnection("jdbc:sqlite:"+Paths.get(args[0]).toRealPath().toUri()+"?mode=ro&busy_timeout=180000")){
-            check.catalog(db,models);
+            Path site=Paths.get(args[0]).toRealPath();
+            check.catalog(db,models,site.resolveSibling(site.getFileName().toString().replaceFirst("[.]sqlite$","")),world);
             check.load(bridge,world,models);
             try(PreparedStatement page=db.prepareStatement("SELECT id,meta,hash FROM scenes WHERE id>? ORDER BY id LIMIT 128");
                 PreparedStatement blob=db.prepareStatement("SELECT body FROM blobs WHERE hash=?")){
@@ -126,8 +122,10 @@ public final class VerifyReplay {
                 out.newLine();
             }
         }
+        check.missing.forEach((name,n)->System.out.println(n+" unresolved faces "+name));
+        System.out.println(check.scenes+" scenes checked, "+check.missing.size()+" unresolved states");
         check.errors.forEach((name,n)->System.out.println(n+" "+name));
         System.out.println(check.verified+" visible matches, "+check.repair.size()+" chunks with mismatches");
-        if(!check.repair.isEmpty())System.exit(1);
+        if(!check.repair.isEmpty()||!check.missing.isEmpty())System.exit(1);
     }
 }

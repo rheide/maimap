@@ -139,8 +139,22 @@ final class ArchiveUpdates implements AutoCloseable {
             manifest.add("billboards",sprites);
             revision(Collections.emptySet());db.commit();
         }
-        if(catalog.unresolved.isEmpty()||models.registry==null)return;
+        if(catalog.unresolved.isEmpty())return;
         Map<Integer,Models.Material> replacements=new HashMap<>();
+        Set<Integer> removed=new HashSet<>();
+        if(surface.samples!=null){
+            Map<String,Models.Material> defaults=surface.samples.defaults();
+            for(int id:catalog.unresolved){
+                String name=catalog.name(id),key=name+"#"+catalog.metadata.get(id);
+                if(unregistered(name,((WorldSource.Legacy)world).ids))removed.add(id);
+                Models.Material fallback=defaults.get(key);
+                if(fallback!=null&&!catalog.billboards.containsKey(key)){
+                    replacements.put(id,fallback);
+                    Models.Material current=catalog.known.get(key);
+                    if(current==null||catalog.unresolved.contains(current.id))catalog.known.put(key,fallback);
+                }
+            }
+        }
         Set<String> changed=new LinkedHashSet<>();
         for(JsonObject t:tiles.values()){
             if(app.stop.getCount()==0){db.rollback();return;}
@@ -150,41 +164,101 @@ final class ArchiveUpdates implements AutoCloseable {
             for(int i=0;i<ids.length;i++){
                 int id=ids[i];
                 if(!catalog.unresolved.contains(id))continue;
+                if(removed.contains(id)){ids[i]=-1;dirty=true;continue;}
                 String name=catalog.name(id);
-                if(name.startsWith("minecraft:"))continue;
-                int meta=catalog.metadata.get(id);
-                if(!replacements.containsKey(id))replacements.put(id,models.registry.find(name,meta));
+                if(!replacements.containsKey(id)&&models.registry!=null&&!name.startsWith("minecraft:"))
+                    replacements.put(id,models.registry.find(name,catalog.metadata.get(id)));
                 Models.Material m=replacements.get(id);
                 if(m==null)continue;
                 ids[i]=m.id;dirty=true;
                 if(m.model)instances.set(i);
             }
             if(!dirty)continue;
+            // Preserve local indices where possible. Air has no palette slot.
+            Map<Integer,Integer> unique=new LinkedHashMap<>();
+            int[] remap=new int[ids.length];
+            for(int i=0;i<ids.length;i++)
+                remap[i]=ids[i]<0?-1:unique.computeIfAbsent(ids[i],k->unique.size());
+            boolean compact=unique.size()!=ids.length;
             int sceneId=this.ids.get(key(t));
-            if(!instances.isEmpty()){
-                JsonObject files=t.getAsJsonObject("files");
-                // Keep the small, selectively decoded structure layer separate.
+            JsonObject files=t.getAsJsonObject("files");
+            if(!instances.isEmpty()||compact){
                 boolean shared=files.get("1").equals(files.get("structure"));
-                byte[] body=upgradeDetail(files,"1",instances);
+                byte[] body=upgradeDetail(files,"1",instances,remap);
                 if(body!=null){
                     byte[] digest=hash(body);
                     sql("INSERT OR IGNORE INTO blobs VALUES(?,?)",digest,body);
                     sql("UPDATE scenes SET hash=? WHERE id=?",digest,sceneId);
                 }
                 if(shared)files.add("structure",files.get("1"));
-                else if(files.has("structure"))upgradeDetail(files,"structure",instances);
+                else if(files.has("structure"))upgradeDetail(files,"structure",instances,remap);
             }
-            t.add("palette",JSON.toJsonTree(ids));
+            if(compact){
+                if(t.has("rails"))for(JsonElement rail:t.getAsJsonArray("rails")){
+                    JsonArray r=rail.getAsJsonArray();
+                    r.set(3,new JsonPrimitive(remap[r.get(3).getAsInt()]));
+                }
+                for(String layer:new ArrayList<>(files.keySet())){
+                    if(!layer.matches("[0-9]+")||layer.equals("1"))continue;
+                    byte[] raw=unzip(Files.readAllBytes(site.resolve(str(files,layer,""))));
+                    raw=remapGrid(raw,remap);
+                    if(raw==null)continue;
+                    byte[] body=gzip(raw),digest=hash(body);
+                    files.addProperty(layer,blob(site,"lod-"+layer,body));
+                    sql("INSERT OR IGNORE INTO blobs VALUES(?,?)",digest,body);
+                    sql("UPDATE lods SET hash=? WHERE scene=? AND step=?",digest,sceneId,Integer.parseInt(layer));
+                }
+            }
+            t.add("palette",JSON.toJsonTree(unique.keySet()));
             saveMeta(t,sceneId);delta.put(key(t),t);changed.add(key(t));
+            if(changed.size()>=256){publishUpgrades(changed);changed.clear();}
         }
-        if(!changed.isEmpty()){
-            revision(changed);db.commit();
-            System.out.println("[MaiMap] Applied Forge models to "+changed.size()+" archive tiles");
-        }
+        if(!changed.isEmpty())publishUpgrades(changed);
     }
-    byte[] upgradeDetail(JsonObject files,String layer,BitSet instances)throws IOException{
+    void publishUpgrades(Set<String> changed)throws Exception{
+        revision(changed);db.commit();
+        System.out.println("[MaiMap] Applied Forge models to "+changed.size()+" archive tiles");
+    }
+    static boolean unregistered(String name,Map<Integer,String> ids){
+        if(!name.matches("unknown:(id|block)_[0-9]{1,5}"))return false;
+        int id=Integer.parseInt(name.substring(name.indexOf('_')+1));
+        return id<=65535&&!ids.containsKey(id);
+    }
+    static byte[] remapGrid(byte[] raw,int[] remap)throws IOException{
+        if(raw.length<3||raw[0]!='L'||raw[2]==0)throw new IOException("Expected legacy LOD grid");
+        ByteBuffer grid=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        boolean changed=false;
+        int stride=raw[2]&255,n=((raw[1]&255)+stride-1)/stride,end=3+5*n*n;
+        if(end>raw.length||(raw.length-end)%9!=0)throw new IOException("Invalid overview bands");
+        for(int i=3;i<end;i+=5){
+            int old=grid.getShort(i+1)&65535;
+            if(old==0)continue;
+            int next=remap[old-1]+1;
+            if(old==next)continue;
+            if(next==0)Arrays.fill(raw,i,i+5,(byte)0);
+            else grid.putShort(i+1,(short)next);
+            changed=true;
+        }
+        // Optional facade bands carry a zero-based index, unlike the grid.
+        int out=end;
+        for(int i=end;i<raw.length;i+=9){
+            int old=grid.getShort(i+5)&65535,next=remap[old];
+            if(next<0)continue;
+            if(out!=i)System.arraycopy(raw,i,raw,out,9);
+            if(old!=next){grid.putShort(out+5,(short)next);changed=true;}
+            out+=9;
+        }
+        return out!=raw.length?Arrays.copyOf(raw,out):changed?raw:null;
+    }
+    byte[] upgradeDetail(JsonObject files,String layer,BitSet instances,int[] remap)throws IOException{
         List<int[]> rows=Detail.read(unzip(Files.readAllBytes(site.resolve(str(files,layer,"")))));
-        if(!convertInstances(rows,instances))return null;
+        boolean changed=convertInstances(rows,instances);
+        changed|=rows.removeIf(r->remap[r[6]]<0);
+        for(int[] r:rows){
+            int id=remap[r[6]];
+            if(r[6]!=id){r[6]=id;changed=true;}
+        }
+        if(!changed)return null;
         byte[] body=legacyRows(Tile.rawDetail(rows));
         files.addProperty(layer,blob(site,layer.equals("1")?"lod-1":"structure",body));
         return body;

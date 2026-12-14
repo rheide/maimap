@@ -82,6 +82,22 @@ final class RenderSamples {
             return Collections.emptyMap();
         }
     }
+    Map<String,Models.Material> defaults()throws IOException{
+        Map<String,Models.Material> result=new HashMap<>();
+        Path file=folder.resolve("defaults.json.gz");
+        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))return result;
+        try(JsonReader reader=new JsonReader(new InputStreamReader(new GZIPInputStream(Files.newInputStream(file)),"UTF-8"))){
+            reader.beginArray();
+            while(reader.hasNext()){
+                JsonArray row=JsonParser.parseReader(reader).getAsJsonArray();
+                String name=row.get(1).getAsString();int meta=row.get(2).getAsInt();
+                Models.Material model=material(name,meta,row.get(3).getAsJsonArray());
+                if(model!=null&&model!=EMPTY)result.put(name+"#"+meta,model);
+            }
+            reader.endArray();
+        }
+        return result;
+    }
     Models.Material material(String name,int meta,JsonArray quads)throws IOException{
         if(quads.size()==0)return EMPTY;
         if(quads.size()>4096)return null;

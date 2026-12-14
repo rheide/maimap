@@ -120,7 +120,14 @@ public final class SavedReplay {
     @SuppressWarnings("unchecked")
     void render(Minecraft mc)throws Exception{
         String[] h=next.split(" ");
-        int x=Integer.parseInt(h[0]),z=Integer.parseInt(h[1]);
+        boolean defaults="defaults".equals(h[0]);
+        int x=defaults?0:Integer.parseInt(h[0]),z=defaults?0:Integer.parseInt(h[1]);
+        if(defaults&&(h.length>18||!"isolated".equals(h[1])))throw new IOException("Invalid sample request");
+        if(defaults){
+            Path dir=Paths.get(System.getProperty("maimap.captureRendered"));
+            if(Files.exists(dir.resolve("0_0.json.gz"))||Files.exists(dir.resolve("defaults.json.gz")))
+                throw new IOException("Use an empty staging directory");
+        }
         Map<Long,Chunk> map=(Map<Long,Chunk>)WorldQuads.field(ChunkProviderClient.class,"chunkMapping","field_73236_b").get(mc.world.getChunkProvider());
         Map<Long,Chunk> old=new HashMap<>();
         List<TileEntity> loaded=new ArrayList<>();
@@ -129,8 +136,27 @@ public final class SavedReplay {
         try{
             for(int i=x-1;i<=x+1;i++)for(int j=z-1;j<=z+1;j++){
                 Long key=ChunkPos.asLong(i,j);
-                Chunk c=chunk(mc.world,i,j);
+                Chunk c=defaults?new Chunk(mc.world,i,j):chunk(mc.world,i,j);
                 old.put(key,map.put(key,c));
+            }
+            if(defaults){
+                // Default, unconfigured states for older generated terrain that
+                // has no saved tile NBT. Never attach these to a saved position.
+                ExtendedBlockStorage storage=new ExtendedBlockStorage(80,true);
+                byte[][] saved=new byte[16][];
+                saved[5]=new byte[2048];
+                for(int i=2;i<h.length;i++){
+                    String[] state=h[i].split("#");
+                    Block block=Block.getBlockFromName(state[0]);
+                    int meta=Integer.parseInt(state[1]);
+                    if(block==null||meta<0||meta>15)throw new IOException("Invalid default state");
+                    int a=2+4*((i-2)%4),b=2+4*((i-2)/4),p=(80<<8)|(b<<4)|a;
+                    storage.set(a,0,b,block.getStateFromMeta(meta));
+                    saved[5][(p&4095)>>1]=(byte)meta;
+                    h[i]=Integer.toString(p);
+                }
+                metadata.put(0L,saved);
+                map.get(0L).getBlockStorageArray()[5]=storage;
             }
             // Forge calls onLoad only after the chunk provider can resolve
             // neighboring tiles. Dynamic screens can allocate their model here.
@@ -191,9 +217,14 @@ public final class SavedReplay {
         }finally{
             for(TileEntity t:loaded)try{t.onChunkUnload();}
                 catch(Exception|LinkageError e){log.println("unload-error "+x+" "+z+" "+e.getClass().getName());}
+            if(defaults){recent.remove(0L);metadata.remove(0L);}
             old.forEach((k,c)->{if(c==null)map.remove(k);else map.put(k,c);});
         }
         batch.last=true;batch.run();log.flush();
+        if(defaults){
+            Path dir=Paths.get(System.getProperty("maimap.captureRendered"));
+            Files.move(dir.resolve("0_0.json.gz"),dir.resolve("defaults.json.gz"));
+        }
     }
     static void tick(Minecraft mc){
         if(System.getProperty("maimap.replaySource")==null||System.getProperty("maimap.fixture")==null||
