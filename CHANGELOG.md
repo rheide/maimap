@@ -4,6 +4,9 @@
 
 ### Viewer and web server
 
+- Keep short openings beneath elevated structures visible on the two-block grid, including tiles that only store full detail.
+- Remove internal water faces around submerged plants and waterlogged models. Rebuild the village preview and its precomputed geometry.
+
 - Add a 512 × 512 vanilla Minecraft 1.21.1 village demo with precomputed geometry.
 - Update the modded demo and exports to use the optimized desktop renderer, parallel grid loading and persistent browser mesh caching.
 - Automatically prepare shared geometry from published tiles after desktop visits. Refresh recent views after edits and stream the results through read-only routes.

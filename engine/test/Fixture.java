@@ -23,16 +23,22 @@ public class Fixture {
     static void section(DataOutputStream out,int sy)throws IOException{
         tag(out,1,"Y");out.writeByte(sy);
         tag(out,10,"block_states");
-        tag(out,9,"palette");out.writeByte(10);out.writeInt(5);
+        tag(out,9,"palette");out.writeByte(10);out.writeInt(7);
         entry(out,"air");entry(out,"stone");
         entry(out,"oak_stairs","facing","west","half","bottom","shape","straight","waterlogged","true");
         entry(out,"glass_pane","north","false","south","false","east","true","west","false");
         entry(out,"glass_pane","north","false","south","false","east","false","west","true");
+        entry(out,"water","level","0");entry(out,"kelp_plant");
         tag(out,12,"data");out.writeInt(256);
         for(int i=0;i<256;i++){
             long row=0;
             if(sy==-4&&i<16)row=0x1111111111111111L;
             if(sy==-4&&i==22)row=0x43200000L;
+            if(sy==-4&&i==25)row=0x5650000L;
+            if(sy==-4&&i==26)row=0x5550000L;
+            if(sy==-4&&i==41)row=0x5550000L;
+            if(sy==-4&&i==23)row=0x500000L;
+            if(sy==-4&&i==80)row=0x100000L;
             if(sy==19&&i>=240&&i<244)row=0x1111L;
             out.writeLong(row);
         }
@@ -65,9 +71,22 @@ public class Fixture {
         if(source.read(1,0)!=null)throw new AssertionError("Invented an absent chunk");
         if(!"minecraft:swamp".equals(source.read(0,0).sections.get(-4).biomes[2]))throw new AssertionError("Bad biome");
         try(Models m=new Models(Paths.get("."),args[0],source.version)){
-            Tile tile=new Surface(source,m).render(0,0,16,16);
+            Tile tile=new Surface(source,m).extract(0,0,16,16);
+            if(!tile.spans.containsKey(0))throw new AssertionError("Missing short overhang");
+            boolean plant=false;
+            for(int[] r:tile.rows){
+                if(r[0]==5&&r[1]==-63&&r[2]==9&&r[3]==6)plant=true;
+                if(r[0]==4&&r[1]==-63&&r[2]==9&&r[3]==0||
+                   r[0]==6&&r[1]==-63&&r[2]==9&&r[3]==1||
+                   r[0]==5&&r[1]==-62&&r[2]==9&&r[3]==3||
+                   r[0]==5&&r[1]==-63&&r[2]==9&&r[3]==2||
+                   r[0]==5&&r[1]==-63&&r[2]==7&&r[3]==5)
+                    throw new AssertionError("Internal water face "+Arrays.toString(r));
+            }
+            if(!plant)throw new AssertionError("Missing plant");
+            tile.encode();
             if(tile.min!=-64||tile.max!=319)throw new AssertionError("Missing height extremes");
-            if(m.rows.stream().filter(r->r.has("quads")).count()!=3)throw new AssertionError(m.rows);
+            if(m.rows.stream().filter(r->r.has("quads")).count()!=4)throw new AssertionError(m.rows);
             for(com.google.gson.JsonObject row:m.rows)
                 if(row.getAsJsonArray("faces").get(2).getAsInt()<0)throw new AssertionError(row);
             for(int step:new int[]{2,4}){

@@ -532,6 +532,16 @@ final class ArchiveUpdates implements AutoCloseable {
             if(step==1)sql("UPDATE scenes SET hash=? WHERE id=?",digest,id);
             else sql("INSERT OR REPLACE INTO lods VALUES(?,?,?)",id,step,digest);
         }
+        // Opening hints select detail, never fabricate geometry. Preserve older
+        // hints in partially refreshed tiles and include newly exposed spans.
+        if(!fresh.spans.isEmpty()){
+            if(t.has("openSpans"))for(JsonElement entry:t.getAsJsonArray("openSpans")){
+                JsonArray r=entry.getAsJsonArray();
+                int key=r.get(0).getAsInt()/16+r.get(1).getAsInt()/16*8;
+                fresh.spans.merge(key,r.get(2).getAsInt(),Math::max);
+            }
+            t.add("openSpans",fresh.metadata().get("openSpans"));
+        }
         if(files.has("structure"))files.add("structure",files.get("1"));
         saveMeta(t,id);
         return true;

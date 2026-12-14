@@ -12,7 +12,7 @@ All MaiMap project code is LLM-generated. Expect bugs. Back up your world and te
 
 ## Try the maps
 
-1. [Vanilla Minecraft 1.21.1 village](https://htmlpreview.github.io/?https://github.com/rheide/maimap/blob/main/demo-vanilla/index.html) · 512 × 512 blocks. Start here for a quick tour. Precomputed geometry adds 3.7 MiB to the demo and cuts the work your desktop browser does on first load.
+1. [Vanilla Minecraft 1.21.1 village](https://htmlpreview.github.io/?https://github.com/rheide/maimap/blob/main/demo-vanilla/index.html) · 512 × 512 blocks. Start here for a quick tour. Precomputed geometry adds 2.1 MiB to the demo and cuts the work your desktop browser does on first load.
 2. [Modded Minecraft 1.12.2 district](https://htmlpreview.github.io/?https://github.com/rheide/maimap/blob/main/demo/index.html) · 1,000 × 1,000 blocks. Explore a more complex city centered on X 1800, Z −13000. To keep the download small, this demo includes no precomputed geometry. Your browser builds it on the first visit, so it loads more slowly.
 
 Both demos use the live viewer’s desktop detail settings and WebAssembly face merging. On HTTPS or localhost, desktop browsers can cache geometry for repeat visits.

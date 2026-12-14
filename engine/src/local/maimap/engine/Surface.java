@@ -14,6 +14,18 @@ final class Surface {
     RenderSamples samples;
     Surface(WorldSource world,Models models){this.world=world;this.models=models;}
 
+    // A saved Java palette has no separate FluidState. The always-submerged
+    // vanilla blocks have no waterlogged property, but share the same water.
+    static boolean submerged(State s){
+        if("true".equals(s.prop("waterlogged")))return true;
+        switch(s.name){
+            case "minecraft:kelp":case "minecraft:kelp_plant":
+            case "minecraft:seagrass":case "minecraft:tall_seagrass":
+            case "minecraft:bubble_column":return true;
+            default:return false;
+        }
+    }
+
     Tile render(int x,int z,int width,int depth)throws IOException{
         Tile tile=extract(x,z,width,depth);
         if(tile==null||tile.rows.isEmpty())return null;
@@ -40,7 +52,8 @@ final class Surface {
         Material[] grid=new Material[length];
         byte[] lit=new byte[length];
         Map<State,Material> known=new IdentityHashMap<>();
-        Map<Integer,Material> fluids=new HashMap<>();
+        BitSet fluids=new BitSet();
+        Material water=null;
         for(Map.Entry<Integer,Chunk> e:chunks.entrySet()){
             Chunk c=e.getValue();
             int dx=(e.getKey()&255)*16-(originX&15),dz=(e.getKey()>>8)*16-(originZ&15);
@@ -71,9 +84,10 @@ final class Surface {
                     Material mat=known.get(state);
                     if(mat==null){mat=models.resolve(state);known.put(state,mat);}
                     grid[p]=mat;
-                    if("true".equals(state.prop("waterlogged"))){
-                        State water=world.state("minecraft:water",new TreeMap<>());
-                        fluids.put(p,models.resolve(water));
+                    if(submerged(state)){
+                        if(water==null)water=models.resolve(world.state("minecraft:water",new TreeMap<>()));
+                        fluids.set(p);
+                        if(state.name.equals("minecraft:bubble_column"))grid[p]=water;
                     }
                 }
             }
@@ -116,21 +130,23 @@ final class Surface {
                     mask|=1<<f;
                 if(lit[q]==0&&lit[p]==0)continue;
                 if(other!=null&&other.solid)continue;
-                if(other!=null&&!m.model&&(m==other||m.kind.equals("water")&&other.kind.equals("water")))continue;
+                if(!m.model&&m==other)continue;
+                if(m.kind.equals("water")&&(fluids.get(q)||other!=null&&other.kind.equals("water")))continue;
                 visible|=1<<f;
             }
             if(visible==0)continue;
             if(m.kind.equals("captured")){tile.face(a,y,b,6,m.id,0);continue;}
             if(m.model)tile.face(a,y,b,6,m.id,(mask&3)|((mask>>2)&12)|((mask&4)<<2));
-            Material fluid=fluids.isEmpty()?null:fluids.get(p);
+            boolean wet=fluids.get(p)&&m!=water;
             for(int f=0;f<6;f++)if((visible&(1<<f))!=0){
                 if(!m.model)tile.face(a,y,b,f,m.id,0);
-                if(fluid!=null&&fluids.get(p+DIR[f])==null&&grid[p+DIR[f]]!=fluid)tile.face(a,y,b,f,fluid.id,0);
+                int q=p+DIR[f];
+                if(wet&&!fluids.get(q)&&(grid[q]==null||!grid[q].kind.equals("water")))tile.face(a,y,b,f,water.id,0);
             }
             if((visible&8)!=0&&grid[p-PLANE]==null){
                 int gap=1;
                 while(gap<y-lo&&grid[p-(gap+1)*PLANE]==null)gap++;
-                if(gap>=8&&gap<y-lo)tile.spans.merge(a/16+(b/16)*8,gap,Math::max);
+                if((gap>=8||gap>=4&&m.solid)&&gap<y-lo)tile.spans.merge(a/16+(b/16)*8,gap,Math::max);
             }
         }
         return tile;

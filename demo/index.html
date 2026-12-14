@@ -1958,10 +1958,12 @@ function districtWorker(){
                 self.postMessage(pack,[pack.all.buffer,pack.centers.buffer]);
                 return;
             }
+            // A two-block grid can hide a four-block opening. Older tiles
+            // can carry gap hints without a separate clipped structure file.
             const regions=new Set();
-            if(step>1&&step<=4&&(!catalog.compactMobile||!autoGrid||step<=2)&&(!autoGrid||tile.files.structure)){
+            if(step>1&&step<=4&&(!catalog.compactMobile||!autoGrid||step<=2)&&(!autoGrid||tile.files.structure||step===2)){
                 for(const [x,z,depth] of tile.layered??[])if(depth>=step*12)regions.add((z>>4)*8+(x>>4));
-                for(const [x,z,gap] of tile.openSpans??[])if(gap>=Math.max(8,step*4))regions.add((z>>4)*8+(x>>4));
+                for(const [x,z,gap] of tile.openSpans??[])if(gap>=(step===2?4:16))regions.add((z>>4)*8+(x>>4));
             }
             let source,structure;
             if(tile.section){
@@ -2045,7 +2047,7 @@ function districtWorker(){
 // The persistent cache is optional. Both GPU programs and the original
 // tile inputs must agree before a mesh can be reused after a reload.
 // Bump meshFormat whenever the vertex layout or meshing semantics change.
-const meshLimit=128*1024*1024,meshFormat=1;
+const meshLimit=128*1024*1024,meshFormat=step=>step===2?2:1;
 let meshWriter,meshKeys,meshReady,staticDigest;
 const sharedMeshes=new Set();
 async function loadSharedMeshes(){
@@ -2102,7 +2104,7 @@ async function meshKey(scene,inputs,step,autoGrid,catalog){
     // Neighbor heights determine which boundary walls are exposed.
     const versions=inputs.map(t=>[t.x,t.z,t.width,t.depth,t.liveVersion||data.regions?.[t.regionId]||(staticDigest?'static':null)]);
     if(versions.some(v=>!v[4]))return;
-    return meshDigest([meshFormat,await meshCatalogHash,scene.x,scene.z,step,autoGrid,versions]);
+    return meshDigest([meshFormat(step),await meshCatalogHash,scene.x,scene.z,step,autoGrid,versions]);
 }
 function storeMesh(key,bytes){
     return new Promise((resolve,reject)=>{
