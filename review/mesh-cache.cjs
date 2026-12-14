@@ -20,6 +20,13 @@ app.whenReady().then(async()=>{
             sortDepths(order,depths);
             check(order.every((v,i)=>v===expected[i]));
         }
+        ${js.slice(js.indexOf('    let gridKernel;'),js.indexOf('    // A wide page owns'))}
+        const rows=Array.from({length:8192},(_,i)=>[i%64-200,Math.floor(i/4096)-32,Math.floor(i/64)%64,2,1,1,100000,3]);
+        rows.push([1,7,3,6,1,1,51,12],[4,7,6,0,2,1,5,9],[4,7,8,0,2,1,5,9]);
+        const compiled=mergeGridFaces(rows.map(r=>r.slice()));
+        check(!!gridKernel);
+        gridKernel=null;
+        check(JSON.stringify(compiled)===JSON.stringify(mergeGridFaces(rows)));
         await new Promise(connectMeshes);
         check(!!meshDB);
         // Exercise literals, word repetition, short and long references, collisions
@@ -62,6 +69,6 @@ app.whenReady().then(async()=>{
         check(!await readMesh('ok1'));
         meshDB.close();
     })()`);
-    console.log('Mesh codec, invalidation, fallback and eviction passed');
+    console.log('Grid WebAssembly, mesh codec, invalidation, fallback and eviction passed');
     window.destroy();app.quit();
 }).catch(e=>{console.error(e);app.exit(1)});

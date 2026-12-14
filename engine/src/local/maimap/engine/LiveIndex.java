@@ -12,6 +12,8 @@ import static local.maimap.engine.IO.*;
  * and screenshot tools keep their complete, self-contained manifest. */
 final class LiveIndex {
     private final Path index;
+    boolean trackGeometry;
+    volatile GeometryScene geometry;
     private BasicFileAttributes stamp;
     private byte[] html;
     private Map<String,byte[]> regions=Collections.emptyMap();
@@ -104,6 +106,10 @@ final class LiveIndex {
         }
         data.add("regions",names);
         data.addProperty("packed",true);
+        if(trackGeometry){
+            geometry=new GeometryScene(scene,data.getAsJsonObject("catalogFiles"),bounds,names,next);
+            data.addProperty("autoGeometry",true);
+        }
         byte[] result=gzip(bytes(Engine.template().replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
         // Allow tabs that opened before an edit to finish fetching the old regions.
         regions.forEach((key,value)->{

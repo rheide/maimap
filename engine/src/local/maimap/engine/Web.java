@@ -14,7 +14,7 @@ final class Web implements AutoCloseable {
     static final String DATE="\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\dZ";
     static final String ASSET="(?:(?:lod-\\d+|models|sprites|structure)-[0-9a-f]{64}\\.bin|(?:catalog|live)-[0-9a-f]{64}\\.json)\\.gz";
     final Path site,bridge,history;
-    // Populated exclusively by the local warm-meshes tool. No HTTP writes.
+    // Only the local map host publishes these files. No HTTP uploads.
     private Path geometry(String name)throws IOException{
         Path dir=site.resolve("browser-geometry-v1");
         if(!Files.isDirectory(dir,LinkOption.NOFOLLOW_LINKS))return null;
@@ -41,6 +41,7 @@ final class Web implements AutoCloseable {
     Closeable secure;
     final LiveIndex liveIndex;
     final MeshCache meshCache;
+    final GeometryCache geometry;
     final LegacyRegions legacy=new LegacyRegions();
     final List<HttpServer> servers=new ArrayList<>();
     final ExecutorService pool=new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,
@@ -48,10 +49,11 @@ final class Web implements AutoCloseable {
     volatile String status="Waiting for saved terrain";
     Web(Path site,Path bridge,Properties config){
         this.site=site;this.bridge=bridge;this.config=config;
-        history=site.resolve("snapshots");liveIndex=new LiveIndex(site);meshCache=new MeshCache(site,config);
+        history=site.resolve("snapshots");liveIndex=new LiveIndex(site);meshCache=new MeshCache(site,config);geometry=new GeometryCache(site,config,liveIndex);
     }
     void start()throws IOException{
         if(!Boolean.parseBoolean(config.getProperty("webEnabled","true")))return;
+        geometry.start();
         boolean plain=Boolean.parseBoolean(config.getProperty("httpEnabled","true"));
         if(Boolean.parseBoolean(config.getProperty("httpsEnabled","false"))){
             // Export-only tools compile the core without the optional transport.
@@ -188,6 +190,10 @@ final class Web implements AutoCloseable {
                 file=site.resolve("structures.json.gz");
                 headers.set("Content-Encoding","gzip");
             }
+            else if(route.equals("geometry/view")){
+                if(!head)geometry.demand(req.getRequestURI().getRawQuery());
+                body=bytes("{}");
+            }
             else if(route.equals("geometry/index")){
                 file=geometry("index.gz");
                 if(file==null)body=bytes("[]");
@@ -238,6 +244,6 @@ final class Web implements AutoCloseable {
     public void close(){
         if(secure!=null)try{secure.close();}catch(IOException e){System.err.println("[MaiMap] HTTPS shutdown: "+e);}
         for(HttpServer s:servers)s.stop(0);
-        pool.shutdownNow();meshCache.close();
+        pool.shutdownNow();geometry.close();meshCache.close();
     }
 }

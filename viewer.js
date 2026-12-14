@@ -314,8 +314,8 @@ function prepareRegions(){
     batchWide(scene.wide);
     const groups=data.regions.map(name=>({name,tiles:[]}));
     const files=Object.fromEntries(data.levels.map(step=>[step,true]));
-    scene.tiles=scene.tiles.map(([x,z,width,depth,ymin,ymax,id,liveVersion])=>{
-        const tile={x,z,width,depth,ymin,ymax,liveVersion,files,regionId:id};
+    scene.tiles=scene.tiles.map(([x,z,width,depth,ymin,ymax,id,liveVersion],ordinal)=>{
+        const tile={x,z,width,depth,ymin,ymax,liveVersion,files,ordinal,regionId:id};
         const group=groups[id];
         group.tiles.push(tile);
         regionOf.set(tile,group);
@@ -680,7 +680,7 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
         }
         used(){return this.bytes.subarray(0,this.length/13*stride)}
     }
-    const opaque=new Vertices(template?16:Math.min(65536,Math.max(1024,rows.length*4))),transparent=new Vertices(template?4:64),centers=[],instances=new Map();
+    const opaque=new Vertices(template?16:Math.min(rectangles?8192:65536,Math.max(256,rows.length*4))),transparent=new Vertices(template?4:64),centers=[],instances=new Map();
     const rect=compact&&rectangles?new Vertices(Math.min(32768,rows.length)):null,rectRanges=[];
     let mat,aux,m,faceTextures, appearanceCache=new Map();
     function quad(points,f,uv,layerOpacity,vertexTint,lit,ox=0,oy=0,oz=0,sx=1,sy=1,sz=1,light=null,offset=0){
@@ -716,6 +716,34 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
         }
         quad(planes[f>>1],f,null,undefined,null,null,f===0?X:x,f===2?Y:y,f===4?Z:z,X-x,Y-y,Z-z);
     }
+    // Reuse opaque vertex attributes in their original draw order. Copy the
+    // bytes already emitted for this exact material and variant, then place
+    // vertices from the original doubles to avoid world-coordinate drift.
+    const capturedStarts=new Map();
+    function repeatOpaque(faces,x,y,z){
+        const id=mat*65536+aux;
+        const start=opaque.length/13,first=capturedStarts.get(id);
+        if(first===undefined){
+            const reusable=faces.every(q=>q[3]&&!q[4]&&!q[7]);
+            capturedStarts.set(id,reusable?start:-1);
+            return false;
+        }
+        if(first<0)return false;
+        const end=start+4*faces.length;
+        if(end*stride>opaque.bytes.length)opaque.allocate(Math.max(end,start*2));
+        opaque.bytes.copyWithin(start*stride,first*stride,(first+4*faces.length)*stride);
+        const floats=opaque.floats;
+        let i=start*8;
+        for(let j=0;j<faces.length;j++){
+            const points=faces[j][2];
+            for(let k=0;k<4;k++,i+=8){
+                const p=points[k];
+                floats[i]=x+p[0];floats[i+1]=y+p[1];floats[i+2]=z+p[2];
+            }
+        }
+        opaque.length=end*13;
+        return true;
+    }
     const buckets=new Map(),ranges=[];
     for(const row of rows){
         const key=catalog.wide?0:Math.floor(row[0]/24)+','+Math.floor(row[2]/24);
@@ -731,6 +759,7 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
         mat=material;aux=extra;m=catalog.materials[mat];faceTextures=null;
         if(f===6&&(m.variants||m.geometryRef!==undefined)&&(m.kind==='space glass'||m.kind==='captured')){
             const variants=m.variants??catalog.materials[m.geometryRef].variants;
+            if(compact&&m.kind==='captured'&&variants[aux].length>=4&&repeatOpaque(variants[aux],x,y,z))continue;
             if(m.packedColors&&!m.decodedColors)m.decodedColors=Uint8Array.from(atob(m.packedColors),c=>c.charCodeAt(0));
             let offset=0;
             for(const [side,tex,points,uv,translucent,tint,sourceLight,billboard] of variants[aux]){
@@ -1334,10 +1363,10 @@ function targetStep(){
     if(active.wide){
         const area=span*span*canvas.clientWidth/canvas.clientHeight/Math.sin(pitch);
         const spacing=compactMobile?Math.max(3/pixels,Math.sqrt(area/45000)):
-            Math.max(1.7/pixels,Math.sqrt(area/420000));
+            Math.max(1.4/pixels,Math.sqrt(area/540000));
         for(const step of [256,128,64,32,16])if(spacing>=step/2&&active.wide[step])return step;
         // Bridge the 16-block overview and detailed terrain without a jump to millions of cells.
-        if(!compactMobile&&area>10000000&&active.tiles[0]?.files[8])return 8;
+        if(!compactMobile&&area>14500000&&active.tiles[0]?.files[8])return 8;
     }
     if(active.tiles?.[0]?.files[16] && pixels<.1)return 16;
     if(active.tiles){
@@ -1352,7 +1381,7 @@ function targetStep(){
         // Keep full models through the 395-block zoom stop at the standard
         // isometric pitch, including widescreen displays. Bound shallow angles.
         if(pixels>=1.75 && width*depth<=48*128*128)return 1;
-        return pixels>=.85?2:pixels>=.4?4:8;
+        return pixels>=.73&&width*depth<=9400000?2:pixels>=.32?4:8;
     }
     return Math.max(manual,pixels>=2?1:pixels>=.35?2:pixels>=.18?4:8);
 }
@@ -1761,7 +1790,42 @@ function districtWorker(){
         }
         return result;
     }
+    // A row is x,y,z,face,width,height,material,aux. Keep the original row
+    // objects for downstream catalog lookups. The kernel edits just extents
+    // and flags absorbed rows in place. See engine/merge-grid.wat.
+    let gridKernel;
+    function mergePacked(rows){
+        const n=rows.length;
+        if(n<512||n>131072||gridKernel===null)return;
+        try{
+            if(!gridKernel){
+                if(typeof WebAssembly==='undefined'){gridKernel=null;return}
+                const gridCode='AGFzbQEAAAABCAFgBH9/f38AAwIBAAUDAQAIBxECBm1lbW9yeQIABHBhc3MAAArPAgHMAgEJfyABQQAgAkEBakECdPwLAEEUQRAgAxshDCAMQQRzIQsDQCAEQSBqIQQCQCAEKAIMIQogCkEGTw0AIAMgCkECR3ENAEEIQQAgAyAKQQJJchshCCAIQQhzIQlBsfPd8XlBgQIgBCAJaigCAGwgBCgCBEHBASAEKAIYbGpqbCEGIAYgBkEQdnMhBgJAA0AgASAGIAJxQQJ0aiEHIAcoAgAhBSAFRQ0BIAZBAWohBiAKIAUoAgxHDQAgBCkDGCAFKQMYUg0AIAQoAgQgBSgCBEcNACAEIAlqKAIAIAUgCWooAgBHDQAgBCALaigCACAFIAtqKAIARw0AIAQgCGooAgAgBSAIaigCACAFIAxqKAIAakcNASAFIAxqIAQgDGooAgAgBSAMaigCAGo2AgAgBEF/NgIMDAILCyAHIAQ2AgALIAQgAEEFdEkNAAsL';
+                const binary=Uint8Array.from(atob(gridCode),c=>c.charCodeAt(0));
+                gridKernel=new WebAssembly.Instance(new WebAssembly.Module(binary)).exports;
+            }
+            const {pass,memory}=gridKernel;
+            const slots=32*(n+1),size=2**Math.ceil(Math.log2(n*2)),end=slots+size*4;
+            if(memory.buffer.byteLength<end)memory.grow(Math.ceil((end-memory.buffer.byteLength)/65536));
+            const buf=new Int32Array(memory.buffer);
+            for(let i=0;i<n;i++){
+                const r=rows[i];
+                for(let j=0;j<8;j++)buf[i*8+8+j]=r[j];
+            }
+            pass(n,slots,size-1,0);
+            pass(n,slots,size-1,1);
+            const out=[];
+            for(let i=0;i<n;i++){
+                if(buf[i*8+11]===-1)continue;
+                const r=rows[i];
+                r[4]=buf[i*8+12];r[5]=buf[i*8+13];out.push(r);
+            }
+            return out;
+        }catch{gridKernel=null}
+    }
     function mergeGridFaces(rows){
+        const packed=mergePacked(rows);
+        if(packed)return packed;
         // Join coplanar strips with the same material and lighting. UVs are
         // world-aligned, so adjacent grid cells retain the same texel density.
         function merge(input,vertical){
@@ -1865,8 +1929,10 @@ function districtWorker(){
                 structure=detail;
                 source=await decode(tile,step,center);
             }else source=await decode(tile,step,step>1?await grid(tile,step):null);
-            let rows=source.map(
-                ([x,y,z,f,w,h,m,a])=>[x+dx,y,z+dz,f,w,h,tile.palette[m],a]);
+            // decode and section clipping both yield private rows. Keep the
+            // facade side table, and reuse the row storage during placement.
+            let rows=source;
+            for(const r of rows){r[0]+=dx;r[2]+=dz;r[6]=tile.palette[r[6]]}
             let rails=[];
             if(tile.rails && !(autoGrid&&step>=8)){
                 const placements=tile.rails.map(([x,y,z,m])=>[x+dx,y,z+dz,6,1,1,tile.palette[m],0]);
@@ -2171,8 +2237,21 @@ function readMeshBuffer(key,member){
         try{meshReader.postMessage({id,key,member})}catch{stopMeshReader()}
     });
 }
-// Hash only missing tiles in selection order. Issue a batch on first use,
-// so abandoned views never enqueue all their network traffic.
+// A read-only hint names published tile ordinals only. No geometry, asset
+// names, hashes, camera position or world data are accepted by the server.
+let demandTimer;
+function hintGeometry(tiles,step,autoGrid){
+    clearTimeout(demandTimer);
+    if(!data.autoGeometry||!globalThis.crypto?.subtle||captureDate||compactMobile||coverageStep||![1,2,4].includes(step)||
+       mapParams().get('sharedMeshes')==='0'||mapParams().get('meshCache')==='0')return;
+    demandTimer=setTimeout(()=>{
+        if(document.hidden||tiles!==wantedTiles)return;
+        if(moving){hintGeometry(tiles,step,autoGrid);return}
+        const ids=tiles.slice(0,1024).map(t=>t.tile.ordinal).filter(Number.isInteger);
+        if(ids.length)fetch('geometry/view?'+step+(autoGrid?'a.':'m.')+ids.join('.'),{cache:'no-store'}).catch(()=>{});
+    },650);
+}
+// Hash missing tiles in selection order. Issue each batch on first use.
 function planMeshes(tiles,step,autoGrid,catalog){
     if(!meshDB||coverageStep||step<1||step>4)return;
     const pending=tiles.filter(t=>!tileMeshes.has(t.key)&&!t.tile.wide);
@@ -2325,6 +2404,7 @@ async function loadDistrictTiles(scene,step){
     const key=step+':'+selected.map(t=>t.key).sort().join('/');
     if(key!==loadingKey && (loadingKey||key!==loadedKey)){
         if(data.regions&&!compactMobile&&!moving)streamRegions(selected);
+        hintGeometry(selected,step,autoGrid);
         planMeshes(selected,step,autoGrid,data.catalogFiles);
         wantedTiles=selected;wantedKeys=new Set(selected.map(t=>t.key));loadingKey=key;activeStep=step;showDistrictTiles();
     }

@@ -282,6 +282,7 @@ public final class Engine {
         publishIndex(index,template,data);
         atomic(site.resolve("live-revision.json"),bytes(JSON.toJson(obj("revision",revision))));
         publication=data;
+        web.geometry.changed();
         if(history.enabled)history.timeline.publish(data,store.tiles.values());
         System.out.println("[MaiMap] Published "+store.tiles.size()+" tiles in "+site);
         maintain();

@@ -126,6 +126,7 @@ MaiMap creates `config/maimap.properties` if absent. Restart Minecraft or reopen
 | `playerRadius` | `8` | With live updates, fill missing saved terrain within eight chunks of each overworld player, including outside the initial square. Set to 0 to disable or choose 1–32. |
 | `liveUpdates`, `bridgeDir` | `true`, `maimap-bridge` | Follows saved changes. Unexplored chunks stay blank unless you run pregen. |
 | `workers`, `processMemoryMiB` | `1`, `768` | One extraction worker. Up to two workers share this Java heap limit. |
+| `geometryCacheMiB` | `128` | Disk budget for automatically generated geometry. Set to zero to stop generation. Existing files can still be served. |
 | `modelCacheMiB` | `128` | Shared disk limit for compressed browser models and 32×32 texture cells. Set to zero to serve original assets only. |
 | `structureLayers` | `true` | Publish indexed structure locations to anyone with viewer access. Set to `false` to hide them. |
 | `playersUrl` | empty | Player markers are off. |
@@ -136,17 +137,11 @@ MaiMap creates `config/maimap.properties` if absent. Restart Minecraft or reopen
 
 In singleplayer, open the viewer at the address in the log (default `http://127.0.0.1:8139/`) on the same computer while the world is open. Look for `[MaiMap]` in the instance’s `logs/latest.log` for the exact map folder, listening address and startup errors. The default database is `maimap/singleplayer/<save-key>/overworld.sqlite` and the viewer files are in the adjacent `overworld/` folder. Moving or renaming the save gives it a new key. To change bounds, choose a fresh `dataDir`. For an existing 1.12.2 map, set `dataDir` to the directory containing `index.html`. Keep its matching SQLite archive and sidecars alongside it. The Java writer updates the published tiles in place. Use `readOnly=true` only when you want a viewer without updates.
 
-### Speed up first visits to popular views
+### Automatic shared geometry
 
-On the map host, run the optional Linux helper with Electron, Bash, flock and a graphical session or Xvfb. Point it at the published directory containing `index.html` and the matching trusted MaiMap HTTP listener on loopback. Copy the query string from the live map.
+Open a live map on desktop over HTTPS or localhost. Once the view settles, MaiMap queues the visible tiles on the host. The first visitor can browse immediately while the host prepares geometry for future visits. Recent views refresh after edits. **No setup, manual warming or browser installation on the server is required.** Visitors cannot upload geometry.
 
-```bash
-./warm-meshes /path/to/maimap/overworld 'http://127.0.0.1:8139/?x=0&y=80&z=0&az=45&pitch=30&span=1400' 128
-```
-
-The final argument limits compressed geometry to 128 MiB by default, separate from the model cache. Repeat for other views or after edits. Desktop visitors on HTTPS or localhost can reuse matching geometry immediately on their next page load. Missing and changed tiles render normally. Visitors cannot upload geometry. No extra process stays running.
-
-To bypass shared geometry, append `&sharedMeshes=0` to a map URL with coordinates. To stop sharing it, remove the generated `browser-geometry-v1` folder from that site. Only warm views you intend to share. Old geometry may remain accessible until evicted or removed.
+The host runs one background Java worker on demand with a 320 MiB heap limit, separate from the map process. It exits after about a minute of inactivity. A read-only mirror can serve the cache without starting a worker. To bypass shared geometry on one visit, append `&sharedMeshes=0` to a map URL with coordinates.
 
 ## Server commands
 
