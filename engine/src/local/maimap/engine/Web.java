@@ -172,7 +172,7 @@ final class Web implements AutoCloseable {
                 if(body==null&&batch==null)code=404;
                 else{
                     type="application/octet-stream";
-                    headers.set("Cache-Control","public,max-age=31536000,immutable");
+                    if(batch==null||batch.cacheable)headers.set("Cache-Control","public,max-age=31536000,immutable");
                 }
             }
             else if(route.matches(ASSET)||route.matches("pack-[0-9a-f]{64}[.]bin")){

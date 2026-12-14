@@ -54,8 +54,33 @@ public final class LiveIndexTest {
             byte[] mesh=LiveIndex.batch(dir,"batch/mesh1/"+hash+"-"+hash,cache);
             check(mesh!=null&&mesh.length==8+2*Files.size(cached));
         }
+        // Mixed sprite pages preserve PNGs that require browser color management.
+        ByteArrayOutputStream pageSprites=new ByteArrayOutputStream();
+        byte[] gray=null;
+        for(int kind:new int[]{java.awt.image.BufferedImage.TYPE_INT_ARGB,java.awt.image.BufferedImage.TYPE_BYTE_GRAY}){
+            java.awt.image.BufferedImage image=new java.awt.image.BufferedImage(16,32,kind);
+            image.setRGB(0,0,0xff123456);image.setRGB(0,16,0xffff0000);
+            ByteArrayOutputStream png=new ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(image,"png",png);
+            gray=png.toByteArray();
+            pageSprites.write(buffer(4).putInt(gray.length).array());pageSprites.write(gray);
+        }
+        byte[] pngs=gzip(pageSprites.toByteArray());
+        Path sprite=dir.resolve(blob(dir,"sprites",pngs));
+        String id=sprite.getFileName().toString().substring(8,72);
+        String atlas="batch/atlas1/"+id+"-"+id;
+        try(MeshCache cache=new MeshCache(dir,new Properties())){
+            cache.generate(sprite);
+            ByteBuffer raw=ByteBuffer.wrap(unzip(Files.readAllBytes(cache.lookup(sprite)))).order(ByteOrder.LITTLE_ENDIAN);
+            check(raw.getInt()==-4096&&raw.getInt()==0xff563412&&raw.getInt()==0xff563412);
+            check(raw.getInt(4096)==0&&raw.getInt(4100)==gray.length);
+            check(Arrays.equals(gray,Arrays.copyOfRange(raw.array(),4104,raw.capacity())));
+            check(LiveIndex.plan(dir,atlas,cache,null).cacheable);
+            check(Arrays.equals(pngs,Files.readAllBytes(sprite)));
+        }
         Properties disabled=new Properties();disabled.setProperty("modelCacheMiB","0");
-        try(MeshCache off=new MeshCache(dir,disabled)){check(off.lookup(source).equals(source));}
+        try(MeshCache off=new MeshCache(dir,disabled)){check(off.lookup(source).equals(source));
+            check(LiveIndex.batch(dir,atlas,off).length==8+2*pngs.length);}
         LiveIndex live=new LiveIndex(dir);
         JsonObject page=publish(live,dir,a,b);
         check(page.get("packed").getAsBoolean());

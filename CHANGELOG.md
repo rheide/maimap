@@ -4,6 +4,8 @@
 
 ### Viewer and web server
 
+- Load visible terrain directly at intermediate zoom on desktop. Share decoded grids between workers and pipeline HTTP/2 writes.
+- Precompute browser texture cells within the existing model cache budget and preserve original PNGs where canvas color handling matters.
 - Added optional HTTP/2 over TLS with separate HTTP and HTTPS switches, configurable ports and PEM certificate paths.
 - Stream compressed region and asset batches so the viewer can decode each member as it arrives.
 - Retain individual blocks over a larger area on desktop. Mobile limits stay unchanged.

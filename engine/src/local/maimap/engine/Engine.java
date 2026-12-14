@@ -275,6 +275,7 @@ public final class Engine {
         JsonObject scene=obj("name","Overworld","dimension",0,"x",left,"z",top,"size",Math.max(right-left,bottom-top),"home",new int[]{x+size/2,z+size/2},"height",(min+max)/2,
             "focusSpan",size,"ymin",min,"ymax",max,"minY",Math.min(min,surface.world.bottom),
             "maxY",Math.max(max,surface.world.top),"tiles",store.tiles.values(),"predict",false,"savedOnly",true);
+        web.meshCache.warmSprites(files);
         JsonObject data=obj("surfaceFormat",1,"catalogFiles",files,"scenes",Collections.singletonList(scene),"liveUpdates",live);
         data.addProperty("liveRevision",revision);
         atomic(site.resolve(revision),patch);

@@ -99,7 +99,8 @@ public final class Http2Server implements Closeable {
     }
 
     // The publisher and disk readers must never block Netty's event loops.
-    // Bound pending DATA by waiting for flow control on the request thread.
+    // Pipeline short writes without blocking once per frame. Bound each
+    // producer to 256 KiB and 32 frames behind HTTP/2 flow control.
     static final class Exchange extends HttpExchange {
         final ChannelHandlerContext ctx;
         final URI uri;
@@ -124,8 +125,18 @@ public final class Http2Server implements Closeable {
             for(Map.Entry<CharSequence,CharSequence> e:h)if(e.getKey().charAt(0)!=':')
                 request.add(e.getKey().toString(),e.getValue().toString());
         }
+        ChannelFuture tail;
+        int queued,frames;
         void send(Object frame)throws IOException{
-            ChannelFuture write=ctx.writeAndFlush(frame);
+            if(frame instanceof Http2DataFrame)queued+=((Http2DataFrame)frame).content().readableBytes();
+            tail=ctx.writeAndFlush(frame);
+            tail.addListener(ChannelFutureListener.CLOSE_ON_FAILURE);
+            if(queued>=262144||++frames>=32)drain();
+        }
+        void drain()throws IOException{
+            if(tail==null)return;
+            ChannelFuture write=tail;
+            queued=frames=0;tail=null;
             try{
                 if(!write.await(15,TimeUnit.SECONDS)||!write.isSuccess()){
                     ctx.close();throw new IOException("HTTP/2 stream closed or timed out",write.cause());
@@ -141,6 +152,7 @@ public final class Http2Server implements Closeable {
             send(new DefaultHttp2HeadersFrame(h,ended));
         }
         public void close(){
+            try{drain();}catch(IOException failure){ctx.close();return;}
             if(!ended&&ctx.channel().isActive()){
                 ended=true;
                 if(status==-1)ctx.close();

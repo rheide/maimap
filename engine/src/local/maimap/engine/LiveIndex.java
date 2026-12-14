@@ -162,12 +162,15 @@ final class LiveIndex {
         return out.toByteArray();
     }
     static Batch plan(Path site,String route,MeshCache cache,LiveIndex index)throws IOException{
+        boolean cells=route.startsWith("batch/atlas1/");
+        if(cells)route="batch/sprites/"+route.substring("batch/atlas1/".length());
         boolean binary=route.startsWith("batch/mesh1/");
         if(binary)route="batch/models/"+route.substring("batch/mesh1/".length());
         if(route.length()>1100||!route.matches("batch/(regions|models|sprites|structure|lod-[0-9]{1,3})/[a-f0-9]{64}(-[a-f0-9]{64}){1,15}"))return null;
         String[] parts=route.split("/"),hashes=parts[2].split("-");
         Path[] paths=new Path[hashes.length];
         byte[][] restored=new byte[paths.length][];
+        boolean derived=binary||cells;
         int header=4*hashes.length,length=header;
         int[] ends=new int[hashes.length];
         for(int i=0;i<hashes.length;i++){
@@ -179,7 +182,7 @@ final class LiveIndex {
                 if(restored[i]==null)return null;
                 size=restored[i].length;
             }else if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)){
-                if(binary&&cache!=null)paths[i]=cache.lookup(path);
+                if(derived&&cache!=null)paths[i]=cache.lookup(path);
                 size=Files.size(paths[i]);
             }
             else{
@@ -187,15 +190,22 @@ final class LiveIndex {
                 if(restored[i]==null)return null;
                 size=restored[i].length;
             }
-            if(size<=0||size>4*1024*1024-length)return null;
+            if(size<=0||size>(cells?16:4)*1024*1024-length)return null;
             length+=size;ends[i]=length;
         }
-        return new Batch(paths,restored,ends);
+        Batch result=new Batch(paths,restored,ends);
+        // A cold derived route can return originals once. Let the next
+        // navigation pick up the smaller encoding after the writer finishes.
+        if(derived&&cache!=null&&cache.limit>0){
+            for(Path p:paths)if(!cache.dir.equals(p.getParent()))result.cacheable=false;
+        }
+        return result;
     }
     static final class Batch {
         final Path[] paths;
         final byte[][] memory;
         final int[] ends;
+        boolean cacheable=true;
         Batch(Path[] paths,byte[][] memory,int[] ends){
             this.paths=paths;this.memory=memory;this.ends=ends;
         }
