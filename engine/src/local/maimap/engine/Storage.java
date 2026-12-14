@@ -7,7 +7,7 @@ import java.util.*;
 import com.google.gson.*;
 import static local.maimap.engine.IO.*;
 
-/** The coordinator owns the only JDBC connection. Immutable files precede publication. */
+/** The coordinator owns the only JDBC connection. Terrain and published names commit together. */
 final class Storage implements AutoCloseable {
     final Path site;
     Timeline timeline;
@@ -15,7 +15,6 @@ final class Storage implements AutoCloseable {
     final Models models;
     final TreeMap<Integer,JsonObject> tiles=new TreeMap<>();
     JsonObject settings;
-    final Set<String> retired=new HashSet<>();
     Storage(Path site,Models models,JsonObject defaults)throws Exception{
         this.site=site;this.models=models;
         Path file=site.resolveSibling(site.getFileName()+".sqlite");
@@ -24,6 +23,7 @@ final class Storage implements AutoCloseable {
         db=DriverManager.getConnection("jdbc:sqlite:"+file);
         try(Statement s=db.createStatement()){
             s.execute("PRAGMA foreign_keys=ON");
+            Published.init(db);
             if(existing){
                 try(ResultSet r=s.executeQuery("PRAGMA application_id")){
                     if(!r.next()||r.getInt(1)!=1396790321)throw new IOException("Unknown database");
@@ -99,12 +99,6 @@ final class Storage implements AutoCloseable {
         return key;
     }
     void save(int id,Tile t)throws Exception{
-        if(tiles.containsKey(id)){
-            for(Map.Entry<String,JsonElement> e:tiles.get(id).getAsJsonObject("files").entrySet()){
-                String filename=e.getValue().getAsString();
-                retired.add(filename.substring(filename.lastIndexOf('-')+1,filename.length()-7));
-            }
-        }
         sql("DELETE FROM lods WHERE scene=?",id);
         sql("DELETE FROM scenes WHERE id=?",id);
         if(timeline!=null&&tiles.containsKey(id))timeline.edited(0,tiles.get(id),true);
@@ -112,10 +106,10 @@ final class Storage implements AutoCloseable {
         JsonObject meta=t.metadata(),files=obj();
         for(Map.Entry<Integer,byte[]> level:t.levels.entrySet()){
             int step=level.getKey();
-            byte[] key=put(level.getValue());
+            byte[] key=hash(level.getValue());
+            files.addProperty(""+step,Published.put(db,"lod-"+step,level.getValue(),key));
             if(step==1)sql("INSERT INTO scenes VALUES(?,?,?)",id,JSON.toJson(meta),key);
             else sql("INSERT INTO lods VALUES(?,?,?)",id,step,key);
-            files.addProperty(""+step,blob(site,"lod-"+step,level.getValue()));
         }
         meta.add("files",files);tiles.put(id,meta);
         if(timeline!=null)timeline.edited(0,meta,false);
@@ -125,7 +119,7 @@ final class Storage implements AutoCloseable {
         List<String[]> refs=new ArrayList<>();
         for(int i=0;i<models.rows.size();i+=512){
             byte[] json=bytes(JSON.toJson(models.rows.subList(i,Math.min(i+512,models.rows.size()))));
-            pages.add(blob(site,"models",gzip(buffer(4+json.length).putInt(json.length).put(json).array())));
+            pages.add(Published.put(db,"models",gzip(buffer(4+json.length).putInt(json.length).put(json).array())));
         }
         for(int i=0;i<models.images.size();i+=64){
             ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -134,17 +128,9 @@ final class Storage implements AutoCloseable {
                 out.write(buffer(4).putInt(png.length).array());out.write(png);
                 refs.add(new String[]{models.names.get(j),hex(put(png))});
             }
-            sprites.add(blob(site,"sprites",gzip(out.toByteArray())));
+            sprites.add(Published.put(db,"sprites",gzip(out.toByteArray())));
         }
         sql("INSERT OR REPLACE INTO catalog VALUES(1,?,?)",JSON.toJson(models.rows),JSON.toJson(refs));
-        // Snapshots reference immutable site files. SQLite only retains latest terrain.
-        for(String digest:retired){
-            if(!digest.matches("[0-9a-f]{64}")||models.spriteIds.containsKey(digest))continue;
-            String key="x'"+digest+"'";
-            sql("DELETE FROM blobs WHERE hash="+key+" AND NOT EXISTS(SELECT 1 FROM scenes WHERE hash="+key+
-                ") AND NOT EXISTS(SELECT 1 FROM lods WHERE hash="+key+")");
-        }
-        retired.clear();
         sql("UPDATE map_state SET settings=?",JSON.toJson(settings));
         db.commit();
         return obj("pageSize",512,"pages",pages,"sprites",sprites,"imageCount",models.images.size(),"rgba",false);

@@ -6,10 +6,11 @@ if [[ $# != 2 && $# != 5 ]]; then
     echo "Usage: ./export-demo SITE NEW_FOLDER [CENTER_X CENTER_Z SIZE]" >&2
     exit 2
 fi
-if ! command -v javac >/dev/null && [[ -f "$root/forge/maimap.jar" ]]; then
+if [[ -f "$root/forge/maimap.jar" ]]; then
     exec java -jar "$root/forge/maimap.jar" --export "$@"
 fi
 source "$root/engine/tool-env.sh"
+bash "$root/forge/dependencies.sh" "$deps" forge
 javac -proc:none -cp "$gson" -d "$work" "$root"/engine/src/local/maimap/engine/*.java
 cp "$root"/viewer.{js,html} "$work/"
-java -XX:ActiveProcessorCount=2 -Xmx768m -cp "$work:$gson" local.maimap.engine.StaticExport "$@"
+java -XX:ActiveProcessorCount=2 -Xmx768m -cp "$work:$deps/*" local.maimap.engine.StaticExport "$@"

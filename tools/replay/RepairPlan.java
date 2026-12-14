@@ -124,7 +124,7 @@ public final class RepairPlan {
             if(r.next()){
                 Path rev=site.resolve(r.getString(1)).normalize();
                 if(!rev.startsWith(site))throw new IOException("Invalid revision");
-                JsonObject files=parse(text(unzip(Files.readAllBytes(rev)))).getAsJsonObject("catalogFiles");
+                JsonObject files=parse(text(unzip(Published.read(db,site,r.getString(1))))).getAsJsonObject("catalogFiles");
                 if(files.has("billboards"))for(String key:files.getAsJsonObject("billboards").keySet())suspect.clear(Integer.parseInt(key));
             }
         }

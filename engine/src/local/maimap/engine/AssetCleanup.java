@@ -38,6 +38,7 @@ final class AssetCleanup {
                 if(ASSET.matcher(name).matches())unused.add(name);
             }
         }
+        Published.inventory(site,unused);
         if(!Files.isDirectory(history))return;
         Timeline.excludeHistory(history,unused);
         Set<Object> scanned=new HashSet<>();
@@ -94,8 +95,9 @@ final class AssetCleanup {
         for(String name:unused){
             long since=previous.getOrDefault(name,now);
             Path path=site.resolve(name);
-            if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))continue;
-            if(since<=now-DAY&&Files.getLastModifiedTime(path).toMillis()<=now-DAY&&expired.size()<2048)
+            boolean loose=Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS);
+            if(!loose&&archive==null)continue;
+            if(since<=now-DAY&&(!loose||Files.getLastModifiedTime(path).toMillis()<=now-DAY)&&expired.size()<2048)
                 expired.add(name);
             else ledger.append(name).append('\t').append(since).append('\n');
         }
@@ -109,11 +111,15 @@ final class AssetCleanup {
         try(Statement s=db.createStatement()){
             s.execute("CREATE TEMP TABLE IF NOT EXISTS obsolete(hash BLOB PRIMARY KEY) WITHOUT ROWID");
             s.execute("DELETE FROM obsolete");
-            for(String name:expired)if(name.startsWith("lod-")||name.startsWith("structure-")){
+            try(PreparedStatement delete=db.prepareStatement("DELETE FROM published WHERE name=?")){
+                for(String name:expired){delete.setString(1,name);delete.addBatch();}
+                delete.executeBatch();
+            }
+            for(String name:expired)if(name.endsWith(".bin.gz")){
                 String h=name.substring(name.lastIndexOf('-')+1,name.length()-7);
                 if(h.matches("[a-f0-9]{64}"))s.execute("INSERT OR IGNORE INTO obsolete VALUES(x'"+h+"')");
             }
-            s.execute("DELETE FROM obsolete WHERE hash IN (SELECT hash FROM scenes) OR hash IN (SELECT hash FROM lods)");
+            s.execute("DELETE FROM obsolete WHERE hash IN (SELECT hash FROM published) OR hash IN (SELECT hash FROM scenes) OR hash IN (SELECT hash FROM lods)");
             s.execute("DELETE FROM obsolete WHERE lower(hex(hash)) IN (SELECT json_extract(j.value,'$[1]') FROM catalog c,json_each(c.images) j)");
             s.execute("DELETE FROM blobs WHERE hash IN (SELECT hash FROM obsolete)");
             db.commit();

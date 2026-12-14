@@ -33,7 +33,7 @@ From the MaiMap source checkout, export a 1,000 × 1,000 square centered on X 18
 ./export-demo /path/to/maimap/overworld ./my-map 1800 -13000 1000
 ```
 
-The script needs Bash, a JDK, curl and sha256sum. It caches Gson on first use. With a current packaged JAR you can run the equivalent command directly, including on Windows.
+The script uses Bash and Java with the packaged Forge JAR. Without the JAR it uses a JDK, curl and sha256sum to compile the exporter and cache its dependencies. With a current packaged JAR you can run the equivalent command directly, including on Windows.
 
 ```sh
 java -jar maimap.jar --export /path/to/maimap/overworld ./my-map 1800 -13000 1000
@@ -171,6 +171,12 @@ Use `render X Z radius` or `fill X Z radius`. Overworld players can omit both co
 
 **Both commands read saved chunks only.** Wait for Minecraft to save recent edits first. Neither command generates chunks. Only one area job runs at a time. Restarting the map ends that job. To preview unexplored terrain, see [standalone pregen](#preview-unexplored-terrain-on-forge-1122).
 
+## Map storage and dimensions
+
+MaiMap maps the Overworld surface on both Forge and NeoForge. Nether, End and modded dimension maps are unsupported.
+
+Keep `overworld.sqlite` and the adjacent `overworld/` folder together. SQLite stores the compressed terrain, detail levels, models and textures. The folder holds the viewer index, history, overlays and rebuildable browser caches. Stop the writer before moving these files and include any SQLite sidecars. Use [Export a standalone map](#export-a-standalone-map) to make a self-contained website.
+
 ## Places and coordinates
 
 Open **Places** on the live map, type part of a placemark name and select a result or press Enter to fly there. Use **A–Z** to sort by name or the **target** icon to show the nearest places first. Distance is measured horizontally from the map center in blocks. Reusing a name moves the pin. Names ignore case and can include spaces. Anyone with map access can see the names and coordinates. The viewer checks for changes every five seconds.
@@ -244,7 +250,7 @@ To keep a map online when Minecraft stops, leave the mod in `hosted` mode and st
 java -jar maimap.jar config/maimap-reader.properties
 ```
 
-Set `readOnly=true`, `port=8140` and the same `dataDir` in the reader file. Use the matching JAR filename. The reader needs only the published site.
+Set `readOnly=true`, `port=8140` and the same `dataDir` in the reader file. Use the matching JAR filename. Both processes need the map directory and its adjacent SQLite database on the same local filesystem.
 
 ## Optional tools
 

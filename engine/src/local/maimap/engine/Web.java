@@ -230,7 +230,8 @@ final class Web implements AutoCloseable {
                 headers.set("Cache-Control","public,max-age=31536000,immutable");
             }else code=404;
             if(file!=null&&!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)){
-                body=HistoryDetail.restore(history,route);file=null;
+                body=Published.find(site,route);file=null;
+                if(body==null)body=HistoryDetail.restore(history,route);
                 if(body==null)code=404;
             }
             if(code==404){req.sendResponseHeaders(code,-1);return;}
@@ -255,6 +256,6 @@ final class Web implements AutoCloseable {
     public void close(){
         if(secure!=null)try{secure.close();}catch(IOException e){System.err.println("[MaiMap] HTTPS shutdown: "+e);}
         for(HttpServer s:servers)s.stop(0);
-        pool.shutdownNow();geometry.close();meshCache.close();
+        pool.shutdownNow();geometry.close();meshCache.close();Published.close(site);
     }
 }

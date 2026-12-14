@@ -44,6 +44,7 @@ final class ArchiveUpdates implements AutoCloseable {
             try(ResultSet r=s.executeQuery("PRAGMA application_id")){
                 if(!r.next()||r.getInt(1)!=1396790321)throw new IOException("Unrecognized map archive");
             }
+            Published.init(db);
             s.execute("CREATE TABLE IF NOT EXISTS live_publication(id INTEGER PRIMARY KEY,revision TEXT NOT NULL)");
             s.execute("CREATE TABLE IF NOT EXISTS map_journal(id INTEGER PRIMARY KEY,source TEXT,position INTEGER)");
             try(ResultSet r=s.executeQuery("SELECT source,position FROM map_journal WHERE id=1")){
@@ -55,7 +56,7 @@ final class ArchiveUpdates implements AutoCloseable {
             try(ResultSet r=s.executeQuery("SELECT revision FROM live_publication WHERE id=1")){
                 if(r.next()){
                     String revision=r.getString(1);
-                    JsonObject patch=parse(text(unzip(Files.readAllBytes(site.resolve(revision)))));
+                    JsonObject patch=parse(text(unzip(Published.read(db,site,revision))));
                     patch.getAsJsonObject("tiles").entrySet().forEach(e->delta.put(e.getKey(),e.getValue().getAsJsonObject()));
                     if(!revision.equals(str(data,"liveRevision",""))){
                         data.addProperty("liveRevision",revision);
@@ -187,7 +188,6 @@ final class ArchiveUpdates implements AutoCloseable {
                 byte[] body=upgradeDetail(files,"1",instances,remap);
                 if(body!=null){
                     byte[] digest=hash(body);
-                    sql("INSERT OR IGNORE INTO blobs VALUES(?,?)",digest,body);
                     sql("UPDATE scenes SET hash=? WHERE id=?",digest,sceneId);
                 }
                 if(shared)files.add("structure",files.get("1"));
@@ -200,12 +200,11 @@ final class ArchiveUpdates implements AutoCloseable {
                 }
                 for(String layer:new ArrayList<>(files.keySet())){
                     if(!layer.matches("[0-9]+")||layer.equals("1"))continue;
-                    byte[] raw=unzip(Files.readAllBytes(site.resolve(str(files,layer,""))));
+                    byte[] raw=unzip(Published.read(db,site,str(files,layer,"")));
                     raw=remapGrid(raw,remap);
                     if(raw==null)continue;
                     byte[] body=gzip(raw),digest=hash(body);
-                    files.addProperty(layer,blob(site,"lod-"+layer,body));
-                    sql("INSERT OR IGNORE INTO blobs VALUES(?,?)",digest,body);
+                    files.addProperty(layer,Published.put(db,"lod-"+layer,body,digest));
                     sql("UPDATE lods SET hash=? WHERE scene=? AND step=?",digest,sceneId,Integer.parseInt(layer));
                 }
             }
@@ -251,7 +250,7 @@ final class ArchiveUpdates implements AutoCloseable {
         return out!=raw.length?Arrays.copyOf(raw,out):changed?raw:null;
     }
     byte[] upgradeDetail(JsonObject files,String layer,BitSet instances,int[] remap)throws IOException{
-        List<int[]> rows=Detail.read(unzip(Files.readAllBytes(site.resolve(str(files,layer,"")))));
+        List<int[]> rows=Detail.read(unzip(Published.read(db,site,str(files,layer,""))));
         boolean changed=convertInstances(rows,instances);
         changed|=rows.removeIf(r->remap[r[6]]<0);
         for(int[] r:rows){
@@ -260,7 +259,7 @@ final class ArchiveUpdates implements AutoCloseable {
         }
         if(!changed)return null;
         byte[] body=legacyRows(Tile.rawDetail(rows));
-        files.addProperty(layer,blob(site,layer.equals("1")?"lod-1":"structure",body));
+        files.addProperty(layer,Published.put(db,layer.equals("1")?"lod-1":"structure",body));
         return body;
     }
     static boolean convertInstances(List<int[]> rows,BitSet instances){
@@ -391,7 +390,7 @@ final class ArchiveUpdates implements AutoCloseable {
         if(scene.has("wide"))patch.add("wide",scene.get("wide"));
         byte[] body=bytes(JSON.toJson(patch));
         String revision="live-"+hex(hash(body))+".json.gz";
-        atomic(site.resolve(revision),gzip(body));
+        Published.revision(db,revision,gzip(body));
         sql("INSERT OR REPLACE INTO live_publication VALUES(1,?)",revision);
         data.addProperty("liveRevision",revision);
     }
@@ -490,8 +489,7 @@ final class ArchiveUpdates implements AutoCloseable {
                 body=overlay(grid,unzip(e.getValue()),full,step);
             }
             byte[] digest=hash(body);
-            files.addProperty(""+step,blob(site,"lod-"+step,body));
-            sql("INSERT OR IGNORE INTO blobs VALUES(?,?)",digest,body);
+            files.addProperty(""+step,Published.put(db,"lod-"+step,body,digest));
             if(step==1)sql("INSERT INTO scenes VALUES(?,?,?)",id,JSON.toJson(meta),digest);
             else sql("INSERT INTO lods VALUES(?,?,?)",id,step,digest);
         }
@@ -526,7 +524,7 @@ final class ArchiveUpdates implements AutoCloseable {
         Tile old=new Tile(x,z,w,d);
         int[] palette=palette(t);
         for(int m:palette)old.palette.put(m,old.palette.size());
-        Detail.expand(Detail.read(unzip(Files.readAllBytes(site.resolve(str(files,"1",""))))),old,0,0,palette);
+        Detail.expand(Detail.read(unzip(Published.read(db,site,str(files,"1","")))),old,0,0,palette);
         int[] next=fresh.palette.keySet().stream().mapToInt(Integer::intValue).toArray();
         Map<Integer,int[]> before=new HashMap<>();
         BitSet changed=new BitSet();
@@ -604,10 +602,9 @@ final class ArchiveUpdates implements AutoCloseable {
         for(Map.Entry<Integer,byte[]> e:merged.levels.entrySet()){
             int step=e.getKey();byte[] body=e.getValue();
             if(step==1)body=legacyDetail(body);
-            else body=overlay(unzip(Files.readAllBytes(site.resolve(str(files,""+step,"")))),unzip(body),patch,step);
+            else body=overlay(unzip(Published.read(db,site,str(files,""+step,""))),unzip(body),patch,step);
             byte[] digest=hash(body);
-            files.addProperty(""+step,blob(site,"lod-"+step,body));
-            sql("INSERT OR IGNORE INTO blobs VALUES(?,?)",digest,body);
+            files.addProperty(""+step,Published.put(db,"lod-"+step,body,digest));
             if(step==1)sql("UPDATE scenes SET hash=? WHERE id=?",digest,id);
             else sql("INSERT OR REPLACE INTO lods VALUES(?,?,?)",id,step,digest);
         }

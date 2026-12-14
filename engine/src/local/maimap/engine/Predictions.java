@@ -168,7 +168,7 @@ final class Predictions {
     Tile previous(JsonObject old)throws IOException{
         Tile t=new Tile(num(old,"x"),num(old,"z"),num(old,"width"),num(old,"depth"));
         String file=str(old.getAsJsonObject("files"),"1","");
-        Detail.expand(Detail.read(unzip(Files.readAllBytes(app.site.resolve(file)))),t,0,0,ArchiveUpdates.palette(old));
+        Detail.expand(Detail.read(unzip(Published.read(app.store.db,app.site,file))),t,0,0,ArchiveUpdates.palette(old));
         String coverage=str(old,"coverage","");
         if(coverage.equals("full")){
             for(int j=0;j<t.depth;j++)Arrays.fill(t.covered,j*128,j*128+t.width,true);

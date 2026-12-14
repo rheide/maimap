@@ -125,10 +125,9 @@ public final class StaticExport {
             if(from>=end||end>packed.length)throw new IOException("Invalid member: "+file);
             return Arrays.copyOfRange(packed,from,end);
         }
-        if(!file.matches(Web.ASSET)||!file.endsWith(".bin.gz")||
-           !Files.isRegularFile(source.resolve(file),LinkOption.NOFOLLOW_LINKS))
+        if(!file.matches(Web.ASSET)||!file.endsWith(".bin.gz"))
             throw new IOException("Invalid or missing map asset: "+file);
-        byte[] bytes=Files.readAllBytes(source.resolve(file));
+        byte[] bytes=Published.read(source.resolve(file));
         if(!file.endsWith("-"+hex(hash(bytes))+".bin.gz"))throw new IOException("Digest mismatch: "+file);
         return bytes;
     }

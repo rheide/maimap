@@ -94,10 +94,10 @@ final class HistoryDetail {
                 if(base==null)base=previous;
                 if(name.equals(base))continue;
                 try{
-                    byte[] content=Files.readAllBytes(site.resolve(name));
+                    byte[] content=Published.read(site.resolve(name));
                     if(content.length<512)continue;
                     byte[] raw=unzip(content);
-                    HistoryDetail source=new HistoryDetail(unzip(Files.readAllBytes(site.resolve(base))));
+                    HistoryDetail source=new HistoryDetail(unzip(Published.read(site.resolve(base))));
                     byte[] diff=new HistoryDetail(raw).diff(source);
                     if(diff==null||diff.length+384>=content.length||!Arrays.equals(raw,source.restore(diff)))continue;
                     try(PreparedStatement p=c.prepareStatement("INSERT INTO details VALUES(?,?,?,?)")){
@@ -121,8 +121,7 @@ final class HistoryDetail {
                     String base=r.getString(1);
                     if(!base.matches(DETAIL))throw new IOException("Invalid detail anchor");
                     Path file=dir.getParent().resolve(base);
-                    if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))throw new IOException("Missing detail anchor");
-                    byte[] raw=new HistoryDetail(unzip(Files.readAllBytes(file))).restore(r.getBytes(2));
+                    byte[] raw=new HistoryDetail(unzip(Published.read(file))).restore(r.getBytes(2));
                     if(!Arrays.equals(hash(raw),r.getBytes(3)))throw new IOException("Detail checksum mismatch");
                     return gzip(raw);
                 }

@@ -78,6 +78,7 @@ public class HistoryCleanupTest {
             sql.execute("CREATE TABLE lods(hash BLOB)");
             sql.execute("CREATE TABLE catalog(images TEXT)");
             sql.execute("CREATE TABLE blobs(hash BLOB PRIMARY KEY)");
+            Published.init(db);
             db.setAutoCommit(false);
             AssetCleanup test=new AssetCleanup(dir,Collections.emptyList());
             for(int i=0;i<4;i++){

@@ -31,7 +31,7 @@ final class ArchiveCatalog {
         Map<String,JsonArray> sprites=new HashMap<>(),fixed=new HashMap<>();
         Map<String,Integer> fixedIds=new HashMap<>();
         for(JsonElement page:catalog.getAsJsonArray("pages")){
-            byte[] raw=unzip(Files.readAllBytes(site.resolve(page.getAsString())));
+            byte[] raw=unzip(Published.read(db,site,page.getAsString()));
             int n=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).getInt();
             for(JsonElement e:JsonParser.parseString(new String(raw,4,n,"UTF-8")).getAsJsonArray()){
                 JsonObject r=e.getAsJsonObject();
@@ -222,14 +222,14 @@ final class ArchiveCatalog {
             int end=Math.min(models.rows.size(),(i/size+1)*size);
             JsonArray page=new JsonArray();byte[] colors=new byte[0];
             if(i%size!=0){
-                byte[] raw=unzip(Files.readAllBytes(site.resolve(pages.remove(pages.size()-1).getAsString())));
+                byte[] raw=unzip(Published.read(db,site,pages.remove(pages.size()-1).getAsString()));
                 int n=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).getInt();
                 page=JsonParser.parseString(new String(raw,4,n,"UTF-8")).getAsJsonArray();
                 colors=Arrays.copyOfRange(raw,n+4,raw.length);
             }
             for(;i<end;i++)page.add(models.rows.get(i));
             byte[] json=bytes(JSON.toJson(page));
-            pages.add(blob(site,"models",gzip(buffer(4+json.length+colors.length).putInt(json.length).put(json).put(colors).array())));
+            pages.add(Published.put(db,"models",gzip(buffer(4+json.length+colors.length).putInt(json.length).put(json).put(colors).array())));
         }
         JsonArray refs;byte[] archive;
         try(Statement s=db.createStatement();ResultSet rs=s.executeQuery("SELECT materials,images FROM catalog WHERE id=1")){
@@ -258,7 +258,7 @@ final class ArchiveCatalog {
                 }
                 out.write(buffer(4).putInt(png.length).array());out.write(png);
             }
-            sprites.add(blob(site,"sprites",gzip(out.toByteArray())));
+            sprites.add(Published.put(db,"sprites",gzip(out.toByteArray())));
             JsonArray png=catalog.getAsJsonArray("pngPages");
             if(!png.contains(new JsonPrimitive(page)))png.add(page);
             i=end;

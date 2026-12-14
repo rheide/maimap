@@ -45,7 +45,7 @@ final class MeshCache implements AutoCloseable {
         return original;
     }
     void generate(Path original)throws IOException{
-        if(!Files.isRegularFile(original,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(dir))return;
+        if(Files.isSymbolicLink(dir))return;
         if(!initialized){
             Files.createDirectories(dir);
             try(DirectoryStream<Path> entries=Files.newDirectoryStream(dir)){
@@ -60,8 +60,8 @@ final class MeshCache implements AutoCloseable {
         Path cached=dir.resolve(original.getFileName());
         if(sizes.containsKey(cached)&&Files.isRegularFile(cached,LinkOption.NOFOLLOW_LINKS))return;
         boolean sprite=original.getFileName().toString().startsWith("sprites-");
-        if(Files.size(original)>(sprite?16777216:4194304))return;
-        byte[] source=Files.readAllBytes(original);
+        byte[] source=Published.read(original);
+        if(source.length>(sprite?16777216:4194304))return;
         if(!original.getFileName().toString().equals((sprite?"sprites-":"models-")+hex(hash(source))+".bin.gz"))return;
         long expanded=Integer.toUnsignedLong(bufferSize(source));
         Runtime vm=Runtime.getRuntime();

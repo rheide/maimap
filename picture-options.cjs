@@ -71,9 +71,24 @@ async function render(job,capture){
     delete job.site;delete job.data;
     const page=fs.readFileSync(path.join(__dirname,'viewer.html'),'utf8')
         .replace('/*DATASET*/',()=>data).replace('/*VIEWER*/',()=>'window.requestAnimationFrame=()=>0;\n'+fs.readFileSync(path.join(__dirname,'viewer.js'),'utf8'));
+    // Use the same published-name allowlist as the Java web host.
+    let db,lookup;
+    if(fs.existsSync(site+'.sqlite')){
+        const {DatabaseSync}=require('node:sqlite');
+        db=new DatabaseSync(site+'.sqlite',{readOnly:true});
+        db.exec('PRAGMA busy_timeout=10000');
+        if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='published'").get())
+            lookup=db.prepare('SELECT body FROM published JOIN blobs USING(hash) WHERE name=?');
+    }
     const server=http.createServer((req,res)=>{
         if(req.url==='/export.html'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(page);return}
         if(!/^\/pack-[a-f0-9]{64}\.bin$/.test(req.url)&&!/^\/[a-z0-9-]+-[a-f0-9]{64}\.(bin|json)\.gz$/.test(req.url)){res.writeHead(404);res.end();return}
+        if(lookup){
+            try{
+                const row=lookup.get(req.url.slice(1));
+                if(row){res.end(row.body);return}
+            }catch(e){console.error(e.message);res.writeHead(503);res.end();return}
+        }
         const stream=fs.createReadStream(path.join(site,req.url.slice(1)));
         stream.on('error',()=>{res.writeHead(404);res.end()});stream.pipe(res);
     });
@@ -86,6 +101,6 @@ async function render(job,capture){
         await capture();
         fs.renameSync(job.output,output);
         console.log('Saved '+job.width+' × '+job.height+' PNG to '+output);
-    }finally{server.close();fs.rmSync(temp,{recursive:true,force:true})}
+    }finally{server.close();db?.close();fs.rmSync(temp,{recursive:true,force:true})}
 }
 module.exports={options,render,dynmapCenter,overworldSun};

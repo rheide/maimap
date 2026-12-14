@@ -74,11 +74,11 @@ For an unresolved archive material the viewer can reuse a single centered, camer
 
 ### Surface format 1
 
-The SQLite application ID and tables for blobs, scenes, LODs and catalog follow the earlier layout. A `map_state` row records bounds, a save path fingerprint and the committed journal offset. The single writer replaces changed tiles and assigns stable catalog indices. The browser reads content-addressed gzip files. Its manifest includes vertical bounds and tile palettes. For older 1.12.2 sites with a paged catalog and MC01 archive, `ArchiveUpdates` uses the existing tile origins and preserves captured material numbers. It imports the previous journal position where available, then stores the cursor in `map_journal` in the same transaction as the terrain and revision. It patches existing tiles within published coverage, including wide pages. It does not recapture dynamic client models. The archive mode retains older objects for snapshot compatibility. Reserve `readOnly=true` for an explicit second reader.
+The SQLite application ID and tables for blobs, scenes, LODs and catalog follow the earlier layout. A `map_state` row records bounds, a save path fingerprint and the committed journal offset. The single writer replaces changed tiles and assigns stable catalog indices. The browser requests content-addressed gzip resources. The published table maps their public names to compressed data in blobs. Only registered names are served. Reads use independent SQLite connections in WAL mode, and responses release their cursors before network writes. The revisions table keeps the latest four cumulative patches so clients can skip intermediate changes. Its manifest includes vertical bounds and tile palettes. For older 1.12.2 sites with a paged catalog and MC01 archive, `ArchiveUpdates` uses the existing tile origins and preserves captured material numbers. It imports the previous journal position where available, then stores the cursor in `map_journal` in the same transaction as the terrain and revision. It patches existing tiles within published coverage, including wide pages. It does not recapture dynamic client models. The archive mode retains older objects for snapshot compatibility. Reserve `readOnly=true` for an explicit second reader.
 
 * Detail marker `J` uses 15 byte planes in little-endian field order. Each row contains local X (u8), absolute Y (i32), local Z, side, width and depth or height (u8 each), local material (u32) and auxiliary data (u16).
 * Grid marker `G` is followed by tile size and stride (u8 each), then row-major cells containing Y (i32), local material plus one (u32, zero for absent) and auxiliary data (u16). Current strides are 2, 4, 8 and 16.
-* Keep asset indices stable across saves. A changed PNG gets a new digest. Timeline versions and older snapshot manifests keep the original files reachable. The [timeline settings](README.md#live-updates-and-timeline) control retention. Both writers use the same collection policy for published assets. Use a fresh directory for a complete rebake after asset changes.
+* Keep asset indices stable across saves. A changed PNG gets a new digest. Timeline versions and older snapshot manifests keep the original blobs reachable. The [timeline settings](README.md#live-updates-and-timeline) control retention. Both writers use the same collection policy for published assets. Use a fresh directory for a complete rebake after asset changes.
 
 ### Local checks
 
@@ -117,6 +117,8 @@ Static exports group compressed assets by detail level and location in content-a
 
 ## Screenshots
 
+For live maps use Electron with Node 22.13 or newer and built-in `node:sqlite`. Keep the site folder beside its SQLite file. Static exports use their own pack files.
+
 Use Bash, Electron and FFmpeg. Set `MAIMAP_ELECTRON` to select an executable. On headless Linux install Xvfb and `xvfb-run`.
 
 ```sh
@@ -144,7 +146,7 @@ The full timeline endpoint streams the selected versions as compressed JSON in a
 
 For S and J detail geometry, compare groups of records by their origin in a tile-local 16 × 16 grid. Keep the new group order and changed groups as a compressed patch when it saves space. Retain a full base and verify the decoded geometry before accepting a patch. Single-file and batch HTTP reads can reconstruct retired detail assets directly from that base. No playback depends on replaying a chain of patches. Other formats and small or expensive changes retain whole files.
 
-A background scan checks SQLite history and legacy manifests. The writer checks the latest publication, including wide pages, before removing files. An unused file must survive two scans at least 24 hours apart. A pass removes up to 2,048 files and checks archive scene, LOD and sprite references before releasing terrain blobs. SQLite can reuse released pages without decreasing its file size. Snapshot retention and file reclamation are separate operations.
+A background scan checks SQLite history and legacy manifests. The writer checks the latest publication, including wide pages, before retiring published names and their unreferenced blobs. An unused asset must survive two scans at least 24 hours apart. A pass removes up to 2,048 files and checks archive scene, LOD and sprite references before releasing terrain blobs. SQLite can reuse released pages without decreasing its file size. Snapshot retention and file reclamation are separate operations.
 
 The writer no longer reparses the complete HTML and builds another complete JSON string for each snapshot. Hosted recovery uses the existing supervisor thread. It waits for the child process to exit, reports the exit status and retries with bounded delays. It does not monitor stalled requests or restart Minecraft.
 

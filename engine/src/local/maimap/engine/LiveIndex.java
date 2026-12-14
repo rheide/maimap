@@ -215,14 +215,16 @@ final class LiveIndex {
                 restored[i]=index.region("region-"+hashes[i]+".json.gz");
                 if(restored[i]==null)return null;
                 size=restored[i].length;
-            }else if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)){
+            }else{
                 if(derived&&cache!=null)paths[i]=cache.lookup(path);
-                size=Files.size(paths[i]);
-            }
-            else{
-                restored[i]=HistoryDetail.restore(site.resolve("snapshots"),path.getFileName().toString());
-                if(restored[i]==null)return null;
-                size=restored[i].length;
+                if(Files.isRegularFile(paths[i],LinkOption.NOFOLLOW_LINKS))size=Files.size(paths[i]);
+                else{
+                    String name=path.getFileName().toString();
+                    restored[i]=Published.find(site,name);
+                    if(restored[i]==null)restored[i]=HistoryDetail.restore(site.resolve("snapshots"),name);
+                    if(restored[i]==null)return null;
+                    size=restored[i].length;
+                }
             }
             if(size<=0||size>(cells?16:4)*1024*1024-length)return null;
             length+=size;ends[i]=length;

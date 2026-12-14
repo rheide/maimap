@@ -33,8 +33,7 @@ public final class GeometryWorker {
         Path path=site.resolve(name);
         Path derived=site.resolve("browser-models-v1").resolve(name);
         if(name.startsWith("models-")&&!Files.isSymbolicLink(derived.getParent())&&Files.isRegularFile(derived,LinkOption.NOFOLLOW_LINKS))path=derived;
-        if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))throw new IllegalArgumentException("Expired asset");
-        try(InputStream in=new GZIPInputStream(Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS))){
+        try(InputStream in=new GZIPInputStream(new ByteArrayInputStream(Published.read(path)))){
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             byte[] bytes=new byte[32768];
             int n;

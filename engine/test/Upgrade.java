@@ -42,7 +42,7 @@ public class Upgrade {
             Tile tile=new Surface(source,models).render(0,0,128,128);
             store.save(0,tile);store.commit();
             for(Map.Entry<String,JsonElement> e:original.getAsJsonObject("files").entrySet())
-                if(!Files.isRegularFile(site.resolve(e.getValue().getAsString())))
+                if(Published.read(site.resolve(e.getValue().getAsString())).length==0)
                     throw new AssertionError("Lost snapshot file");
         }
         try(Models models=new Models(Paths.get("."),client,source.version);

@@ -137,7 +137,7 @@ public final class Engine {
             "x",center("centerX",world.spawnX)-size/2,"z",center("centerZ",world.spawnZ)-size/2);
         try(Models models=new Models(server,options.getProperty("clientJar",""),world.version);
             Storage db=new Storage(site,models,settings)){
-            store=db;db.timeline=history.timeline;
+            archive=db.db;store=db;db.timeline=history.timeline;
             surface=new Surface(world,models);
             if(world instanceof WorldSource.Legacy)surface.samples=new RenderSamples(bridge,models);
             x=db.settings.get("x").getAsInt();z=db.settings.get("z").getAsInt();
@@ -278,7 +278,8 @@ public final class Engine {
         web.meshCache.warmSprites(files);
         JsonObject data=obj("surfaceFormat",1,"catalogFiles",files,"scenes",Collections.singletonList(scene),"liveUpdates",live);
         data.addProperty("liveRevision",revision);
-        atomic(site.resolve(revision),patch);
+        Published.revision(store.db,revision,patch);
+        store.db.commit();
         publishIndex(index,template,data);
         atomic(site.resolve("live-revision.json"),bytes(JSON.toJson(obj("revision",revision))));
         publication=data;

@@ -26,7 +26,7 @@ public final class VerifyReplay {
             if(r.next()){
                 Path file=site.resolve(r.getString(1)).normalize();
                 if(!file.startsWith(site))throw new IOException("Invalid publication");
-                manifest=parse(text(unzip(Files.readAllBytes(file)))).getAsJsonObject();
+                manifest=parse(text(unzip(Published.read(db,site,r.getString(1))))).getAsJsonObject();
             }else manifest=manifest(site.resolve("index.html"));
         }
         ArchiveCatalog published=new ArchiveCatalog(site,manifest.getAsJsonObject("catalogFiles"),world,models,db);

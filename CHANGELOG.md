@@ -67,6 +67,7 @@ See the [setup guide](README.md#refresh-configured-blocks-on-forge-1122) for cap
 - Check the cached Forge bridge against its sources before packaging a release.
 
 ### Performance and reliability
+- Serve compressed map assets directly from SQLite, reuse terrain across detail requests and snapshots, and retain four live revisions. Static exports remain self-contained.
 - Stream shared mesh compression to reduce peak heap use. Keep pixel alignment stable as the live sun advances.
 - Load the final terrain directly at regional desktop zoom. Reuse compressed downloads and decode individual models from indexed gzip pages. Stream large map publications to reduce peak Java heap use.
 
