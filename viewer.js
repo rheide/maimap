@@ -2604,7 +2604,7 @@ async function loadScene(keepCamera=false){
     const scene=data.scenes[+area.value];
     if(!keepCamera){
         active=scene;activeStep=0;coverageStep=0;
-        if(el('dimension-name'))el('dimension-name').textContent=scene.dimension?'Dimension '+scene.dimension:'Overworld';loadedKey='';
+        if(el('dimension-name'))el('dimension-name').textContent=scene.dimension?scene.name:'Overworld';loadedKey='';
         releaseMesh(mesh);mesh=null;
         reset();
         const query=mapParams();
@@ -2741,7 +2741,7 @@ let cursor=null,cursorTimer=0,lastPick=0,cursorLabel='';
 const biomePages=new Map();
 let biomeTimer,biomeRequest,biomePoint;
 function hoverBiome(x,y,z){
-    if(!canFollowSun||active?.dimension)return;
+    if(!canFollowSun)return;
     const key=(x>>4)+'/'+(z>>4),page=biomePages.get(key);
     biomePoint={x,y,z,key};
     if(page&&page.expires>performance.now()){
@@ -2756,7 +2756,7 @@ function hoverBiome(x,y,z){
         if(!cursor||moving||biomePoint?.key!==key)return;
         biomeRequest=key;
         try{
-            const response=await fetch('/biomes/'+key,{signal:AbortSignal.timeout(3000)});
+            const response=await fetch('biomes/'+key,{signal:AbortSignal.timeout(3000)});
             if(!response.ok)return;
             const value=await response.json();
             if(biomePages.size>=64)biomePages.delete(biomePages.keys().next().value);
@@ -2867,7 +2867,7 @@ function displayServerSun(){
 async function syncServerClock(generation){
     const dimension=active?.dimension??0,started=performance.now();
     try{
-        const res=await fetch('/clock.json?dimension='+dimension,{cache:'no-store',signal:AbortSignal.timeout(5000)});
+        const res=await fetch('clock.json?dimension='+dimension,{cache:'no-store',signal:AbortSignal.timeout(5000)});
         if(!res.ok)return;
         const s=await res.json(),now=performance.now();
         if(clockGeneration!==generation||dimension!==(active?.dimension??0))return;
@@ -3069,7 +3069,7 @@ async function pollPlayers(){
     if(playerPollBusy||document.hidden||!active?.tiles)return;
     playerPollBusy=true;
     try{
-        const response=await fetch('/players.json',{cache:'no-store'});
+        const response=await fetch('players.json',{cache:'no-store'});
         if(!response.ok)throw Error('Player feed unavailable');
         const sample=await response.json(),panel=el('players-panel');
         if(sample.enabled===false){panel.hidden=true;return}
@@ -3159,16 +3159,33 @@ function gotoCapture(date,playing){
     if(playing)url.searchParams.set('play','1');else url.searchParams.delete('play');
     location.assign(url);
 }
+async function dimensionMenu(){
+    const menu=el('dimension');
+    if(!menu||data.staticDemo||data.seedMode||!/^https?:$/.test(location.protocol))return;
+    try{
+        const reply=await fetch('/dimensions.json',{cache:'no-store'});
+        if(!reply.ok)return;
+        const maps=await reply.json();
+        if(!Array.isArray(maps)||document.activeElement===menu)return;
+        menu.replaceChildren();
+        for(const m of maps){
+            if(!/^\/(?:d\/[a-z0-9_-]+\/)?$/.test(m.url))continue;
+            menu.add(new Option(m.name,m.url,false,m.url===location.pathname.replace(/index\.html$/,'')));
+        }
+        menu.hidden=menu.length<2;el('dimension-name').hidden=!menu.hidden;
+        menu.onchange=()=>location.assign(menu.value);
+    }catch(e){/* A standalone export does not have a map directory. */}
+}
 async function setupTimeline(){
     if(data.staticDemo||data.seedMode||!/^https?:$/.test(location.protocol)||location.pathname.includes('/snapshots/'))return;
     if(captureDate){
         if(!/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/.test(captureDate))throw Error('Invalid snapshot date');
-        const response=await fetch('/timeline/'+captureDate+'?packed=1');
+        const response=await fetch('timeline/'+captureDate+'?packed=1');
         if(!response.ok)throw Error('Snapshot unavailable: '+captureDate);
         data=await response.json();el('render-chunk').hidden=true;
     }
     try{
-        const response=await fetch('/timeline.json',{cache:'no-store'});if(!response.ok)return;
+        const response=await fetch('timeline.json',{cache:'no-store'});if(!response.ok)return;
         captureDates=await response.json();if(!captureDates.length)return;
         const menu=el('capture-date'),button=el('play-captures');
         for(const date of [...captureDates].reverse())menu.add(new Option(date.slice(0,10)+' '+date.slice(11,19).replaceAll('-',':')+' UTC',date));
@@ -3190,6 +3207,10 @@ function advanceTimeline(){
 }
 async function init(){
     const timeline=setupTimeline();
+    if(!data.staticDemo&&!data.seedMode){
+        dimensionMenu();
+        setInterval(()=>{if(!document.hidden)dimensionMenu()},30000);
+    }
     if(captureDate)await timeline;
     if(!gl)throw Error('This viewer needs WebGL 2. Enable hardware acceleration or open it in a WebGL-capable browser.');
     const prog=terrainProgram=program();uniforms=Object.fromEntries(['camera','sun','oldSun','shadowMix','shadowPass','pickPass','shadows','atlasGrid','useTemplates','pointPixels','railPass'].map(n=>[n,gl.getUniformLocation(prog,n)]));

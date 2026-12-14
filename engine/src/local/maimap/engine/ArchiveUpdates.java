@@ -117,7 +117,7 @@ final class ArchiveUpdates implements AutoCloseable {
         upgradeModels();
         if(app.stop.getCount()==0)return;
         publish();
-        app.areas.ready();
+        app.ready();
         while(!app.stop.await(app.areas.pending()?100:2000,TimeUnit.MILLISECONDS)){
             app.areas.batch(app,this);
             if(app.live){poll();expandNearby();}

@@ -98,7 +98,7 @@ final class Web implements AutoCloseable {
     }
     JsonObject clock(){
         try{
-            JsonObject c=parse(text(Files.readAllBytes(bridge.resolve("clock-0.json"))));
+            JsonObject c=parse(text(Files.readAllBytes(bridge.resolve("clock-"+config.getProperty("dimensionClock","0")+".json"))));
             long age=System.currentTimeMillis()-c.get("sampledAt").getAsLong();
             if(age>=-1000&&age<=30000){
                 c.addProperty("connected",true);c.addProperty("ageMs",Math.max(0,age));return c;
@@ -136,9 +136,21 @@ final class Web implements AutoCloseable {
             return sample=obj("enabled",true,"connected",true,"players",players);
         }catch(Exception e){return sample=obj("enabled",true,"connected",false,"players",new JsonArray());}
     }
+    volatile Dimensions dimensions;
     void handle(HttpExchange req)throws IOException{
+        String route=req.getRequestURI().getPath().substring(1);
+        Dimensions maps=dimensions;
+        if(maps!=null&&route.startsWith("d/")){
+            int end=route.indexOf('/',2);
+            Web child=end<0?null:maps.lookup(route.substring(2,end));
+            if(child==null){try{req.sendResponseHeaders(404,-1);}finally{req.close();}return;}
+            child.serve(req,route.substring(end+1));return;
+        }
+        serve(req,route);
+    }
+    private void serve(HttpExchange req,String route)throws IOException{
         try{
-            String route=req.getRequestURI().getPath().substring(1);
+
             boolean head=req.getRequestMethod().equals("HEAD");
             String type="application/json";
             byte[] body=null;
@@ -149,6 +161,7 @@ final class Web implements AutoCloseable {
             headers.set("Cache-Control","no-store");
             headers.set("X-Content-Type-Options","nosniff");
             if(!head&&!req.getRequestMethod().equals("GET"))code=404;
+            else if(route.equals("dimensions.json"))body=dimensions==null?bytes("[]"):dimensions.menu();
             else if((route.isEmpty()||route.equals("index.html"))&&req.getRequestURI().getRawQuery()!=null&&
                     Arrays.stream(req.getRequestURI().getRawQuery().split("&")).anyMatch(v->v.matches("at="+DATE))){
                 type="text/html; charset=utf-8";

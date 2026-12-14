@@ -8,14 +8,15 @@ import local.maimap.engine.Anvil.Tag;
 
 /** Read only saved biome palettes. No game calls, block decoding or generation. */
 final class Biomes {
-    final Path save;
+    final Path save,root;
     Map<Integer,String> ids;
     final Map<String,byte[]> pages=new LinkedHashMap<String,byte[]>(128,.75f,true){
         protected boolean removeEldestEntry(Map.Entry<String,byte[]> e){return size()>128;}
     };
     long expires;
     Biomes(Properties config){
-        save=Paths.get(config.getProperty("server",".")).resolve(config.getProperty("world","world"));
+        root=Paths.get(config.getProperty("server",".")).resolve(config.getProperty("world","world"));
+        save=root.resolve(config.getProperty("dimensionFolder",""));
     }
     synchronized byte[] page(String key){
         if(!key.matches("-?[0-9]{1,7}/-?[0-9]{1,7}"))return bytes("{}");
@@ -33,7 +34,7 @@ final class Biomes {
             Map<String,Object> data=new HashMap<>();
             if(t.get("Biomes") instanceof byte[]){
                 if(ids==null){
-                    Tag registry=Anvil.level(save).tag("FML").tag("Registries").tag("minecraft:biomes");
+                    Tag registry=Anvil.level(root).tag("FML").tag("Registries").tag("minecraft:biomes");
                     ids=new HashMap<>();
                     for(Tag e:registry.<Tag>list("ids"))ids.put(e.number("V",-1),e.str("K"));
                 }

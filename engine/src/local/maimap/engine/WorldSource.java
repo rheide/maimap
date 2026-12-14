@@ -56,7 +56,10 @@ abstract class WorldSource {
         spawnX=root.tag("Data").number("SpawnX",0);spawnZ=root.tag("Data").number("SpawnZ",0);
     }
     static WorldSource open(Path path)throws IOException{
-        Tag root=Anvil.level(path);
+        return open(path,path);
+    }
+    static WorldSource open(Path path,Path rootSave)throws IOException{
+        Tag root=Anvil.level(rootSave);
         int v=root.tag("Data").number("DataVersion",-1);
         if(v==3955)return new Paletted(path,root);
         if(v==1343||v<0&&root.containsKey("FML"))return new Legacy(path,root);

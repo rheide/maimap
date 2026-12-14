@@ -4,6 +4,8 @@
 
 ### Viewer and web server
 
+- Switch between the Overworld, End and saved modded dimensions. Each has a separate database, map URL and history. The Nether is excluded.
+
 - Load the live tile index by region, refresh available server meshes in open tabs and share a GPU upload budget while moving.
 - Reuse decoded materials on mobile and limit parallel page decoding in both the live viewer and static exports.
 

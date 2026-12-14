@@ -22,12 +22,15 @@ public final class Engine {
     final Places places;
     Structures structures;
     final AreaRender areas=new AreaRender();
-    final CountDownLatch stop=new CountDownLatch(1);
+    final CountDownLatch stop;
+    Dimensions dimensions;
+    final String dimensionName;
+    final Object dimensionId;
     final String template;
     static final class Busy extends IOException {
         Busy(){super("Map already has a writer");}
     }
-    boolean drain;
+    boolean drain,initialScan;
     Predictions predictions;
     final Nearby nearby;
     Storage store;
@@ -39,6 +42,8 @@ public final class Engine {
     java.sql.Connection archive;
 
     Engine(String[] args)throws IOException{
+        stop=new CountDownLatch(1);
+        dimensionName="Overworld";dimensionId=0;
         for(String arg:args){
             int i=arg.indexOf('=');
             options.setProperty(arg.substring(0,i),arg.substring(i+1));
@@ -62,6 +67,18 @@ public final class Engine {
         pool=Executors.newFixedThreadPool(workers);
         web=new Web(site,bridge,options);
     }
+    Engine(Engine parent,Web child,Dimensions.Info info){
+        server=parent.server;bridge=parent.bridge;site=child.site;save=parent.save.resolve(info.path);
+        options.putAll(child.config);
+        web=child;stop=parent.stop;pool=parent.pool;workers=1;template=parent.template;live=parent.live;
+        history=new History(options);places=new Places(site);nearby=new Nearby(this);
+        dimensionName=info.name;dimensionId=info.id;
+    }
+    void ready(){
+        areas.ready();
+        dimensions=new Dimensions(this);
+        dimensions.start();
+    }
     static String template()throws IOException{
         return text(read(Engine.class.getResourceAsStream("/viewer.html")))
             .replace("/*VIEWER*/",text(read(Engine.class.getResourceAsStream("/viewer.js"))));
@@ -83,7 +100,10 @@ public final class Engine {
             if(reader){
                 if(!Files.isRegularFile(index))throw new IOException("No published map at "+site);
                 System.out.println("[MaiMap] Explicit read-only mode.");
-                web.start();stop.await();return;
+                dimensions=new Dimensions(this);
+                dimensions.start();
+                try{web.start();stop.await();}finally{dimensions.close();}
+                return;
             }
             Path lock=site.resolveSibling(site.getFileName()+".host.lock");
             try(FileChannel channel=FileChannel.open(lock,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
@@ -96,7 +116,11 @@ public final class Engine {
                     if(!Boolean.parseBoolean(options.getProperty("waitForSave","false")))throw new IOException("No save in "+save);
                     if(stop.await(1,TimeUnit.SECONDS))return;
                 }
-                try{runWriter(index);}finally{places.flush();}
+                try{runWriter(index);}finally{
+                    stop.countDown();
+                    if(dimensions!=null)dimensions.close();
+                    places.flush();
+                }
             }
         }finally{pool.shutdownNow();}
     }
@@ -166,7 +190,7 @@ public final class Engine {
             if(models.registry!=null)db.settings.addProperty("modelPack",models.registry.version);
             db.settings.addProperty("rendererV2",true);
             publish();
-            areas.ready();
+            ready();
             while(!stop.await(areas.pending()?100:2000,TimeUnit.MILLISECONDS)){
                 areas.batch(this,null);
                 if(predictions!=null)predictions.consume();
@@ -257,6 +281,11 @@ public final class Engine {
         ModelReport.write(this);
         Path index=site.resolve("index.html");
         if(store.tiles.isEmpty()){Files.deleteIfExists(index);return;}
+        JsonObject home=null;
+        if(!dimensionId.equals(0)){
+            home=Dimensions.home(store.tiles.values());
+            x=num(home,"x")+64-size/2;z=num(home,"z")+64-size/2;
+        }
         int min=Integer.MAX_VALUE,max=Integer.MIN_VALUE,left=x,top=z,right=x+size,bottom=z+size;
         for(JsonObject t:store.tiles.values()){
             left=Math.min(left,num(t,"x"));top=Math.min(top,num(t,"z"));
@@ -272,9 +301,10 @@ public final class Engine {
         }
         byte[] patch=gzip(bytes(JSON.toJson(obj("complete",true,"tiles",tiles,"catalogFiles",files))));
         String revision="live-"+hex(hash(patch))+".json.gz";
-        JsonObject scene=obj("name","Overworld","dimension",0,"x",left,"z",top,"size",Math.max(right-left,bottom-top),"home",new int[]{x+size/2,z+size/2},"height",(min+max)/2,
+        JsonObject scene=obj("name",dimensionName,"dimension",dimensionId,"x",left,"z",top,"size",Math.max(right-left,bottom-top),"home",new int[]{x+size/2,z+size/2},"height",(min+max)/2,
             "focusSpan",size,"ymin",min,"ymax",max,"minY",Math.min(min,surface.world.bottom),
             "maxY",Math.max(max,surface.world.top),"tiles",store.tiles.values(),"predict",false,"savedOnly",true);
+        if(home!=null)scene.addProperty("height",(num(home,"ymin")+num(home,"ymax"))/2);
         web.meshCache.warmSprites(files);
         JsonObject data=obj("surfaceFormat",1,"catalogFiles",files,"scenes",Collections.singletonList(scene),"liveUpdates",live);
         data.addProperty("liveRevision",revision);
@@ -301,7 +331,7 @@ public final class Engine {
         Instant now=Instant.now();
         if(now.getEpochSecond()<retryMaintenance)return;
         try{
-            history.capture(web,now);
+            if(!initialScan)history.capture(web,now);
             if(publication!=null&&!drain)collect(now.toEpochMilli());
         }catch(IOException|RuntimeException e){
             retryMaintenance=now.getEpochSecond()+60;

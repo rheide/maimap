@@ -23,7 +23,7 @@ final class ModelReport {
         report.forEach((name,sources)->text.append(name).append('\t').append(String.join(",",sources)).append('\n'));
         // Keep requesting previously unresolved states even after the first successful
         // capture, since another position or resource reload may need the same model.
-        if(Boolean.parseBoolean(app.options.getProperty("integrated","false"))&&store.models.legacy){
+        if(app.dimensionId.equals(0)&&Boolean.parseBoolean(app.options.getProperty("integrated","false"))&&store.models.legacy){
             Set<String> missing=new TreeSet<>();
             for(JsonObject m:store.models.rows)
                 if("unresolved".equals(str(m,"source","")))missing.add(str(m,"name",""));

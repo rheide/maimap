@@ -25,6 +25,7 @@ for jvm in "${JAVA8:-java}" java; do
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.RendererTest
 done
 java -Xmx512m -cp ".:$engine" local.maimap.engine.Fixture "$client"
+java -Xmx512m -cp ".:$engine" local.maimap.engine.DimensionsTest "$client"
 "${JAVA8:-java}" -Xmx256m -cp ".:$engine" local.maimap.engine.Upgrade
 java -Xmx512m -cp ".:$engine" local.maimap.engine.Upgrade "$client"
 # Exercise automatic recovery only on a disposable child with no game or web listener.

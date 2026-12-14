@@ -56,7 +56,7 @@ The browser needs HTTP access to the files. No MaiMap process, database, save, p
 | Feature | MaiMap hosted JAR | [Dynmap for Forge](https://www.curseforge.com/minecraft/mc-mods/dynmapforge) |
 |---|---|---|
 | Camera | Orbit, tilt and zoom in 3D | Pan and zoom in [configured views](https://github.com/webbukkit/dynmap/wiki/HD-Map-Configuration) |
-| Terrain | Overworld surface | Flat, surface and cave maps |
+| Terrain | Saved surfaces except the Nether | Flat, surface and cave maps |
 | Rendering | Browser draws 3D geometry | Server renders image tiles |
 | Lighting | Follows the server sun when connected, with optional manual angles | Configured shadows and day/night views |
 | Players | Optional Dynmap player feed | Built-in player markers |
@@ -173,7 +173,13 @@ Use `render X Z radius` or `fill X Z radius`. Overworld players can omit both co
 
 ## Map storage and dimensions
 
-MaiMap maps the Overworld surface on both Forge and NeoForge. Nether, End and modded dimension maps are unsupported.
+Use the **Dimension** menu next to the logo to switch between the Overworld, the End and saved modded dimensions. Each map has a shareable URL and its own timeline. The menu appears when a second map has terrain. The Nether is skipped.
+
+On Forge and NeoForge, MaiMap discovers saved dimension folders automatically. It builds the extra maps in the background and picks up changes after Minecraft saves them. Empty dimensions stay hidden. This uses the same surface view everywhere, so a dimension with a solid roof will show that roof.
+
+The Overworld keeps its original URL and database. Additional maps live in the adjacent `overworld-dimensions/` directory. For example, the End uses `overworld-dimensions/dim1.sqlite` and `overworld-dimensions/dim1/`. Include that directory when moving the map. To export the End, use its folder as the input to `export-demo`.
+
+Area commands, placemark commands, the player feed, position-specific Forge captures and standalone pregen currently target the Overworld.
 
 Keep `overworld.sqlite` and the adjacent `overworld/` folder together. SQLite stores the compressed terrain, detail levels, models and textures. The folder holds the viewer index, history, overlays and rebuildable browser caches. Stop the writer before moving these files and include any SQLite sidecars. Use [Export a standalone map](#export-a-standalone-map) to make a self-contained website.
 
@@ -185,7 +191,7 @@ Select individual structure layers in **Places**. They start hidden. Forge 1.12.
 
 The current map stores these overlays in `places.json` and `structures.json.gz` in the map directory. Timeline views and static exports omit them.
 
-Move the mouse over terrain to see X, Y and Z in the footer. The live Overworld also shows the biome when the map process can read that saved chunk. Static exports, snapshots and unsaved terrain omit biome names. The reading follows the visible surface. **≈** indicates simplified terrain. Zoom in for block detail.
+Move the mouse over terrain to see X, Y and Z in the footer. Each live map also shows the biome when the map process can read that saved chunk. Static exports, snapshots and unsaved terrain omit biome names. The reading follows the visible surface. **≈** indicates simplified terrain. Zoom in for block detail.
 
 ## Live updates and timeline
 

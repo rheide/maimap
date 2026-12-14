@@ -69,7 +69,7 @@ public final class StaticExport {
                             String field=reader.nextName();
                             switch(field){
                                 case "tiles":scene.add(field,selectTiles(reader,x,z,width));break;
-                                case "x":case "z":case "size":case "height":case "dimension":
+                                case "x":case "z":case "size":case "height":case "name":case "dimension":
                                     scene.add(field,JsonParser.parseReader(reader));break;
                                 default:reader.skipValue();
                             }
@@ -173,7 +173,7 @@ public final class StaticExport {
             low=Math.min(low,num(t,"ymin"));high=Math.max(high,num(t,"ymax"));
         }
         if(tiles.size()==0)throw new IOException("No published terrain in this area");
-        JsonObject view=obj("name","Surface","dimension",num(scene,"dimension"),"x",x,"z",z,"size",size,
+        JsonObject view=obj("name",str(scene,"name","Surface"),"dimension",scene.get("dimension"),"x",x,"z",z,"size",size,
             "tiles",tiles,"ymin",low,"ymax",high,"minY",Math.min(low,0),"maxY",Math.max(high,256),
             "height",Math.max(low,Math.min(high,num(scene,"height"))),"focusSpan",Math.min(size,340));
         JsonObject catalog=new StaticCatalog(this,map.getAsJsonObject("catalogFiles")).build();

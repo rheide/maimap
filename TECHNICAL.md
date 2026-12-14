@@ -97,9 +97,15 @@ To check the shared engine against the official 1.21.1 assets, run the following
 JAVA8=/path/to/java8/bin/java bash engine/test/check.sh "$deps/client"
 ```
 
+## Saved dimensions
+
+The engine discovers Forge `DIM*/region` folders and NeoForge `dimensions/<namespace>/<path>/region` folders alongside the save's `DIM1` End. It excludes `DIM-1` and `minecraft:the_nether`. The root supplies the data version and registries. Each dimension supplies its own region files and biome palettes. Discovery runs every 15 seconds when idle. One coordinator rotates through maps and submits one tile at a time to the existing worker pool. It compares region file times and fingerprints Anvil slot locations and timestamps per 128-block tile, including the chunk border used for neighbor joins. A completed cell is recorded even when its saved chunks contain only air. With `liveUpdates=false`, existing dimensions get an initial pass only.
+
+The primary writer lock covers the sibling `overworld-dimensions` tree. Each surface has its own SQLite file, catalog, history and publication. The HTTP and HTTPS listeners dispatch `/d/<key>/` only to registered maps. A read-only mirror discovers published maps from `dimension.txt` without a Minecraft save. Secondary maps use browser-side meshing and the shared model export. Position-specific Overworld samples cannot be reused across dimensions. Forge numeric clocks are read per dimension. Without a clock, the viewer uses manual lighting.
+
 ## Live publication
 
-Forge and NeoForge queue the dimension, coordinates and time of each saved chunk. A background thread coalesces repeated notifications and appends to `updates.tsv` once a second. The map process polls every two seconds and waits for the region timestamp before reading. For existing 1.12.2 archives it handles up to 128 distinct overworld chunks per batch, waits at least 1.2 seconds and retries stale timestamps for up to 20 seconds. A waiting entry can delay later entries. A fresh map batches up to 32 dirty tiles and uses 1.5 and 30 seconds respectively.
+The Overworld writer consumes the save journal. Forge queues the dimension, coordinates and time of saved chunks. NeoForge journals Overworld saves. A background thread coalesces repeated notifications and appends to `updates.tsv` once a second. The map process polls every two seconds and waits for the region timestamp before reading. For existing 1.12.2 archives it handles up to 128 distinct overworld chunks per batch, waits at least 1.2 seconds and retries stale timestamps for up to 20 seconds. A waiting entry can delay later entries. A fresh map batches up to 32 dirty tiles and uses 1.5 and 30 seconds respectively.
 
 The browser polls `live-revision.json` every three seconds. Revisions include tile descriptors so a tab can skip intermediate updates. Model pages can grow while the viewer retains the current meshes. A changed sprite atlas or a change in tile coverage can require a page reload. Snapshot viewers stay pinned to their date.
 
