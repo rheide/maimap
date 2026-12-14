@@ -1052,7 +1052,9 @@ function settle(){
     loadScene(true).catch(fail);
     requestDraw();
 }
+let lastInteraction=-Infinity;
 function interact(){
+    lastInteraction=performance.now();
     cursorLabel='';
     moving=true;
     if(data.seedMode&&active)queueSeedChunks();
@@ -1175,7 +1177,7 @@ function finishPixelCapture(v,w,h){
 }
 function draw(){
     pending=false;
-    if(moving && active?.tiles && mesh?.parts && performance.now()-lastTileSelection>180){
+    if(moving && active?.tiles && mesh?.parts && performance.now()-lastTileSelection>90){
         lastTileSelection=performance.now();
         loadDistrictView(active).catch(fail);
     }
@@ -1243,7 +1245,35 @@ function updateCameraLabels(){
         (sortX!==active.x+target[0]||sortZ!==active.z+target[2]))showResults();
     showCoords();
     const heading=((Math.round(az*180/Math.PI)%360)+360)%360;
-    el('compass').textContent='View from '+['S','SE','E','NE','N','NW','W','SW'][Math.round(heading/45)%8]+' · '+Math.round(pitch*180/Math.PI)+'° · '+(activeStep===-1?'Full structural detail':activeStep===1?(active.tiles?'Full detail nearby':'Full detail'):activeStep+'-block grid');
+    const compass=el('compass'),label='View from '+['S','SE','E','NE','N','NW','W','SW'][Math.round(heading/45)%8]+' · '+Math.round(pitch*180/Math.PI)+'° · '+(activeStep===-1?'Full structural detail':activeStep===1?(active.tiles?'Full detail nearby':'Full detail'):activeStep+'-block grid');
+    if(compass.textContent!==label)compass.textContent=label;
+}
+// Preserve stable back-to-front order, including ties across signed zero.
+// The Float32 depth scratch is disposable after this sort.
+function sortDepths(order,depths){
+    const n=order.length;
+    if(n<256){order.sort((a,b)=>depths[a]-depths[b]);return}
+    const keys=new Uint32Array(depths.buffer,depths.byteOffset,n);
+    let src=order,dst=new Uint32Array(n);
+    const counts=new Uint32Array(256);
+    for(let i=0;i<n;i++){
+        const u=keys[i];
+        keys[i]=u>0x80000000?~u:u|0x80000000;
+    }
+    for(let shift=0;shift<32;shift+=8){
+        counts.fill(0);
+        for(let i=0;i<n;i++)counts[(keys[i]>>>shift)&255]++;
+        if(counts[(keys[0]>>>shift)&255]===n)continue;
+        for(let i=0,sum=0;i<256;i++){
+            const count=counts[i];counts[i]=sum;sum+=count;
+        }
+        for(let i=0;i<n;i++){
+            const index=src[i];
+            dst[counts[(keys[index]>>>shift)&255]++]=index;
+        }
+        const swap=src;src=dst;dst=swap;
+    }
+    if(src!==order)order.set(src);
 }
 function drawTranslucent(frameMesh,projection,picking=false){
     if(frameMesh.parts){
@@ -1262,10 +1292,13 @@ function drawTranslucent(frameMesh,projection,picking=false){
             const dir=[Math.sin(sortAz)*Math.cos(sortPitch),Math.sin(sortPitch),Math.cos(sortAz)*Math.cos(sortPitch)];
             const points=frameMesh.centers,n=points.length/3,depths=new Float32Array(n),order=new Uint32Array(n);
             for(let i=0;i<n;i++){order[i]=i;depths[i]=dir[0]*points[i*3]+dir[1]*points[i*3+1]+dir[2]*points[i*3+2]}
-            order.sort((a,b)=>depths[a]-depths[b]);
+            sortDepths(order,depths);
             const indices=new Uint32Array(order.length*6);
             const corners=[0,1,2,0,2,3];
-            order.forEach((i,k)=>{for(let j=0;j<6;j++)indices[k*6+j]=frameMesh.transparentStart+i*4+corners[j]});
+            for(let k=0;k<n;k++){
+                const start=frameMesh.transparentStart+order[k]*4;
+                for(let j=0;j<6;j++)indices[k*6+j]=start+corners[j];
+            }
             gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,frameMesh.ebo);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.DYNAMIC_DRAW);
             frameMesh.sortAz=sortAz;frameMesh.sortPitch=sortPitch;
         }
@@ -1456,7 +1489,7 @@ function drawOverview(part,transparent,picking=false){
             for(let i=0;i<n;i++){
                 order[i]=i;depths[i]=part.centers[3*i]*dir[0]+part.centers[3*i+1]*dir[1]+part.centers[3*i+2]*dir[2];
             }
-            order.sort((a,b)=>depths[a]-depths[b]);
+            sortDepths(order,depths);
             const sorted=new part.blended.constructor(n*4);
             order.forEach((idx,i)=>{for(let j=0;j<4;j++)sorted[4*i+j]=part.blended[4*idx+j]});
             gl.bufferData(gl.ARRAY_BUFFER,sorted,gl.DYNAMIC_DRAW);part.sortAz=az;part.sortPitch=pitch;
@@ -1910,7 +1943,7 @@ function connectMeshes(done){
         };
         req.onsuccess=()=>{
             meshDB=req.result;
-            meshDB.onversionchange=()=>{meshDB.close();meshDB=null;meshKeys=null};
+            meshDB.onversionchange=()=>{stopMeshReader();meshDB.close();meshDB=null;meshKeys=null};
             // Avoid a separate read transaction for every miss on a fresh map.
             const keys=meshDB.transaction('tiles').objectStore('tiles').getAllKeys();
             keys.onsuccess=()=>{meshKeys=new Set(keys.result);done()};
@@ -2058,15 +2091,67 @@ function rememberMesh(key,pack){
         meshPending+=size;
     }catch{}
 }
+// Keep IndexedDB result copies and decompression off the input/render thread.
+// The main connection has already created the schema before the first hit.
+function meshReaderWorker(){
+    let connection;
+    self.onmessage=async({data:{id,key}})=>{
+        try{
+            if(!connection)connection=new Promise((resolve,reject)=>{
+                const q=indexedDB.open('MaiMap-meshes',1);
+                q.onupgradeneeded=()=>q.transaction.abort();
+                q.onerror=q.onblocked=reject;
+                q.onsuccess=()=>{
+                    const db=q.result;
+                    db.onversionchange=()=>db.close();
+                    resolve(db);
+                };
+            });
+            const db=await connection;
+            const bytes=await new Promise((resolve,reject)=>{
+                const q=db.transaction('tiles').objectStore('tiles').get(key);
+                q.onsuccess=()=>resolve(q.result);q.onerror=reject;
+            });
+            if(bytes){
+                const raw=decodeMesh(bytes);
+                self.postMessage({id,raw},[raw]);
+                return;
+            }
+        }catch{} // A missing or damaged cache entry is rebuilt normally.
+        self.postMessage({id});
+    };
+}
+let meshReader,readSerial=0;
+const meshReads=new Map();
+function stopMeshReader(){
+    meshReader?.terminate();meshReader=null;
+    for(const finish of meshReads.values())finish();
+    meshReads.clear();
+}
+function readMeshBuffer(key){
+    if(meshReader===null)return;
+    if(!meshReader){
+        const code=decodeMesh.toString()+';('+meshReaderWorker.toString()+')()';
+        const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+        try{meshReader=new Worker(url)}catch{stopMeshReader();return}
+        finally{URL.revokeObjectURL(url)}
+        meshReader.onmessage=({data:{id,raw}})=>{
+            meshReads.get(id)?.(raw);
+            meshReads.delete(id);
+        };
+        meshReader.onerror=meshReader.onmessageerror=stopMeshReader;
+    }
+    return new Promise(resolve=>{
+        const id=++readSerial;
+        meshReads.set(id,resolve);
+        try{meshReader.postMessage({id,key})}catch{stopMeshReader()}
+    });
+}
 async function readMesh(key){
     if(!key||!meshDB||(meshKeys&&!meshKeys.has(key)))return;
     try{
-        const bytes=await new Promise((resolve,reject)=>{
-            const q=meshDB.transaction('tiles').objectStore('tiles').get(key);
-            q.onsuccess=()=>resolve(q.result);q.onerror=reject;
-        });
-        if(!bytes){meshKeys?.delete(key);return}
-        const raw=decodeMesh(bytes);
+        const raw=await readMeshBuffer(key);
+        if(!raw){meshKeys?.delete(key);return}
         const n=new Uint32Array(raw,0,1)[0],pack=JSON.parse(new TextDecoder().decode(new Uint8Array(raw,4,n)));
         let p=4+((n+3)&~3),i=0;
         function next(Type){
@@ -2084,7 +2169,7 @@ async function readMesh(key){
 const districtWorkers=[];
 let buildingTile;
 const tileMeshes=new Map();
-let wantedTiles=[],tileBytes=0;
+let wantedKeys=new Set(),wantedTiles=[],tileBytes=0;
 function pixelMargin(){
     return pixelBudget?Math.min(96,Math.max(16,.18*span*Math.max(1,canvas.clientWidth/canvas.clientHeight))):0;
 }
@@ -2148,17 +2233,20 @@ let lastTilePaint=-Infinity,displayedTiles=new Set();
 // Repainting hundreds of finished tiles per progress update can stall
 // the GPU upload queue. Always draw the first and last frame immediately.
 function paintInterval(){
-    return data.regions&&!moving&&tileBytes>192*1024*1024?300:120;
+    if(moving)return 32;
+    if(performance.now()-lastInteraction<1000)return 64;
+    return data.regions&&tileBytes>192*1024*1024?180:100;
 }
 function showDistrictTiles(){
     if(!mesh?.parts)mesh={parts:[],sunDirty:true};
     const previous=mesh.parts;
     const previousByTile=new Map(previous.map(p=>[p.tile,p]));
-    const available=new Set(wantedTiles.map(t=>t.key));
+    const available=new Set(wantedKeys);
     mesh.parts=wantedTiles.map(t=>tileMeshes.get(t.key)??previousByTile.get(t.tile)).filter(Boolean);
     displayedTiles=new Set(mesh.parts.map(p=>p.tile));
-    for(const part of mesh.parts){part.lastUsed=performance.now();available.add(part.key)}
-    if(tileBytes>(compactMobile?32:192)*1024*1024){
+    const stamp=performance.now();
+    for(const part of mesh.parts){part.lastUsed=stamp;available.add(part.key)}
+    if(tileMeshes.size>mesh.parts.length&&tileBytes>(compactMobile?32:192)*1024*1024){
         for(const item of [...tileMeshes.values()].sort((a,b)=>a.lastUsed-b.lastUsed)){
             if(available.has(item.key))continue;
             releaseMesh(item);tileMeshes.delete(item.key);tileBytes-=item.bytes;
@@ -2190,7 +2278,7 @@ async function loadDistrictTiles(scene,step){
     const key=step+':'+selected.map(t=>t.key).sort().join('/');
     if(key!==loadingKey && (loadingKey||key!==loadedKey)){
         if(data.regions&&!compactMobile&&!moving)streamRegions(selected);
-        wantedTiles=selected;loadingKey=key;activeStep=step;showDistrictTiles();
+        wantedTiles=selected;wantedKeys=new Set(selected.map(t=>t.key));loadingKey=key;activeStep=step;showDistrictTiles();
     }
     if(buildingTile && (buildingTile.step!==step||buildingTile.autoGrid!==autoGrid||buildingTile.catalog!==data.catalogFiles)){
         buildingTile.cancelled=true;
@@ -2241,7 +2329,7 @@ async function loadDistrictTiles(scene,step){
             try{
                 const files=t=>t.wide?{[step]:new URL(t.files[step],document.baseURI).href}:({structure:t.files.structure&&new URL(t.files.structure,document.baseURI).href,1:new URL(t.files[1],document.baseURI).href,[step]:new URL(t.files[Math.abs(step)],document.baseURI).href});
                 const adjacent=tileNeighbors(scene,tile,step);
-                const obsolete=()=>task.cancelled||!wantedTiles.some(t=>t.key===key);
+                const obsolete=()=>task.cancelled||!wantedKeys.has(key);
                 // Projected region and tile hashes suffice for a hit. No model,
                 // neighbor grid or region payload is needed until a miss.
                 const identifier=tile.wide?null:await meshKey(scene,[tile,...adjacent],step,autoGrid,task.catalog).catch(()=>null);
@@ -2277,7 +2365,7 @@ async function loadDistrictTiles(scene,step){
                 if(fresh&&identifier)rememberMesh(identifier,pack);
                 Object.assign(part,{tile,key,bytes:bytes+part.rails.reduce((n,g)=>n+48*g.count,0),bounds:tileBounds(tile,scene)});
                 tileMeshes.set(key,part);tileBytes+=part.bytes;
-                if(!mesh?.parts?.length||moving||performance.now()-lastTilePaint>=paintInterval())showDistrictTiles();
+                if(!mesh?.parts?.length||performance.now()-lastTilePaint>=paintInterval())showDistrictTiles();
             }finally{task.pending.delete(worker);inFlight.delete(key)}
         }
     }
@@ -2433,13 +2521,15 @@ const pointers=new Map();
 // Reuse orbit picking, throttling synchronous GPU reads during pointer motion.
 let cursor=null,cursorTimer=0,lastPick=0,cursorLabel='';
 function showCoords(){
-    if(active&&target)el('coords').textContent=cursorLabel||'Center X '+Math.round(active.x+target[0])+'   /   Z '+Math.round(active.z+target[2]);
+    if(!active||!target)return;
+    const coords=el('coords'),label=cursorLabel||'Center X '+Math.round(active.x+target[0])+'   /   Z '+Math.round(active.z+target[2]);
+    if(coords.textContent!==label)coords.textContent=label;
 }
 function queueCursor(){
     if(!cursor||cursorTimer||moving||pointers.size||!mesh)return;
     cursorTimer=setTimeout(()=>{
         cursorTimer=0;
-        if(!cursor||!active||!mesh||moving||pointers.size||document.hidden)return;
+        if(!cursor||!active||!mesh||moving||loadingKey||pointers.size||document.hidden)return;
         lastPick=performance.now();
         const hit=beginOrbit(null,...cursor,true);
         cursorLabel='No terrain';

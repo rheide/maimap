@@ -4,6 +4,7 @@
 
 ### Viewer and web server
 
+- Refresh newly visible terrain more often after long pans. Batch tile updates, read cached meshes in a worker and speed up depth sorting for glass and water.
 - Store opaque rectangles once per face and reuse completed tile meshes in a bounded desktop browser cache. Cached views skip terrain prefetch and start meshing workers only on a miss.
 - Load visible terrain directly at intermediate zoom on desktop. Share decoded grids between workers and pipeline HTTP/2 writes.
 - Precompute browser texture cells within the existing model cache budget and preserve original PNGs where canvas color handling matters.

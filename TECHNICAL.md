@@ -168,6 +168,8 @@ Opaque axis-aligned faces share a four-corner WebGL primitive. Each instance sup
 
 The live desktop viewer uses IndexedDB when Web Crypto is available. It caches only requested detail levels 1, 2 and 4, skipping provisional coverage and wide pages. Mesh keys hash the format version, catalog, scene origin, detail and grid mode, tile position, dimensions and content version, and the same data for adjacent tiles used for stitching. Tiles without individual versions use the immutable region hash. Any catalog change conservatively invalidates persistent geometry. Bump `meshFormat` for changes to meshing semantics or layout.
 
+A dedicated worker reads and decompresses cached meshes on demand, transferring each decoded buffer to the viewer. While panning, the viewer checks coverage every 90 ms and batches tile arrivals for 32 ms. For one second after movement, new arrivals can trigger progress draws every 64 ms. Transparent groups of at least 256 faces use a stable radix sort on float depth keys.
+
 After GPU upload a worker encodes finished geometry as 32-bit words. Two bits per word select the same field in the preceding record, a short backward reference, a dictionary reference or a literal. The background queue accepts up to 32 MiB of geometry. The browser evicts the oldest entries above 128 MiB of encoded payloads or 4,096 tiles. Browser storage overhead varies. Blocked storage, full quotas and unreadable entries fall back to normal rendering. The map archive, exports and historical snapshots retain their original formats.
 
 Run `electron review/mesh-cache.cjs` to check codec round trips, cache invalidation and eviction in an isolated browser partition.

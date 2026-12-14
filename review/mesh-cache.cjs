@@ -12,6 +12,14 @@ app.whenReady().then(async()=>{
         let coverageStep=0;
         function check(ok){if(!ok)throw Error('Mesh cache regression')}
         ${cache}
+        ${js.slice(js.indexOf('function sortDepths('),js.indexOf('function drawTranslucent('))}
+        for(const n of [0,255,256,300,10000]){
+            const order=Uint32Array.from({length:n},(_,i)=>i);
+            const depths=Float32Array.from(order,i=>i%11===0?-0:i%13===0?0:(i%197-100)/7);
+            const expected=order.slice().sort((a,b)=>depths[a]-depths[b]);
+            sortDepths(order,depths);
+            check(order.every((v,i)=>v===expected[i]));
+        }
         await new Promise(connectMeshes);
         check(!!meshDB);
         // Exercise literals, word repetition, short and long references, collisions
@@ -43,6 +51,15 @@ app.whenReady().then(async()=>{
         await storeMesh('c',new ArrayBuffer(200));
         check(!meshKeys.has('a')&&meshKeys.has('b')&&meshKeys.has('c'));
         check(!await readMesh('c'));
+        const header=new TextEncoder().encode(JSON.stringify({lengths:[4,0,0],groups:[],rails:[]}));
+        const head=new Uint8Array(4+((header.length+3)&~3));
+        new Uint32Array(head.buffer)[0]=header.length;head.set(header,4);
+        for(const id of [1,2])await storeMesh('ok'+id,encodeMesh([head,new Uint32Array([id])]));
+        const results=await Promise.all([readMesh('ok1'),readMesh('ok2')]);
+        check(results.every((pack,i)=>new Uint32Array(pack.all.buffer,pack.all.byteOffset,1)[0]===i+1));
+        check(!meshReads.size);
+        stopMeshReader();
+        check(!await readMesh('ok1'));
         meshDB.close();
     })()`);
     console.log('Mesh codec, invalidation, fallback and eviction passed');
