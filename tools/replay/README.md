@@ -25,12 +25,30 @@ Use a private test instance with the same trusted mods, resource pack, configura
    tools/replay/repair.sh /tmp/replay-build "$database" "$world" "$privateGame" "$staging" "$bridge/rendered"
    ```
 
-The command prints a private work directory containing the queue and counts. The client reads the requested chunks and their saved neighbors, strips sign text and renders the requested blocks. Inspect maimap-capture/replay.log for missing blocks, unsupported draws and exceptions. The publisher checks the saved registry name and metadata again, merges nonempty results up to 4,096 faces, preserves unrelated rows and signals the ordinary live importer. Empty geometry needs review because it can also mean an unsupported renderer. The source save may change during a scan. Use a stable source for reproducible results.
+For a complete review of a district, append the center X, center Z and radius in blocks to the command. The area planner reads every existing chunk intersecting that square, including hidden tile entities and likely connected shapes. It uses registry names to prioritize joins and calls the installed renderers for geometry. It never generates a missing chunk. A whole area job can take a long time and use substantial staging space.
+
+```sh
+tools/replay/repair.sh /tmp/replay-build "$database" "$world" "$privateGame" "$staging" "$bridge/rendered" 0 0 2000
+```
+
+The command prints a private work directory containing the queue and counts. The client reads the requested chunks and their saved neighbors, strips sign text and renders the requested blocks. Check the issues file in the work directory for missing blocks, unsupported draws, incomplete tile renders and exceptions. The publisher checks the saved registry name and metadata again, merges nonempty results up to 4,096 faces, preserves unrelated rows and signals the ordinary live importer. An empty draw alone never removes an existing model. The publisher accepts a block marked invisible by Minecraft when no tile renderer is registered. It also accepts a support if a matching saved owner has captured bounds covering the support center and either a packed position links them or the same registered block occupies an adjacent cell. These bounds are evidence for a shared model, not proof of visual parity. Review other empty draws separately. The source save may change during a scan. Use a stable source for reproducible results.
 
 The tool waits for both the private client and the map importer. To retry publishing a completed queue after an interruption, use the following command. Repeating unchanged results queues no new updates.
 
 ```sh
-java -Xmx512m -cp "/tmp/replay-build:/tmp/replay-build/maimap-engine.jar" local.maimap.engine.PublishReplay "$world" "$work/queue" "$staging" "$bridge/rendered"
+java -Xmx512m -cp "/tmp/replay-build:/tmp/replay-build/maimap-engine.jar" local.maimap.engine.PublishReplay "$world" "$work/queue" "$staging" "$bridge/rendered" "$work/results"
 ```
 
-The command updates the current map. Historical snapshots and exported static sites are independent. Re-export static sites after the live importer finishes.
+When running PublishReplay directly for a large area, the JVM flag `-Dmaimap.areaRender=true` defers all importer notifications. Only use it if you will then run `maimap render X Z RADIUS` covering the full queue from the server console. The normal script sends notifications automatically.
+
+## Verify publication
+
+After the live importer has caught up, run this read-only check with the bridge root as the third argument. Use a new output path each time. Run it on a quiet map because new captures or a changing catalog can affect the comparison.
+
+```sh
+java -XX:ActiveProcessorCount=1 -Xmx1100m -cp "/tmp/replay-build:/tmp/replay-build/maimap-engine.jar" local.maimap.engine.VerifyReplay "$database" "$world" "$bridge" "$work/mismatches"
+```
+
+The verifier compares visible detail rows with trusted samples for the same saved block and metadata. It checks the published model including geometry, sprite IDs and colors. It exits with a failure and writes a position queue for mismatches. It cannot verify blocks with no sample, blocks missing from the surface entirely, or a renderer that produced a plausible but incorrect capture. Inspect the renderer log and compare screenshots as well.
+
+Repairs affect the current map. Historical snapshots and exported static sites are independent. Re-export static sites after the live importer finishes.

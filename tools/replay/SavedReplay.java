@@ -30,6 +30,7 @@ public final class SavedReplay {
     final Map<Integer,String> names=new HashMap<>();
     final Map<Integer,IBlockState> states=new HashMap<>();
     final LinkedHashMap<Long,Chunk> recent=new LinkedHashMap<>(32,.75f,true);
+    final Map<Long,byte[][]> metadata=new HashMap<>();
     final IntegratedModels models=new IntegratedModels(null);
     final WorldQuads terrain;
     BufferedReader queue;
@@ -71,6 +72,7 @@ public final class SavedReplay {
         if(recent.containsKey(key))return recent.get(key);
         NBTTagCompound level=read(x,z);
         Chunk c=new Chunk(world,x,z);
+        byte[][] saved=new byte[16][];
         if(level!=null){
             byte[] biome=level.getByteArray("Biomes");
             if(biome.length==256)System.arraycopy(biome,0,c.getBiomeArray(),0,256);
@@ -80,6 +82,7 @@ public final class SavedReplay {
                 int sy=s.getInteger("Y");
                 byte[] ids=s.getByteArray("Blocks"),add=s.getByteArray("Add"),extra=s.getByteArray("Add2"),meta=s.getByteArray("Data");
                 if(sy<0||sy>15||ids.length!=4096)throw new IOException("Invalid section");
+                saved[sy]=meta;
                 ExtendedBlockStorage store=new ExtendedBlockStorage(sy*16,true);
                 for(int i=0;i<4096;i++){
                     int id=(ids[i]&255)|(nibble(add,i)<<8)|(nibble(extra,i)<<12);
@@ -107,7 +110,11 @@ public final class SavedReplay {
             }
         }
         recent.put(key,c);
-        while(recent.size()>36)recent.remove(recent.keySet().iterator().next());
+        metadata.put(key,saved);
+        while(recent.size()>36){
+            Long oldest=recent.keySet().iterator().next();
+            metadata.remove(oldest);recent.remove(oldest);
+        }
         return c;
     }
     @SuppressWarnings("unchecked")
@@ -116,6 +123,7 @@ public final class SavedReplay {
         int x=Integer.parseInt(h[0]),z=Integer.parseInt(h[1]);
         Map<Long,Chunk> map=(Map<Long,Chunk>)WorldQuads.field(ChunkProviderClient.class,"chunkMapping","field_73236_b").get(mc.world.getChunkProvider());
         Map<Long,Chunk> old=new HashMap<>();
+        List<TileEntity> loaded=new ArrayList<>();
         CapturePage page=new CapturePage();
         IntegratedModels.Batch batch=models.new Batch(null,x,z,page);
         try{
@@ -123,6 +131,28 @@ public final class SavedReplay {
                 Long key=ChunkPos.asLong(i,j);
                 Chunk c=chunk(mc.world,i,j);
                 old.put(key,map.put(key,c));
+            }
+            // Forge calls onLoad only after the chunk provider can resolve
+            // neighboring tiles. Dynamic screens can allocate their model here.
+            for(int i=2;i<h.length;i++){
+                int p=Integer.parseInt(h[i]);
+                BlockPos pos=new BlockPos(16*x+(p&15),p>>8,16*z+((p>>4)&15));
+                TileEntity tile=map.get(ChunkPos.asLong(x,z)).getTileEntityMap().get(pos);
+                try{
+                    if(tile==null){
+                        // A saved block can lack its tile tag. Exercise the normal
+                        // client creation and initial update path in the fixture only.
+                        IBlockState state=mc.world.getBlockState(pos);
+                        if(!state.getBlock().hasTileEntity(state))continue;
+                        tile=mc.world.getTileEntity(pos);
+                        if(tile==null)continue;
+                        NBTTagCompound update=tile.getUpdateTag();
+                        for(int line=1;line<=4;line++)update.removeTag("Text"+line);
+                        tile.handleUpdateTag(update);
+                    }
+                    tile.onLoad();loaded.add(tile);
+                }
+                catch(Exception|LinkageError e){log.println("load-error "+x+" "+z+" "+p+" "+e.getClass().getName());}
             }
             for(int i=2;i<h.length;i++){
                 int p=Integer.parseInt(h[i]);
@@ -135,9 +165,23 @@ public final class SavedReplay {
                     if(state.getBlock().hasTileEntity(state)){
                         recording=true;
                         try{faces.addAll(SpecialQuads.capture(mc,mc.world.getTileEntity(pos),terrain,batch));}
+                        catch(Exception|LinkageError problem){
+                            Throwable cause=problem;
+                            while(cause.getCause()!=null&&cause.getCause()!=cause)cause=cause.getCause();
+                            log.println("renderer "+x+" "+z+" "+p+" "+name+" "+cause.getClass().getName()+" "+(cause.getStackTrace().length>0?cause.getStackTrace()[0]:""));
+                            if(faces.isEmpty())throw problem;
+                        }
                         finally{recording=false;}
                     }
-                    int meta=Block.BLOCK_STATE_IDS.get(state)&15;
+                    if(faces.isEmpty()){
+                        TileEntity te=state.getBlock().hasTileEntity(state)?mc.world.getTileEntity(pos):null;
+                        boolean renderer=te!=null&&net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher.instance.getRenderer(te)!=null;
+                        log.println("empty "+x+" "+z+" "+p+" "+state.getRenderType()+" "+renderer);
+                    }
+                    if(faces.size()>4096)FacePairs.compact(faces);
+                    // Forge can alias several saved metadata values to one state.
+                    // Match the same saved nibble that the archive writer checks.
+                    int meta=nibble(metadata.get(ChunkPos.asLong(x,z))[p>>12],p&4095);
                     log.println(x+" "+z+" "+p+" "+name+" "+meta+" "+faces.size());
                     if(faces.size()>4096)continue;
                     batch.record(p,name,meta,faces);
@@ -145,6 +189,8 @@ public final class SavedReplay {
                 }catch(Exception|LinkageError e){log.println("failed "+x+" "+z+" "+p+" "+name+" "+e);}
             }
         }finally{
+            for(TileEntity t:loaded)try{t.onChunkUnload();}
+                catch(Exception|LinkageError e){log.println("unload-error "+x+" "+z+" "+e.getClass().getName());}
             old.forEach((k,c)->{if(c==null)map.remove(k);else map.put(k,c);});
         }
         batch.last=true;batch.run();log.flush();

@@ -41,7 +41,8 @@ public final class RepairPlan {
                 }
                 reader.endObject();
                 int id=names.size();names.add(name);
-                if(name.startsWith("unknown:"))continue;
+                if(name.startsWith("unknown:"))suspect.set(id);
+                if((!kind.equals("captured")||source.equals("forge-registry"))&&AreaPlan.joinSensitive(name))suspect.set(id);
                 if(kind.equals("captured")&&!source.equals("forge-registry"))observed.add(name);
                 else if(source.equals("unresolved")||source.equals("native representative")||source.equals("texture filename"))suspect.set(id);
                 else if((source.equals("compatibility")&&!kind.equals("water")&&!kind.equals("plant"))||source.equals("forge-registry"))fallback.set(id);
@@ -60,7 +61,10 @@ public final class RepairPlan {
         if(section==null)return;
         int p=y*256+((z&15)<<4)+(x&15);
         WorldSource.State state=section.blocks[p&4095];
-        if(state==null||!name.equals(world.registryNames.get(state)))return;
+        if(state==null)return;
+        String saved=world.registryNames.get(state);
+        if(!name.startsWith("unknown:")&&!name.equals(saved))return;
+        name=saved;
         StringBuilder set=queue.computeIfAbsent(key,k->new StringBuilder());
         for(int i=0;i<set.length();i++)if(set.charAt(i)==p)return;
         counts.merge(name,1L,Long::sum);set.append((char)p);

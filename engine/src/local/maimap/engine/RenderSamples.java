@@ -11,11 +11,13 @@ import static local.maimap.engine.IO.*;
 /** Private, per-save renderer output. Only a matching saved position can use a sample. */
 final class RenderSamples {
     final Path folder;
+    int pendingFaces;
+    private static final java.util.regex.Pattern SPRITE=java.util.regex.Pattern.compile("[a-f0-9-]{32,64}(?:-[0-9]+x[0-9]+)?[.]png");
     final Models models;
     static final Models.Material EMPTY=new Models.Material(-1,"empty");
     final Map<String,Models.Material> shapes=new HashMap<>();
     final Map<Long,Page> pages=new LinkedHashMap<Long,Page>(64,.75f,true){
-        protected boolean removeEldestEntry(Map.Entry<Long,Page> e){return size()>128;}
+        protected boolean removeEldestEntry(Map.Entry<Long,Page> e){return size()>512;}
     };
     static final class Page {
         final Map<Integer,Entry> entries=new HashMap<>();
@@ -31,7 +33,18 @@ final class RenderSamples {
     }
     // Explicit renderer notifications override coarse filesystem timestamps.
     synchronized void invalidate(int x,int z){pages.remove(ArchiveUpdates.key(x,z));}
-    synchronized Map<Integer,Models.Material> resolve(int x,int z,WorldSource.Chunk chunk){
+    // The model resolver normalizes legacy names (for instance, by adding
+    // a color). Forge captures always use the original registry identifier.
+    static boolean matches(Entry entry,WorldSource.State state,WorldSource world){
+        if(state==null)return false;
+        String name=world instanceof WorldSource.Legacy?
+            ((WorldSource.Legacy)world).registryNames.getOrDefault(state,state.name):state.name;
+        return entry.name.equals(name)&&state.prop("meta").equals(Integer.toString(entry.meta));
+    }
+    Map<Integer,Models.Material> resolve(int x,int z,WorldSource.Chunk chunk){
+        return resolve(x,z,chunk,null);
+    }
+    synchronized Map<Integer,Models.Material> resolve(int x,int z,WorldSource.Chunk chunk,WorldSource world){
         Path file=folder.resolve(x+"_"+z+".json.gz");
         if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))return Collections.emptyMap();
         try{
@@ -60,7 +73,7 @@ final class RenderSamples {
             page.entries.forEach((p,e)->{
                 WorldSource.Section section=chunk.sections.get(p>>12);
                 WorldSource.State state=section==null?null:section.blocks[p&4095];
-                if(state!=null&&e.name.equals(state.name)&&state.prop("meta").equals(""+e.meta))
+                if(matches(e,state,world))
                     matches.put(p,e.material);
             });
             return matches;
@@ -81,7 +94,7 @@ final class RenderSamples {
             for(JsonElement el:quads){
                 JsonArray q=el.getAsJsonArray();
                 int side=q.get(0).getAsInt();String file=q.get(1).getAsString();
-                if(side<0||side>5||!file.matches("[a-f0-9-]{32,64}(?:-[0-9]+x[0-9]+)?\\.png"))return null;
+                if(side<0||side>5||!SPRITE.matcher(file).matches())return null;
                 String id="rendered/"+file;
                 Integer texture=models.textures.get(id);
                 if(texture==null){
@@ -110,7 +123,7 @@ final class RenderSamples {
             String digest=hex(hash(bytes(JSON.toJson(row))));
             Integer id=models.materialIds.get(digest);
             if(id==null){
-                id=models.rows.size();models.rows.add(row);models.materialIds.put(digest,id);
+                pendingFaces+=quads.size();id=models.rows.size();models.rows.add(row);models.materialIds.put(digest,id);
             }
             Models.Material material=new Models.Material(id,"captured");
             shapes.put(key,material);

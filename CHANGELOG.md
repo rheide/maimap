@@ -41,6 +41,12 @@
 
 ### Forge 1.12.2 rendering
 
+- Match captures to saved Forge registry names before normalizing block colors and other variants. This keeps adjoining stained panes connected.
+- Keep proven camera-facing sprites when a second capture freezes the same quad at a single angle.
+- Respect removed blocks that Forge substitutes with air. Keep registered blocks whose assets are missing available for recapture.
+- Add [saved-world repair and verification](tools/replay/README.md) for hidden multiblock supports, paired blocks and renderers that need neighboring chunks attached during initialization.
+- Limit pending geometry during bulk repairs and append compressed catalog rows without reprocessing older meshes on each write.
+
 - Live updates to imported maps now use matching Forge captures, including custom multiblocks and invisible supports. This fixes cases where edits replaced a detailed model with cubes.
 - Reuse an unambiguous captured sprite when an unresolved block has the same registry name and metadata. Static exports keep those sprite references.
 - A trusted client can now refresh nearby models on a dedicated server through a private shared folder. The feature is optional and off by default.

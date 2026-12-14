@@ -134,6 +134,7 @@ final class ArchiveUpdates implements AutoCloseable {
             Models.Material m=catalog.billboards.get(catalog.name(id)+"#"+catalog.metadata.get(id));
             if(m!=null)sprites.addProperty(""+id,m.id);
         }
+        catalog.spriteAliases.forEach((from,to)->sprites.addProperty(""+from,to));
         if(!sprites.equals(manifest.get("billboards"))&&(sprites.size()>0||manifest.has("billboards"))){
             manifest.add("billboards",sprites);
             revision(Collections.emptySet());db.commit();
@@ -304,8 +305,12 @@ final class ArchiveUpdates implements AutoCloseable {
             System.out.println("[MaiMap] Published "+changed.size()+" changed tiles "+data.get("liveRevision"));
         }
     }
-    void revision(Set<String> changed)throws Exception{
+    void flushCatalog()throws Exception{
         catalog.flush();
+        if(surface.samples!=null)surface.samples.pendingFaces=0;
+    }
+    void revision(Set<String> changed)throws Exception{
+        flushCatalog();
         if(app.history.enabled)for(String k:changed)app.history.timeline.edited(0,tiles.get(k),false);
         if(!changed.isEmpty()&&scene.has("wide"))new WideUpdate(this).refresh(changed);
         JsonObject patch=obj("tiles",delta,"catalogFiles",data.get("catalogFiles"));
@@ -544,6 +549,9 @@ final class ArchiveUpdates implements AutoCloseable {
         }
         if(files.has("structure"))files.add("structure",files.get("1"));
         saveMeta(t,id);
+        // Keep transient geometry bounded even when a single batch covers
+        // many dense tiles. The surrounding transaction stays atomic.
+        if(surface.samples!=null&&surface.samples.pendingFaces>=32768)flushCatalog();
         return true;
     }
     void saveMeta(JsonObject t,int id)throws SQLException{

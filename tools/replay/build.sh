@@ -7,7 +7,13 @@ mkdir "$out"
 mkdir "$out/forge" "$out/agent"
 cp -r "$root"/forge/{build.sh,Remap.java,src} "$out/forge"
 cp "$root/LICENSE" "$out"
-cp "$root"/tools/replay/{SavedReplay,BufferReplay}.java "$out/forge/src/local/maimap/"
+cp "$root"/tools/replay/{SavedReplay,BufferReplay,FacePairs}.java "$out/forge/src/local/maimap/"
+src="$out/forge/src/local/maimap"
+# Retain usable quads from a draw with a missing atlas sprite.
+sed -i '/TextureAtlasSprite tex=/{a\                    if(tex==mc.getTextureMapBlocks().getMissingSprite())continue;
+}' "$src/WorldQuads.java"
+sed -i '/TextureAtlasSprite sprite=terrain.sprite/a\                if(sprite==mc.getTextureMapBlocks().getMissingSprite())continue;
+s|buffer.getVertexCount()/count>4096|buffer.getVertexCount()/count>32768|' "$src/SpecialQuads.java"
 export LWJGL="$(realpath "$5")"
 sed -i 's|:$root/minecraft_server|:$LWJGL:$root/minecraft_server|' "$out/forge/build.sh"
 capture="$out/forge/src/local/maimap/Capture.java"
@@ -20,4 +26,5 @@ javac --release 8 -cp "$asm" -d "$out/agent" "$root/tools/replay/ReplayAgent.jav
 echo 'Premain-Class: local.maimap.review.ReplayAgent' >"$out/manifest"
 jar cfm "$out/replay-agent.jar" "$out/manifest" -C "$out/agent" .
 (cd "$out" && jar xf "$root/forge/maimap.jar" maimap-engine.jar)
-javac --release 8 -cp "$out/maimap-engine.jar" -d "$out" "$root"/tools/replay/{RepairPlan,PublishReplay}.java
+javac --release 8 -cp "$out/maimap-engine.jar" -d "$out" "$root"/tools/replay/{RepairPlan,PublishReplay,SupportProof,AreaPlan,VerifyReplay,ProofTest}.java
+java -Xmx96m -cp "$out:$out/maimap-engine.jar" local.maimap.engine.ProofTest

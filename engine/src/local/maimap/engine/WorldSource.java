@@ -80,12 +80,19 @@ abstract class WorldSource {
         final Map<State,String> registryNames=new ConcurrentHashMap<>();
         Legacy(Path path,Tag root)throws IOException{
             super(path,root,"1.12.2",0,256);
-            for(Tag entry:root.tag("FML").tag("Registries").tag("minecraft:blocks").<Tag>list("ids"))
+            Tag registry=root.tag("FML").tag("Registries").tag("minecraft:blocks");
+            for(Tag entry:registry.<Tag>list("ids"))
                 ids.put(entry.number("V",-1),entry.str("K"));
             if(ids.isEmpty())throw new IOException("No Forge block registry in level.dat");
+            // Forge installs BlockDummyAir when a previously saved block is removed.
+            Set<String> air=new HashSet<>(registry.<String>list("dummied"));
+            ids.values().removeIf(air::contains);
         }
         State resolve(int code){
-            String name=ids.getOrDefault(code>>4,"unknown:block_"+(code>>4));
+            // BlockStateContainer.get returns air for an unregistered state.
+            // Preserve registered names even when map assets are unavailable.
+            String name=ids.get(code>>4);
+            if(name==null)return null;
             String path=name.substring(name.indexOf(':')+1);
             if(path.equals("air")||path.endsWith("_air")||path.contains("breatheable_air"))return null;
             int meta=code&15;

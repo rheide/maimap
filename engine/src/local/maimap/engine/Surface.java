@@ -64,7 +64,7 @@ final class Surface {
                 for(int y=Math.max(lo,c.roof[src]+1);y<=hi;y++)lit[(y-lo+1)*PLANE+col]=1;
             }
             Map<Integer,Material> captured=samples==null?Collections.emptyMap():
-                samples.resolve((originX>>4)+(e.getKey()&255),(originZ>>4)+(e.getKey()>>8),c);
+                samples.resolve((originX>>4)+(e.getKey()&255),(originZ>>4)+(e.getKey()>>8),c,world);
             for(Map.Entry<Integer,Section> entry:c.sections.entrySet()){
                 int base=(entry.getKey()*16-lo+1)*PLANE;Section sec=entry.getValue();
                 for(int k=0;k<4096;k++){

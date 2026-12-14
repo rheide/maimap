@@ -110,6 +110,10 @@ public class RendererTest {
         JsonObject sprite=parse("{\"variants\":{\"0\":[[4,1,[],[],true,null,null,[[0.5,0.5,0.5],[[0,0],[1,0],[1,1],[0,1]]]] ]}}");
         if(!ArchiveCatalog.isBillboard(sprite))throw new AssertionError("Centered sprite not recognized");
         JsonArray face=sprite.getAsJsonObject("variants").getAsJsonArray("0").get(0).getAsJsonArray();
+        JsonArray frozen=JsonParser.parseString("[4,2,[[0,0,0.5],[1,0,0.5],[1,1,0.5],[0,1,0.5]],[]]").getAsJsonArray();
+        if(!ArchiveCatalog.sameSprite(face,frozen))throw new AssertionError("Lost camera-facing sprite");
+        frozen.get(2).getAsJsonArray().get(1).getAsJsonArray().set(0,new JsonPrimitive(2));
+        if(ArchiveCatalog.sameSprite(face,frozen))throw new AssertionError("Incompatible geometry merged");
         face.get(7).getAsJsonArray().get(0).getAsJsonArray().set(0,new JsonPrimitive(3));
         if(ArchiveCatalog.isBillboard(sprite))throw new AssertionError("Position-specific sprite generalized");
         face.remove(7);

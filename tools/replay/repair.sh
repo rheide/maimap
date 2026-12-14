@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run next to an isolated Forge renderer. Keep the web server out of this trust boundary.
 set -euo pipefail
-if (( $# != 6 )); then
-    echo "Usage: $0 BUILD DATABASE WORLD PRIVATE_GAME STAGING RENDERED" >&2
+if (( $# != 6 && $# != 9 )); then
+    echo "Usage: $0 BUILD DATABASE WORLD PRIVATE_GAME STAGING RENDERED [X Z RADIUS]" >&2
     exit 2
 fi
 build="$(realpath "$1")"
@@ -21,9 +21,19 @@ echo "Audit files in $work"
 run_tool(){
     java -XX:ActiveProcessorCount=1 -Xmx768m -cp "$build:$build/maimap-engine.jar" "local.maimap.engine.$1" "${@:2}"
 }
-run_tool RepairPlan "$db" "$world" "$work/queue" | tee "$work/report"
+if (( $# == 9 )); then
+    run_tool AreaPlan "$world" "$7" "$8" "$9" "$work/queue" | tee "$work/report"
+else
+    run_tool RepairPlan "$db" "$world" "$work/queue" | tee "$work/report"
+fi
 [[ -s "$work/queue" ]] || exit 0
+start=0
+if [[ -f "$capture/replay.log" ]]; then start=$(wc -c < "$capture/replay.log"); fi
 cp "$work/queue" "$work/request"
 mv "$work/request" "$capture/replay.txt"
 while [[ -e "$capture/replay.txt" || -e "$capture/active.txt" ]]; do sleep 2; done
-run_tool PublishReplay "$world" "$work/queue" "$stage" "$dest"
+tail -c "+$((start+1))" "$capture/replay.log" > "$work/results"
+grep -qx done "$work/results" || { echo "Incomplete replay" >&2; exit 1; }
+grep -E '^(missing|failed|renderer|load-error|error) ' "$work/results" > "$work/issues" || true
+if [[ -s "$work/issues" ]]; then echo "Review $work/issues for partial or failed captures" >&2; fi
+run_tool PublishReplay "$world" "$work/queue" "$stage" "$dest" "$work/results"

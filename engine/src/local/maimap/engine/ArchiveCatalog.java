@@ -16,6 +16,7 @@ final class ArchiveCatalog {
     final Models models;
     final JsonObject catalog;
     final Map<String,Models.Material> billboards=new HashMap<>();
+    final Map<Integer,Integer> spriteAliases=new HashMap<>();
     final Set<Integer> registryIds=new HashSet<>();
     final Set<Integer> unresolved=new HashSet<>();
     final Map<String,Models.Material> known=new HashMap<>();
@@ -26,7 +27,9 @@ final class ArchiveCatalog {
     int rows,images;
     ArchiveCatalog(Path site,JsonObject catalog,WorldSource world,Models m,Connection db)throws Exception{
         this.site=site;this.world=world;this.catalog=catalog;this.db=db;models=m;
-        Set<String> seenCaptures=new HashSet<>();
+        Set<String> conflicts=new HashSet<>();
+        Map<String,JsonArray> sprites=new HashMap<>(),fixed=new HashMap<>();
+        Map<String,Integer> fixedIds=new HashMap<>();
         for(JsonElement page:catalog.getAsJsonArray("pages")){
             byte[] raw=unzip(Files.readAllBytes(site.resolve(page.getAsString())));
             int n=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).getInt();
@@ -38,9 +41,18 @@ final class ArchiveCatalog {
                 metadata.add(r.has("meta")?r.get("meta").getAsInt():0);names.add(name);kinds.add(kind);m.rows.add(null);
                 if(kind.equals("captured")&&!"forge-registry".equals(str(r,"source",""))){
                     String key=name+"#"+metadata.get(i);
-                    // Never generalize a placement when different captures exist.
-                    if(!seenCaptures.add(key))billboards.remove(key);
-                    else if(isBillboard(r))billboards.put(key,new Models.Material(i,kind));
+                    // A replay can freeze a camera-facing sprite at the test
+                    // camera angle. Only reconcile it with an independently
+                    // proven billboard of the same registry state and shape.
+                    if(!conflicts.contains(key)){
+                        JsonArray q=singleQuad(r);
+                        if(isBillboard(r)){
+                            if(sprites.put(key,q)!=null)conflicts.add(key);
+                            billboards.put(key,new Models.Material(i,kind));
+                        }else if(q==null||!"forge".equals(str(r,"source",""))||fixed.put(key,q)!=null)
+                            conflicts.add(key);
+                        else fixedIds.put(key,i);
+                    }
                     if("forge".equals(str(r,"source","")))
                         m.materialIds.put(hex(hash(bytes(JSON.toJson(r)))),i);
                 }
@@ -57,7 +69,12 @@ final class ArchiveCatalog {
         }
         billboards.entrySet().removeIf(e->{
             Models.Material fallback=known.get(e.getKey());
-            return fallback==null||!unresolved.contains(fallback.id);
+            String key=e.getKey();
+            if(fallback==null||!unresolved.contains(fallback.id)||conflicts.contains(key))return true;
+            if(!fixed.containsKey(key))return false;
+            if(!sameSprite(sprites.get(key),fixed.get(key)))return true;
+            spriteAliases.put(fixedIds.get(key),e.getValue().id);
+            return false;
         });
         known.putAll(billboards);
         rows=names.size();
@@ -73,14 +90,39 @@ final class ArchiveCatalog {
         }
         m.published=this;
     }
+    static JsonArray singleQuad(JsonObject row){
+        if(!row.has("variants"))return null;
+        JsonObject v=row.getAsJsonObject("variants");
+        if(v.size()!=1||!v.has("0"))return null;
+        JsonArray faces=v.getAsJsonArray("0");
+        return faces.size()==1?faces.get(0).getAsJsonArray():null;
+    }
+    static boolean sameSprite(JsonArray dynamic,JsonArray fixed){
+        if(fixed.size()<4||!dynamic.get(3).equals(fixed.get(3)))return false;
+        JsonArray uv=dynamic.get(7).getAsJsonArray().get(1).getAsJsonArray();
+        JsonArray xyz=fixed.get(2).getAsJsonArray();
+        if(xyz.size()!=4)return false;
+        double[] center=new double[3];
+        for(int i=0;i<4;i++){
+            JsonArray v=xyz.get(i).getAsJsonArray();
+            for(int a=0;a<3;a++)center[a]+=v.get(a).getAsDouble()*.25;
+            for(int j=0;j<i;j++)
+                if(Math.abs(distance(uv,i,j,2)-distance(xyz,i,j,3))>.002)return false;
+        }
+        for(double c:center)if(Math.abs(c-.5)>.001)return false;
+        return true;
+    }
+    static double distance(JsonArray points,int i,int j,int axes){
+        double length=0;
+        for(int a=0;a<axes;a++){
+            double d=points.get(i).getAsJsonArray().get(a).getAsDouble()-points.get(j).getAsJsonArray().get(a).getAsDouble();
+            length+=d*d;
+        }
+        return Math.sqrt(length);
+    }
     static boolean isBillboard(JsonObject row){
-        if(!row.has("variants"))return false;
-        JsonObject variants=row.getAsJsonObject("variants");
-        if(variants.size()!=1||!variants.has("0"))return false;
-        JsonArray faces=variants.getAsJsonArray("0");
-        if(faces.size()!=1)return false;
-        JsonArray q=faces.get(0).getAsJsonArray();
-        if(q.size()<8||!q.get(7).isJsonArray())return false;
+        JsonArray q=singleQuad(row);
+        if(q==null||q.size()<8||!q.get(7).isJsonArray())return false;
         JsonArray sprite=q.get(7).getAsJsonArray();
         if(sprite.size()!=2||sprite.get(1).getAsJsonArray().size()!=4)return false;
         JsonArray center=sprite.get(0).getAsJsonArray();
@@ -107,29 +149,69 @@ final class ArchiveCatalog {
     }
     // MC01 stores [rows,sharedShapes] followed by binary lighting. Splice into
     // the first array without expanding historic captures into a second object graph.
-    static byte[] append(byte[] old,List<JsonObject> added)throws IOException{
-        byte[] extra=bytes(JSON.toJson(added));
-        try(InputStream in=new BufferedInputStream(new GZIPInputStream(new ByteArrayInputStream(old)))){
-            byte[] head=new byte[8];new DataInputStream(in).readFully(head);
-            if(head[0]!='M'||head[1]!='C'||head[2]!='0'||head[3]!='1')throw new IOException("Unsupported material archive");
-            ByteBuffer b=ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN);
-            b.putInt(4,b.getInt(4)+extra.length-1);
-            ByteArrayOutputStream result=new ByteArrayOutputStream();
-            try(OutputStream out=new BufferedOutputStream(new GZIPOutputStream(result))){
-                out.write(head);int depth=0,c;boolean quote=false;
-                while(true){
-                    c=in.read();if(c<0)throw new EOFException();
-                    if(quote&&c=='\\'){out.write(c);out.write(in.read());continue;}
-                    if(c=='"')quote=!quote;
-                    if(!quote&&c=='[')depth++;
-                    if(!quote&&c==']'&&--depth==1)break;
-                    out.write(c);
-                }
-                out.write(',');out.write(extra,1,extra.length-1);
-                byte[] buf=new byte[65536];int n;
-                while((n=in.read(buf))!=-1)out.write(buf,0,n);
+    // RFC 1952 streams can contain consecutive gzip members. Keep the MC01
+    // header, immutable rows and trailing geometry separately compressed so a
+    // bulk repair need not reinflate and recompress every prior model per batch.
+    // Only offsets and a content digest persist in memory. A rollback or a
+    // different input automatically rebuilds the offsets.
+    final Splice splice=new Splice();
+    static final class Splice {
+        private byte[] digest,header;
+        private int rowsAt,tailAt;
+        byte[] append(byte[] old,List<JsonObject> added)throws IOException{
+            if(added.isEmpty())return old;
+            if(header==null||!Arrays.equals(hash(old),digest))index(old);
+            byte[] extra=bytes(JSON.toJson(added));
+            byte[] next=header.clone();
+            ByteBuffer b=ByteBuffer.wrap(next).order(ByteOrder.LITTLE_ENDIAN);
+            b.putInt(4,Math.addExact(b.getInt(4),extra.length-1));
+            extra[0]=',';
+            ByteArrayOutputStream out=new ByteArrayOutputStream(old.length);
+            out.write(gzip(next));
+            int start=out.size();
+            if(prefix==null)out.write(old,rowsAt,tailAt-rowsAt);
+            else out.write(prefix);
+            try(GZIPOutputStream zip=new GZIPOutputStream(out)){
+                zip.write(extra,0,extra.length-1);
             }
-            return result.toByteArray();
+            int tail=out.size();
+            if(prefix==null)out.write(old,tailAt,old.length-tailAt);
+            else out.write(suffix);
+            byte[] result=out.toByteArray();
+            header=next;rowsAt=start;tailAt=tail;digest=hash(result);
+            prefix=suffix=null;
+            return result;
+        }
+        private byte[] prefix,suffix;
+        private void index(byte[] old)throws IOException{
+            digest=null;
+            try(InputStream in=new GZIPInputStream(new ByteArrayInputStream(old),65536)){
+                byte[] head=new byte[8];new DataInputStream(in).readFully(head);
+                if(head[0]!='M'||head[1]!='C'||head[2]!='0'||head[3]!='1')throw new IOException("Unsupported material archive");
+                ByteArrayOutputStream rows=new ByteArrayOutputStream(old.length),tail=new ByteArrayOutputStream();
+                try(GZIPOutputStream body=new GZIPOutputStream(rows,65536);
+                    GZIPOutputStream rest=new GZIPOutputStream(tail,65536)){
+                    byte[] buf=new byte[65536];int depth=0,n;
+                    boolean quote=false,escape=false,found=false;
+                    while((n=in.read(buf))!=-1){
+                        if(found){rest.write(buf,0,n);continue;}
+                        int i=0;
+                        for(;i<n;i++){
+                            int c=buf[i];
+                            if(escape){escape=false;continue;}
+                            if(quote&&c==92){escape=true;continue;}
+                            if(c=='"')quote=!quote;
+                            if(quote)continue;
+                            if(c=='[')depth++;
+                            if(c==']'&&--depth==1){found=true;break;}
+                        }
+                        body.write(buf,0,i);
+                        if(found)rest.write(buf,i,n-i);
+                    }
+                    if(!found)throw new EOFException("Missing end of material array");
+                }
+                header=head;prefix=rows.toByteArray();suffix=tail.toByteArray();
+            }
         }
     }
     void flush()throws Exception{
@@ -152,7 +234,7 @@ final class ArchiveCatalog {
         JsonArray refs;byte[] archive;
         try(Statement s=db.createStatement();ResultSet rs=s.executeQuery("SELECT materials,images FROM catalog WHERE id=1")){
             rs.next();refs=JsonParser.parseString(rs.getString(2)).getAsJsonArray();
-            archive=append(rs.getBytes(1),models.rows.subList(rows,models.rows.size()));
+            archive=splice.append(rs.getBytes(1),models.rows.subList(rows,models.rows.size()));
         }
         if(!catalog.has("pngPages"))catalog.add("pngPages",new JsonArray());
         for(int i=images;i<models.images.size();){

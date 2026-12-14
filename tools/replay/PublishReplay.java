@@ -28,13 +28,23 @@ public final class PublishReplay {
     static void signal(Path marker)throws IOException{
         try{Files.createFile(marker);}catch(FileAlreadyExistsException ignored){}
     }
+    static boolean matches(WorldSource.Legacy world,WorldSource.Chunk c,int p,JsonArray row){
+        if(c==null||row==null||p<0||p>65535)return false;
+        WorldSource.Section s=c.sections.get(p>>12);
+        WorldSource.State state=s==null?null:s.blocks[p&4095];
+        return state!=null&&row.get(1).getAsString().equals(world.registryNames.get(state))&&
+               row.get(2).getAsString().equals(state.props.get("meta"));
+    }
     public static void main(String[] args)throws Exception{
-        if(args.length!=4)throw new IllegalArgumentException("Expected WORLD QUEUE STAGING RENDERED");
+        if(args.length!=4&&args.length!=5)throw new IllegalArgumentException("Expected WORLD QUEUE STAGING RENDERED [RESULTS]");
         WorldSource.Legacy world=(WorldSource.Legacy)WorldSource.open(Paths.get(args[0]));
         Path stage=Paths.get(args[2]).toRealPath(),dest=Paths.get(args[3]).toRealPath();
         if(Files.isSameFile(stage,dest))throw new IOException("Use separate staging");
         Path ready=Files.createDirectories(dest.resolve("ready"));
-        int accepted=0,skipped=0,changed=0;
+        int accepted=0,skipped=0,changed=0,supports=0;
+        SupportProof proof=new SupportProof(world,stage);
+        if(args.length==5)proof.observations(Paths.get(args[4]));
+        boolean rerender=Boolean.getBoolean("maimap.areaRender");
         try(BufferedReader queue=Files.newBufferedReader(Paths.get(args[1]))){
             for(String line;(line=queue.readLine())!=null;){
                 String[] fields=line.split(" ");
@@ -46,39 +56,40 @@ public final class PublishReplay {
                 if(fresh.isEmpty()){skipped+=fields.length-2;continue;}
                 WorldSource.Chunk c=world.read(x,z);
                 if(c==null){skipped+=fields.length-2;continue;}
+                proof.current=fresh;
                 Map<Integer,JsonArray> rows=read(file);
                 boolean dirty=false;
                 for(int i=2;i<fields.length;i++){
                     int p=Integer.parseInt(fields[i]);
-                    WorldSource.Section s=c.sections.get(p>>12);
-                    WorldSource.State state=s==null?null:s.blocks[p&4095];
                     JsonArray row=fresh.get(p);
-                    if(row==null||state==null||!row.get(1).getAsString().equals(world.registryNames.get(state))||
-                       !row.get(2).getAsString().equals(state.props.get("meta"))){skipped++;continue;}
+                    if(!matches(world,c,p,row)){skipped++;continue;}
                     JsonArray faces=row.get(3).getAsJsonArray();
-                    if(faces.size()==0||faces.size()>4096){skipped++;continue;}
+                    boolean blank=faces.size()==0;
+                    if(faces.size()>4096||blank&&!proof.invisible(x,z,p,row)&&!proof.linked(x,z,p,row.get(1).getAsString())){skipped++;continue;}
                     if(row.equals(rows.get(p)))continue;
                     for(JsonElement e:faces){
                         String png=e.getAsJsonArray().get(1).getAsString();
                         if(!png.matches("[a-zA-Z0-9_-]+[.]png"))throw new IOException("Unsafe sprite path");
                         if(!Files.exists(dest.resolve(png)))write(dest.resolve(png),Files.readAllBytes(stage.resolve(png)));
                     }
+                    if(blank)supports++;
                     rows.put(p,row);dirty=true;accepted++;
                 }
                 if(!dirty)continue;
                 ByteArrayOutputStream bytes=new ByteArrayOutputStream();
                 try(Writer out=new OutputStreamWriter(new GZIPOutputStream(bytes),"UTF-8")){JSON.toJson(rows.values(),out);}
-                signal(pending);
-                write(file,bytes.toByteArray());signal(ready.resolve(key));Files.delete(pending);
+                if(!rerender)signal(pending);
+                write(file,bytes.toByteArray());
+                if(!rerender){signal(ready.resolve(key));Files.delete(pending);}
                 if(++changed%128==0){
                     System.out.println("Submitted "+changed+" chunks");
-                    while(true){
+                    while(!rerender){
                         try(DirectoryStream<Path> dir=Files.newDirectoryStream(ready)){if(!dir.iterator().hasNext())break;}
                         Thread.sleep(1000);
                     }
                 }
             }
         }
-        System.out.println("Changed "+accepted+" placements in "+changed+" chunks, skipped "+skipped);
+        System.out.println("Changed "+accepted+" placements in "+changed+" chunks, verified supports "+supports+", skipped "+skipped);
     }
 }
