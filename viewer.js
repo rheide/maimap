@@ -120,6 +120,20 @@ out vec3 tex;out vec3 color;out vec4 lightPos, oldLightPos;out float alpha;
 void main(){
 vec3 p=pos+instanceOffset;float side=face;
 joinInfo=ivec2(joinData.x,joinData.y+packedMask);tex=vec3(uv,layer);color=tint;alpha=opacity;
+// Instanced rectangle: four unit corners share two endpoints, a layer
+// and lighting. The texture coordinates remain in world space.
+if(face>=8.){
+    side=face-8.;
+    p=instanceOffset;
+    if(side<2.){
+        if(pos.x>0.)p.y=uv.x;
+        if(pos.y>0.)p.z=uv.y;
+    }else{
+        if(pos.x>0.)p.x=uv.x;
+        if(pos.y>0.){if(side<4.)p.z=uv.y;else p.y=uv.y;}
+    }
+    tex.xy=vec2(side<2.?p.z:p.x,side==2.||side==3.?p.z:-p.y);
+}
 if(useTemplates){
     int i=int(placement.w)*16+gl_VertexID*4;
     vec4 a=readVertex(i),b=readVertex(i+1),c=readVertex(i+2),d=readVertex(i+3);
@@ -322,25 +336,6 @@ function streamRegions(selected){
         if(part.length<2)continue;
         const path='batch/regions/'+part.map(g=>g.name.slice(7,71)).join('-');
         part.forEach((g,n)=>g.batch=path+'#'+n);
-    }
-}
-// Keep a small number of immutable grid batches ahead of the workers.
-// Skip full-detail and structure data until a worker confirms it is needed.
-async function warmGrids(selected,step,key){
-    await Promise.resolve();
-    const seen=new Set();
-    for(const {tile} of selected){
-        if(moving||loadingKey!==key||seen.size>=16)return;
-        try{
-            await loadRegion(tile);
-            if(moving||loadingKey!==key)return;
-            const file=tile.files[step];
-            if(typeof file!=='string'||!file.startsWith('batch/'))continue;
-            const url=new URL(file,document.baseURI).href.split('#')[0];
-            if(seen.has(url))continue;
-            seen.add(url);
-            await readPack(url);
-        }catch{return} // Normal tile loads handle retries and errors.
     }
 }
 function loadRegion(tile){
@@ -652,7 +647,7 @@ function appearance(m,f,aux,catalog,overviewFace=true){
 
 // Coordinates follow Minecraft X east, Y up, Z south. UVs repeat once per block.
 function makeMesh(rows,preview=false,catalog=data){return uploadMesh(packMesh(rows,preview,catalog))}
-function packMesh(rows,preview,catalog,template=false){
+function packMesh(rows,preview,catalog,template=false,rectangles=false){
     // World positions and UVs keep their float precision. Texture IDs, masks
     // and lighting use the same integer domains as the stored map.
     const compact=!template&&catalog.images.length<32767;
@@ -686,6 +681,7 @@ function packMesh(rows,preview,catalog,template=false){
         used(){return this.bytes.subarray(0,this.length/13*stride)}
     }
     const opaque=new Vertices(template?16:Math.min(65536,Math.max(1024,rows.length*4))),transparent=new Vertices(template?4:64),centers=[],instances=new Map();
+    const rect=compact&&rectangles?new Vertices(Math.min(32768,rows.length)):null,rectRanges=[];
     let mat,aux,m,faceTextures, appearanceCache=new Map();
     function quad(points,f,uv,layerOpacity,vertexTint,lit,ox=0,oy=0,oz=0,sx=1,sy=1,sz=1,light=null,offset=0){
         const key=(mat*65536+aux)*8+f;
@@ -707,6 +703,17 @@ function packMesh(rows,preview,catalog,template=false){
     const planes=[[[0,0,0],[0,1,0],[0,1,1],[0,0,1]],[[0,0,0],[1,0,0],[1,0,1],[0,0,1]],
                   [[0,0,0],[1,0,0],[1,1,0],[0,1,0]]];
     function face(x,y,z,X,Y,Z,f){
+        if(rect){
+            const key=(mat*65536+aux)*8+f;
+            let surface=appearanceCache.get(key);
+            if(!surface){surface=appearance(m,f,aux,catalog,faceTextures===null);appearanceCache.set(key,surface)}
+            const [tex,tint,alpha]=surface;
+            if(alpha===1){
+                rect.vertex(f===0?X:x,f===2?Y:y,f===4?Z:z,f<2?Y:X,f<4?Z:Y,
+                    Math.max(0,faceTextures?.[f]??tex),tint,f+8,1,m.ctm??-1,aux);
+                return;
+            }
+        }
         quad(planes[f>>1],f,null,undefined,null,null,f===0?X:x,f===2?Y:y,f===4?Z:z,X-x,Y-y,Z-z);
     }
     const buckets=new Map(),ranges=[];
@@ -716,7 +723,7 @@ function packMesh(rows,preview,catalog,template=false){
         buckets.get(key).push(row);
     }
     for(const batch of buckets.values()){
-        const start=opaque.length/13;
+        const start=opaque.length/13,firstRect=rect?rect.length/13:0;
         let xmin=Infinity,ymin=Infinity,zmin=Infinity,xmax=-Infinity,ymax=-Infinity,zmax=-Infinity;
         for(const [x,y,z,f,w,h,material,extra] of batch){
         xmin=Math.min(xmin,x);ymin=Math.min(ymin,y);zmin=Math.min(zmin,z);
@@ -796,8 +803,12 @@ function packMesh(rows,preview,catalog,template=false){
         }
     }
         const count=opaque.length/13-start;
-        if(count)ranges.push({start,count,center:[(xmin+xmax)/2,(ymin+ymax)/2,(zmin+zmax)/2],
-            radius:[(xmax-xmin)/2+2,(ymax-ymin)/2+2,(zmax-zmin)/2+2]});
+        const rectCount=rect?rect.length/13-firstRect:0;
+        if(!count&&!rectCount)continue;
+        const bounds={center:[(xmin+xmax)/2,(ymin+ymax)/2,(zmin+zmax)/2],
+            radius:[(xmax-xmin)/2+2,(ymax-ymin)/2+2,(zmax-zmin)/2+2]};
+        if(count)ranges.push({start,count,...bounds});
+        if(rectCount)rectRanges.push({start:firstRect,count:rectCount,...bounds});
     }
     const countOpaque=opaque.length/13, groups=[];
     for(const [key,offsets] of instances){
@@ -820,7 +831,7 @@ function packMesh(rows,preview,catalog,template=false){
     const solids=opaque.used(),blends=transparent.used(),bytes=new Uint8Array(solids.length+blends.length);
     bytes.set(solids);bytes.set(blends,solids.length);
     const all=compact?bytes:new Float32Array(bytes.buffer);
-    return {groups,all,compact,centers:new Float32Array(centers),ranges,countOpaque,transparentStart:opaque.length/13};
+    return {rect:rect?.used().slice(),rectRanges,groups,all,compact,centers:new Float32Array(centers),ranges,countOpaque,transparentStart:opaque.length/13};
 }
 async function uploadTile(pack,obsolete){
     const gpu=gl.createBuffer(),bytes=new Uint8Array(pack.all.buffer,pack.all.byteOffset,pack.all.byteLength);
@@ -853,11 +864,42 @@ function reserveQuadElements(count){
     quadElements??=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,quadElements);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
 }
-function uploadMesh({groups,all,compact,centers,ranges,countOpaque,transparentStart},readyBuffer){
-    for(const group of groups){
-        group.buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,group.buf);
-        gl.bufferData(gl.ARRAY_BUFFER,group.offsets,gl.STATIC_DRAW);delete group.offsets;
+let unitQuad;
+// Bind a run of rectangles in the same 32-byte layout as a compact
+// vertex. Instance offset supplies the origin, UV the two far endpoints.
+function rectangleOffset(first){
+    const base=32*first;
+    gl.vertexAttribPointer(7,3,gl.FLOAT,false,32,base);
+    gl.vertexAttribPointer(1,2,gl.FLOAT,false,32,base+12);
+    gl.vertexAttribPointer(2,1,gl.UNSIGNED_SHORT,false,32,base+20);
+    gl.vertexAttribPointer(3,3,gl.UNSIGNED_BYTE,true,32,base+22);
+    gl.vertexAttribPointer(4,1,gl.BYTE,false,32,base+25);
+    gl.vertexAttribPointer(5,1,gl.UNSIGNED_SHORT,true,32,base+26);
+    gl.vertexAttribPointer(6,1,gl.SHORT,false,32,base+28);
+    gl.vertexAttribPointer(9,1,gl.UNSIGNED_SHORT,false,32,base+30);
+}
+function uploadRectangles(rect,rectRanges){
+    if(!rect?.length)return {};
+    const rectVao=gl.createVertexArray(),rectBuffer=gl.createBuffer();
+    gl.bindVertexArray(rectVao);
+    if(!unitQuad){
+        unitQuad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,unitQuad);
+        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,1,1,0,1]),gl.STATIC_DRAW);
     }
+    gl.bindBuffer(gl.ARRAY_BUFFER,unitQuad);
+    gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,rectBuffer);gl.bufferData(gl.ARRAY_BUFFER,rect,gl.STATIC_DRAW);
+    for(const i of [1,2,3,4,5,6,7,9]){
+        gl.enableVertexAttribArray(i);gl.vertexAttribDivisor(i,1);
+    }
+    rectangleOffset(0);
+    return {rectBuffer,rectVao,rectRanges,rectFirst:0,rectCount:rect.length/32};
+}
+function uploadMesh({rect,rectRanges,groups,all,compact,centers,ranges,countOpaque,transparentStart},readyBuffer){
+    const gpuGroups=groups.map(({offsets,...group})=>{
+        group.buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,group.buf);
+        gl.bufferData(gl.ARRAY_BUFFER,offsets,gl.STATIC_DRAW);return group;
+    });
     const vao=gl.createVertexArray();gl.bindVertexArray(vao);reserveQuadElements(Math.max(1,transparentStart/4));
     const vbo=readyBuffer??gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
     if(!readyBuffer)gl.bufferData(gl.ARRAY_BUFFER,all,gl.STATIC_DRAW);
@@ -870,7 +912,7 @@ function uploadMesh({groups,all,compact,centers,ranges,countOpaque,transparentSt
     if(compact){
         gl.enableVertexAttribArray(9);gl.vertexAttribPointer(9,1,gl.UNSIGNED_SHORT,false,32,30);
     }
-    return {vao,vbo,ranges,opaque:countOpaque,transparentStart,groups,centers,ebo:gl.createBuffer(),sunDirty:true};
+    return {...uploadRectangles(rect,rectRanges),vao,vbo,ranges,opaque:countOpaque,transparentStart,groups:gpuGroups,centers,ebo:gl.createBuffer(),sunDirty:true};
 }
 function inView(range,projection){
     for(let axis=0;axis<3;axis++){
@@ -932,6 +974,18 @@ function drawSolid(mesh,projection){
         return;
     }
     if(mesh.table){drawOverview(mesh,false);return}
+    if(mesh.rectVao){
+        gl.bindVertexArray(mesh.rectVao);
+        const draw=(first,count)=>{
+            if(mesh.rectFirst!==first){
+                gl.bindBuffer(gl.ARRAY_BUFFER,mesh.rectBuffer);
+                rectangleOffset(first);mesh.rectFirst=first;
+            }
+            gl.drawArraysInstanced(gl.TRIANGLE_FAN,0,4,count);
+        };
+        if(projection)visibleRuns(mesh.rectRanges,projection,draw);else draw(0,mesh.rectCount);
+        gl.bindVertexArray(mesh.vao);
+    }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,quadElements);
     gl.disableVertexAttribArray(7);gl.vertexAttrib3f(7,0,0,0);if(!projection)gl.drawElements(gl.TRIANGLES,mesh.opaque/4*6,gl.UNSIGNED_INT,0);
     else visibleRuns(mesh.ranges,projection,(first,count)=>gl.drawElements(gl.TRIANGLES,count/4*6,gl.UNSIGNED_INT,first*6));
@@ -966,6 +1020,7 @@ function releaseMesh(mesh){
     if(!mesh||mesh.parts)return;
     if(mesh.table)gl.deleteTexture(mesh.table);
     for(const rail of mesh.rails??[])gl.deleteBuffer(rail.buffer);
+    if(mesh.rectVao){gl.deleteVertexArray(mesh.rectVao);gl.deleteBuffer(mesh.rectBuffer)}
     gl.deleteVertexArray(mesh.vao);gl.deleteBuffer(mesh.vbo);gl.deleteBuffer(mesh.ebo);
     mesh.groups.forEach(g=>gl.deleteBuffer(g.buf));
 }
@@ -1825,12 +1880,207 @@ function districtWorker(){
             let local=catalog;
             if(step>1&&catalog.files&&!catalog.compactMobile)local=await gridCatalog(merged);
             else await loadMaterials(merged);
-            const packed=packMesh(step===1||tile.layered?mergeSlabs(merged,local):merged,false,local);
-            packed.rails=rails;self.postMessage(packed,[...rails.map(r=>r.transforms.buffer),packed.all.buffer,packed.centers.buffer,...packed.groups.map(g=>g.offsets.buffer)]);
+            const packed=packMesh(step===1||tile.layered?mergeSlabs(merged,local):merged,false,local,false,!catalog.compactMobile);
+            packed.rails=rails;self.postMessage(packed,[...(packed.rect?[packed.rect.buffer]:[]),...rails.map(r=>r.transforms.buffer),packed.all.buffer,packed.centers.buffer,...packed.groups.map(g=>g.offsets.buffer)]);
         }catch(error){self.postMessage({error:String(error)})}
         finally{if(catalog.compactMobile&&catalog.files)catalog.materials=[]}
     };
 }
+// The persistent cache is optional. Both GPU programs and the original
+// tile inputs must agree before a mesh can be reused after a reload.
+// Bump meshFormat whenever the vertex layout or meshing semantics change.
+const meshLimit=128*1024*1024,meshFormat=1;
+let meshWriter,meshKeys,meshReady;
+let meshDB,meshCatalog,meshCatalogHash,meshPending=0;
+function meshDigest(value){
+    return crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))
+        .then(hash=>Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join(''));
+}
+function connectMeshes(done){
+    if(compactMobile||!data.regions||!globalThis.crypto?.subtle||
+       mapParams().get('meshCache')==='0')return done();
+    try{
+        const req=indexedDB.open('MaiMap-meshes',1);
+        req.onerror=req.onblocked=()=>done();
+        req.onupgradeneeded=()=>{
+            const db=req.result;
+            db.createObjectStore('tiles');
+            db.createObjectStore('queue',{autoIncrement:true});
+            db.createObjectStore('budget');
+        };
+        req.onsuccess=()=>{
+            meshDB=req.result;
+            meshDB.onversionchange=()=>{meshDB.close();meshDB=null;meshKeys=null};
+            // Avoid a separate read transaction for every miss on a fresh map.
+            const keys=meshDB.transaction('tiles').objectStore('tiles').getAllKeys();
+            keys.onsuccess=()=>{meshKeys=new Set(keys.result);done()};
+            keys.onerror=()=>done();
+        };
+    }catch{done()} // Sandboxed and private contexts may disable storage.
+}
+async function meshKey(scene,inputs,step,autoGrid,catalog){
+    if(!meshDB||step<1||step>4||!catalog||coverageStep)return;
+    if(meshCatalog!==catalog){
+        meshCatalog=catalog;
+        meshCatalogHash=meshDigest(catalog);
+    }
+    // Regions are content-addressed. A live edit supplies a newer tile hash.
+    // Neighbor heights determine which boundary walls are exposed.
+    const versions=inputs.map(t=>[t.x,t.z,t.width,t.depth,t.liveVersion||data.regions[t.regionId]]);
+    if(versions.some(v=>!v[4]))return;
+    return meshDigest([meshFormat,await meshCatalogHash,scene.x,scene.z,step,autoGrid,versions]);
+}
+function storeMesh(key,bytes){
+    return new Promise((resolve,reject)=>{
+        const tx=meshDB.transaction(['tiles','queue','budget'],'readwrite',{durability:'relaxed'});
+        const removed=[];
+        tx.oncomplete=()=>{
+            for(const id of removed)meshKeys?.delete(id);
+            meshKeys?.add(key);
+            resolve();
+        };
+        tx.onabort=reject;
+        const tiles=tx.objectStore('tiles'),queue=tx.objectStore('queue'),budget=tx.objectStore('budget');
+        const exists=tiles.getKey(key);
+        exists.onsuccess=()=>{
+            if(exists.result)return;
+            const read=budget.get(0);
+            read.onsuccess=()=>{
+                let {total,count}=read.result??{total:0,count:0};
+                total+=bytes.byteLength;count++;
+                const fits=()=>total<=meshLimit&&count<=4096;
+                function save(){
+                    tiles.put(bytes,key);
+                    queue.add({key,size:bytes.byteLength});
+                    budget.put({total,count},0);
+                }
+                if(fits())return save();
+                const first=queue.openCursor();
+                first.onsuccess=()=>{
+                    const c=first.result;
+                    if(!c){tx.abort();return}
+                    removed.push(c.value.key);count--;total-=c.value.size;tiles.delete(c.value.key);c.delete();
+                    if(fits())save();else c.continue();
+                };
+            };
+        };
+    });
+}
+// Each word is either unchanged at the same attribute, a dictionary
+// reference, or a literal. Vertices and rectangle records are 8 words.
+function encodeMesh(arrays){
+    const length=arrays.reduce((n,a)=>n+a.byteLength,0);
+    const dst=new Uint8Array(4+length+Math.ceil(length/16));
+    const view=new DataView(dst.buffer);view.setUint32(0,length,true);
+    const table=new Uint32Array(16384),last=new Int32Array(16384).fill(-256);
+    const recent=new Uint32Array(8);
+    let p=4,index=0,flags;
+    for(const array of arrays){
+        const src=new Uint32Array(array.buffer,array.byteOffset,array.byteLength/4);
+        for(let j=0;j<src.length;j++,index++){
+            if(!(index&3))flags=p++;
+            const value=src[j],slot=index&7;
+            if(value===recent[slot])continue;
+            recent[slot]=value;
+            const h=Math.imul(value,0x9e3779b1)>>>18;
+            let type;
+            if(value===table[h]){
+                if(index-last[h]<256){type=1;dst[p++]=index-last[h]}
+                else{type=2;view.setUint16(p,h,true);p+=2}
+            }else{
+                type=3;
+                table[h]=value;
+                view.setUint32(p,value,true);p+=4;
+            }
+            last[h]=index;
+            dst[flags]|=type<<((index&3)*2);
+        }
+    }
+    return dst.buffer.slice(0,p);
+}
+function decodeMesh(bytes){
+    const view=new DataView(bytes),length=view.getUint32(0,true);
+    if(!length||length>64*1024*1024||length%4||bytes.byteLength<4+Math.ceil(length/16))throw Error('Invalid mesh');
+    const dst=new Uint32Array(length/4),table=new Uint32Array(16384);
+    let p=4,flags;
+    for(let i=0;i<dst.length;i++){
+        if(!(i&3))flags=view.getUint8(p++);
+        const type=flags&3;flags>>=2;
+        if(!type)dst[i]=i<8?0:dst[i-8];
+        else if(type===1)dst[i]=dst[i-view.getUint8(p++)];
+        else if(type===2){dst[i]=table[view.getUint16(p,true)];p+=2}
+        else{
+            const value=view.getUint32(p,true);p+=4;
+            dst[i]=table[Math.imul(value,0x9e3779b1)>>>18]=value;
+        }
+    }
+    if(p!==bytes.byteLength)throw Error('Invalid mesh data');
+    return dst.buffer;
+}
+
+function compressMesh(){
+    self.onmessage=({data:{key,pack,size}})=>{
+        try{
+            const {all,rect,centers,groups,rails,...meta}=pack;
+            const arrays=[all,rect,centers,...groups.map(g=>g.offsets),...rails.map(r=>r.transforms)];
+            meta.groups=groups.map(({offsets,...g})=>g);
+            meta.rails=rails.map(({transforms,...r})=>r);
+            meta.lengths=arrays.map(a=>a.byteLength);
+            const header=new TextEncoder().encode(JSON.stringify(meta));
+            const head=new Uint8Array(4+((header.byteLength+3)&~3));
+            new Uint32Array(head.buffer)[0]=header.byteLength;head.set(header,4);
+            if(header.byteLength>4*1024*1024)throw Error('Oversized mesh metadata');
+            const bytes=encodeMesh([head,...arrays]);
+            self.postMessage({key,bytes,size},[bytes]);
+        }catch{self.postMessage({size})}
+    };
+}
+function rememberMesh(key,pack){
+    if(!key||!meshDB||moving||!pack.compact||!pack.rect)return;
+    const size=pack.all.byteLength+pack.rect.byteLength+pack.centers.byteLength+
+        pack.groups.reduce((n,g)=>n+g.offsets.byteLength,0)+pack.rails.reduce((n,r)=>n+r.transforms.byteLength,0);
+    if(meshPending+size>32*1024*1024)return;
+    try{
+        if(!meshWriter){
+            const code=encodeMesh.toString()+';('+compressMesh.toString()+')()';
+            const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+            try{meshWriter=new Worker(url)}finally{URL.revokeObjectURL(url)}
+            meshWriter.onmessage=async({data:{key,bytes,size}})=>{
+                try{if(bytes&&meshDB)await storeMesh(key,bytes)}
+                catch{meshDB?.close();meshDB=null}finally{meshPending-=size}
+            };
+            meshWriter.onerror=()=>{meshWriter.terminate();meshDB?.close();meshDB=null};
+        }
+        // Upload finished. Transfer the disposable buffers, keeping sorting
+        // centers and culling bounds resident for camera changes.
+        meshWriter.postMessage({key,pack,size},[pack.rect.buffer,pack.all.buffer,
+            ...pack.groups.map(g=>g.offsets.buffer),...pack.rails.map(r=>r.transforms.buffer)]);
+        meshPending+=size;
+    }catch{}
+}
+async function readMesh(key){
+    if(!key||!meshDB||(meshKeys&&!meshKeys.has(key)))return;
+    try{
+        const bytes=await new Promise((resolve,reject)=>{
+            const q=meshDB.transaction('tiles').objectStore('tiles').get(key);
+            q.onsuccess=()=>resolve(q.result);q.onerror=reject;
+        });
+        if(!bytes){meshKeys?.delete(key);return}
+        const raw=decodeMesh(bytes);
+        const n=new Uint32Array(raw,0,1)[0],pack=JSON.parse(new TextDecoder().decode(new Uint8Array(raw,4,n)));
+        let p=4+((n+3)&~3),i=0;
+        function next(Type){
+            const length=pack.lengths[i++],a=new Type(raw,p,length/Type.BYTES_PER_ELEMENT);
+            p+=length;return a;
+        }
+        pack.all=next(Uint8Array);pack.rect=next(Uint8Array);pack.centers=next(Float32Array).slice();
+        for(const g of pack.groups)g.offsets=next(Float32Array);
+        for(const r of pack.rails)r.transforms=next(Float32Array);
+        if(p!==raw.byteLength||i!==pack.lengths.length)return;
+        return pack;
+    }catch{return}
+}
+
 const districtWorkers=[];
 let buildingTile;
 const tileMeshes=new Map();
@@ -1939,10 +2189,7 @@ async function loadDistrictTiles(scene,step){
     const selected=coverageStep?selectDistrictTiles(scene,step,0):selectDistrictTiles(scene,step);
     const key=step+':'+selected.map(t=>t.key).sort().join('/');
     if(key!==loadingKey && (loadingKey||key!==loadedKey)){
-        if(data.regions&&!compactMobile&&!moving){
-            streamRegions(selected);
-            if(step===2||step===4)warmGrids(selected,step,key);
-        }
+        if(data.regions&&!compactMobile&&!moving)streamRegions(selected);
         wantedTiles=selected;loadingKey=key;activeStep=step;showDistrictTiles();
     }
     if(buildingTile && (buildingTile.step!==step||buildingTile.autoGrid!==autoGrid||buildingTile.catalog!==data.catalogFiles)){
@@ -1953,10 +2200,12 @@ async function loadDistrictTiles(scene,step){
     }
     if(buildingTile)return buildingTile.promise;
     if(!loadingKey)return;
-    if(!districtWorkers.length){
-        const cores=navigator.hardwareConcurrency??2;
-        const count=compactMobile||cores<4||(navigator.deviceMemory??4)<4||!data.catalogFiles?1:
-            data.regions&&cores>=8&&(navigator.deviceMemory??4)>=8?4:2;
+    const cores=navigator.hardwareConcurrency??2;
+    const count=compactMobile||cores<4||(navigator.deviceMemory??4)<4||!data.catalogFiles?1:
+        data.regions&&cores>=8&&(navigator.deviceMemory??4)>=8?4:2;
+    // A fully cached view needs no meshing workers or model catalog copies.
+    function startWorkers(){
+        if(districtWorkers.length)return;
         const code=[originalMember,packReader,catalogBuffer,decode,appearance,packMesh,packOverview,stitch,districtWorker].map(f=>f.toString()).join('\n')+'\nlet readPack;districtWorker();';
         const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
         for(let i=0;i<count;i++){
@@ -1976,8 +2225,8 @@ async function loadDistrictTiles(scene,step){
     const task={step,autoGrid,catalog:data.catalogFiles,cancelled:false,pending:new Map()};
     buildingTile=task;
     const inFlight=new Set();
-    async function run(worker){
-        let region;
+    async function run(lane){
+        let region,worker;
         while(!task.cancelled){
             const missing=t=>!tileMeshes.has(t.key)&&!inFlight.has(t.key);
             // Finish a nearby region while its decoded neighbors are still hot.
@@ -1992,29 +2241,40 @@ async function loadDistrictTiles(scene,step){
             try{
                 const files=t=>t.wide?{[step]:new URL(t.files[step],document.baseURI).href}:({structure:t.files.structure&&new URL(t.files.structure,document.baseURI).href,1:new URL(t.files[1],document.baseURI).href,[step]:new URL(t.files[Math.abs(step)],document.baseURI).href});
                 const adjacent=tileNeighbors(scene,tile,step);
-                if(data.regions&&!tile.wide){
-                    await Promise.all([tile,...adjacent].map(loadRegion));
-                    if(task.cancelled||!wantedTiles.some(t=>t.key===key))continue;
-                }
-                const neighbors=adjacent.map(n=>({x:n.x,z:n.z,width:n.width,depth:n.depth,files:files(n)}));
-                const inputs=[{...tile,files:files(tile)},...neighbors];
-                if(data.regions&&!compactMobile&&step>1&&!tile.wide){
-                    await Promise.all(inputs.map(async t=>{t.grid=(await sharedGrid(t.files[step])).buffer}));
-                    if(task.cancelled||!wantedTiles.some(t=>t.key===key))continue;
-                }
-                const pack=await new Promise((resolve,reject)=>{
-                    task.pending.set(worker,resolve);
-                    worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
-                    worker.onerror=e=>reject(Error(e.message));
-                    worker.postMessage({tile:inputs[0],dx:tile.x-scene.x-(tile.section?.[0]??0),dz:tile.z-scene.z-(tile.section?.[1]??0),step,neighbors,autoGrid});
-                });
                 const obsolete=()=>task.cancelled||!wantedTiles.some(t=>t.key===key);
+                // Projected region and tile hashes suffice for a hit. No model,
+                // neighbor grid or region payload is needed until a miss.
+                const identifier=tile.wide?null:await meshKey(scene,[tile,...adjacent],step,autoGrid,task.catalog).catch(()=>null);
+                let pack=await readMesh(identifier);
                 if(obsolete())continue;
-                const bytes=pack.table?pack.table.byteLength/(pack.halfTable?2:1)+pack.placements.byteLength+2*pack.blended.byteLength+pack.points.byteLength:pack.all.byteLength+3*pack.centers.byteLength+pack.groups.reduce((n,g)=>n+g.offsets.byteLength,0);
+                const fresh=!pack;
+                if(fresh){
+                    if(data.regions&&!tile.wide){
+                        await Promise.all([tile,...adjacent].map(loadRegion));
+                        if(obsolete())continue;
+                    }
+                    const neighbors=adjacent.map(n=>({x:n.x,z:n.z,width:n.width,depth:n.depth,files:files(n)}));
+                    const inputs=[{...tile,files:files(tile)},...neighbors];
+                    if(data.regions&&!compactMobile&&step>1&&!tile.wide){
+                        await Promise.all(inputs.map(async t=>{t.grid=(await sharedGrid(t.files[step])).buffer}));
+                        if(obsolete())continue;
+                    }
+                    startWorkers();
+                    worker=districtWorkers[lane];
+                    pack=await new Promise((resolve,reject)=>{
+                        task.pending.set(worker,resolve);
+                        worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
+                        worker.onerror=e=>reject(Error(e.message));
+                        worker.postMessage({tile:inputs[0],dx:tile.x-scene.x-(tile.section?.[0]??0),dz:tile.z-scene.z-(tile.section?.[1]??0),step,neighbors,autoGrid});
+                    });
+                }
+                if(obsolete())continue;
+                const bytes=pack.table?pack.table.byteLength/(pack.halfTable?2:1)+pack.placements.byteLength+2*pack.blended.byteLength+pack.points.byteLength:(pack.rect?.byteLength??0)+pack.all.byteLength+3*pack.centers.byteLength+pack.groups.reduce((n,g)=>n+g.offsets.byteLength,0);
                 const part=pack.table?uploadOverview(pack):await uploadTile(pack,obsolete);
                 if(!part)continue;
                 if(obsolete()){releaseMesh(part);continue}
                 part.rails=uploadRails(pack.rails??[]);
+                if(fresh&&identifier)rememberMesh(identifier,pack);
                 Object.assign(part,{tile,key,bytes:bytes+part.rails.reduce((n,g)=>n+48*g.count,0),bounds:tileBounds(tile,scene)});
                 tileMeshes.set(key,part);tileBytes+=part.bytes;
                 if(!mesh?.parts?.length||moving||performance.now()-lastTilePaint>=paintInterval())showDistrictTiles();
@@ -2023,7 +2283,7 @@ async function loadDistrictTiles(scene,step){
     }
     task.promise=(async()=>{
         do{
-            const results=await Promise.allSettled(districtWorkers.map(run));
+            const results=await Promise.allSettled(Array.from({length:count},(_,lane)=>run(lane)));
             if(task.cancelled)return;
             const failed=results.find(r=>r.status==='rejected');if(failed)throw failed.reason;
         }while(wantedTiles.some(t=>!tileMeshes.has(t.key)));
@@ -2061,7 +2321,17 @@ async function loadScene(keepCamera=false){
     // Live desktop grids can load directly, without a second terrain pass.
     // Keep progressive coverage at closer zooms and on memory-limited devices.
     const previewBelow=compactMobile?8:(data.regions?2:4);
-    if(!mesh&&data.packed&&span>=128&&targetStep()<previewBelow&&scene.tiles.every(t=>t.files[8]))coverageStep=8;
+    let cachedCenter=false;
+    if(!mesh&&!keepCamera&&meshReady){
+        await meshReady;
+        if(meshKeys?.size&&span>=128&&targetStep()===1){
+            const center=selectDistrictTiles(scene,1,0)[0]?.tile;
+            const key=center&&await meshKey(scene,[center],1,false,data.catalogFiles).catch(()=>null);
+            cachedCenter=meshKeys?.has(key);
+        }
+        if(active!==scene||moving)return;
+    }
+    if(!mesh&&!cachedCenter&&data.packed&&span>=128&&targetStep()<previewBelow&&scene.tiles.every(t=>t.files[8]))coverageStep=8;
     if(active.tiles&&window.maimapDistrict)window.maimapDistrict.update();
     const step=desiredStep();
     const tiles=scene.tiles;
@@ -2572,7 +2842,11 @@ async function init(){
     if(!gl)throw Error('This viewer needs WebGL 2. Enable hardware acceleration or open it in a WebGL-capable browser.');
     const prog=terrainProgram=program();uniforms=Object.fromEntries(['camera','sun','oldSun','shadowMix','shadowPass','pickPass','shadows','atlasGrid','useTemplates','pointPixels','railPass'].map(n=>[n,gl.getUniformLocation(prog,n)]));
     gl.uniform1i(gl.getUniformLocation(prog,'atlas'),0);gl.uniform1i(gl.getUniformLocation(prog,'depth'),1);gl.uniform1i(gl.getUniformLocation(prog,'oldDepth'),2);gl.uniform1i(gl.getUniformLocation(prog,'templates'),3);
-    if(data.regions)prepareRegions();
+    if(data.regions){
+        prepareRegions();
+        // A blocked database must never prevent the map from opening.
+        meshReady=Promise.race([new Promise(connectMeshes),new Promise(ok=>setTimeout(ok,80))]);
+    }
     if(data.catalogFiles)data.images={length:data.catalogFiles.imageCount};
     if(data.catalog){
         const response=await fetch(data.catalog);
@@ -2584,14 +2858,14 @@ async function init(){
     if(data.regions)for(const file of data.catalogFiles.sprites.slice(0,48).filter((_,i)=>i%8===0))
         readPack(file).catch(()=>{});
     const openingAtlas=textures();
-    if(data.packed){
+    if(data.packed&&(!data.regions||compactMobile)){
         const scene=data.scenes[0];
         const openingSpan=Number(mapParams().get('span')??scene.focusSpan);
         if(openingSpan>=128&&scene.tiles.every(tile=>tile.files[8])){
             const params=mapParams(),x=Number(params.get("x")??scene.x+scene.size/2),z=Number(params.get("z")??scene.z+scene.size/2);
             const center=scene.tiles.find(t=>x>=t.x&&x<t.x+t.width&&z>=t.z&&z<t.z+t.depth)??scene.tiles[0];
             if(data.regions)loadRegion(center)?.then(()=>{
-                if((compactMobile||targetStep()===1)&&typeof center.files[8]==='string')
+                if(typeof center.files[8]==='string')
                     readPack(new URL(center.files[8],document.baseURI).href).catch(()=>{});
             }).catch(()=>{});
             for(const file of [center.files[8],data.catalogFiles.pages[0]].filter(f=>typeof f==='string'&&f.includes('#')))

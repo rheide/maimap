@@ -160,4 +160,14 @@ Each batch identifies immutable members by hash. A little-endian table gives the
 
 The same cache budget covers `batch/atlas1` pages keyed by source hash. Each signed little-endian length represents a PNG when positive or a 32×32 RGBA cell when −4096. The writer preserves PNGs with color profiles, grayscale or ambiguous alpha rounding for canvas decoding. Pages with a mix of encodings work during warmup. The browser retries original assets individually if a batch fails.
 
-Desktop live views share an 8 MiB decoded grid cache across workers and retain up to 20 MiB of expanded catalog pages across workers. At intermediate zoom they skip the coarse pass, read ahead at most 16 selected grid batches and cancel further prefetch on camera changes. Full geometry and shadow settings are unchanged.
+Desktop live views share an 8 MiB decoded grid cache across workers and retain up to 20 MiB of expanded catalog pages across workers. At intermediate zoom they skip the coarse pass. The viewer looks up finished meshes before requesting any tile payloads. Missing tiles still share the same compressed region, terrain and model batches.
+
+### Reusable desktop meshes
+
+Opaque axis-aligned faces share a four-corner WebGL primitive. Each instance supplies a 32-byte record with the origin, far endpoints, texture, tint, direction and join fields. Sorted translucent faces, custom UVs and nonrectangular geometry use the existing vertex path. The instance path participates in picking, culling and both camera and shadow draws.
+
+The live desktop viewer uses IndexedDB when Web Crypto is available. It caches only requested detail levels 1, 2 and 4, skipping provisional coverage and wide pages. Mesh keys hash the format version, catalog, scene origin, detail and grid mode, tile position, dimensions and content version, and the same data for adjacent tiles used for stitching. Tiles without individual versions use the immutable region hash. Any catalog change conservatively invalidates persistent geometry. Bump `meshFormat` for changes to meshing semantics or layout.
+
+After GPU upload a worker encodes finished geometry as 32-bit words. Two bits per word select the same field in the preceding record, a short backward reference, a dictionary reference or a literal. The background queue accepts up to 32 MiB of geometry. The browser evicts the oldest entries above 128 MiB of encoded payloads or 4,096 tiles. Browser storage overhead varies. Blocked storage, full quotas and unreadable entries fall back to normal rendering. The map archive, exports and historical snapshots retain their original formats.
+
+Run `electron review/mesh-cache.cjs` to check codec round trips, cache invalidation and eviction in an isolated browser partition.
