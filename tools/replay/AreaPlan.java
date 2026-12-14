@@ -10,7 +10,7 @@ import local.maimap.engine.Anvil.Tag;
 public final class AreaPlan {
     static boolean joinSensitive(String registry){
         String name=registry.substring(registry.indexOf(':')+1);
-        return name.matches(".*(pane|fence|door|iron_bars|railing|handrail|street_?light).*");
+        return name.matches(".*(pane|window|fence|door|iron_bars|railing|handrail|street_?light).*");
     }
     public static void main(String[] args)throws Exception{
         if(args.length!=5)throw new IllegalArgumentException("Expected WORLD X Z RADIUS NEW_QUEUE");

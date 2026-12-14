@@ -17,6 +17,9 @@ public final class VerifyReplay {
     final SortedMap<Long,Set<Integer>> repair=new TreeMap<>();
     final Map<Integer,String> unresolved=new HashMap<>();
     final Map<String,Long> missing=new TreeMap<>();
+    final Map<Integer,String> substitutes=new HashMap<>();
+    final Map<String,Long> substitutedFaces=new TreeMap<>();
+    final Set<String> multipart=new HashSet<>();
     long verified,scenes;
     void catalog(Connection db,Models models,Path site,WorldSource.Legacy world)throws Exception{
         // Compare the exact JSON and texture indices delivered to the browser.
@@ -64,7 +67,8 @@ public final class VerifyReplay {
             for(int b=z>>4;b<=(z+num(t,"depth")-1)>>4;b++)if(captures.containsKey(key(a,b))){found=true;break;}
         scenes++;
         int[] palette=JSON.fromJson(t.get("palette"),int[].class);
-        if(!found)for(int id:palette)if(unresolved.containsKey(id)){found=true;break;}
+        boolean hasSamples=found;
+        if(!found)for(int id:palette)if(unresolved.containsKey(id)||substitutes.containsKey(id)){found=true;break;}
         if(!found)return;
         blob.setBytes(1,digest);
         byte[] bytes;
@@ -74,7 +78,9 @@ public final class VerifyReplay {
         }
         for(int[] row:Detail.read(bytes)){
             int f=row[3],id=palette[row[6]];
+            if(substitutes.containsKey(id))substitutedFaces.merge(substitutes.get(id),(long)row[4]*row[5],Long::sum);
             if(unresolved.containsKey(id))missing.merge(unresolved.get(id),(long)row[4]*row[5],Long::sum);
+            if(!hasSamples)continue;
             for(int j=0;j<row[5];j++)for(int i=0;i<row[4];i++){
                 int a=x+row[0]+(f<2?0:i),b=row[1]+(f==2||f==3?0:j),c=z+row[2]+(f<2?i:f<4?j:0);
                 long k=key(a>>4,c>>4);
@@ -100,7 +106,22 @@ public final class VerifyReplay {
         Class.forName("org.sqlite.JDBC");
         try(Connection db=DriverManager.getConnection("jdbc:sqlite:"+Paths.get(args[0]).toRealPath().toUri()+"?mode=ro&busy_timeout=180000")){
             Path site=Paths.get(args[0]).toRealPath();
+            // Keep the manifest, compressed catalog and sprite count on one
+            // SQLite snapshot while a live importer is still publishing.
+            db.setAutoCommit(false);
             check.catalog(db,models,site.resolveSibling(site.getFileName().toString().replaceFirst("[.]sqlite$","")),world);
+            RepairPlan audit=new RepairPlan(world);
+            try(Statement q=db.createStatement();ResultSet r=q.executeQuery("SELECT materials FROM catalog WHERE id=1")){
+                if(!r.next())throw new IOException("Missing archive catalog");
+                audit.catalog(r.getBinaryStream(1));
+            }
+            db.commit();
+            db.setAutoCommit(true);
+            for(int id=audit.substitutes.nextSetBit(0);id>=0;id=audit.substitutes.nextSetBit(id+1))
+                check.substitutes.put(id,audit.names.get(id));
+            Path mods=Paths.get(args[1]).toRealPath().resolveSibling("mods");
+            if(!Files.isDirectory(mods))System.err.println("No adjacent mods directory. Multipart check skipped.");
+            check.multipart.addAll(RepairPlan.multipart(mods,new HashSet<>(check.substitutes.values())));
             check.load(bridge,world,models);
             try(PreparedStatement page=db.prepareStatement("SELECT id,meta,hash FROM scenes WHERE id>? ORDER BY id LIMIT 128");
                 PreparedStatement blob=db.prepareStatement("SELECT body FROM blobs WHERE hash=?")){
@@ -122,10 +143,12 @@ public final class VerifyReplay {
                 out.newLine();
             }
         }
+        check.substitutedFaces.forEach((name,n)->System.out.println(n+" unverified cube faces "+name+
+                (check.multipart.contains(name)?" (multipart blockstate)":"")));
         check.missing.forEach((name,n)->System.out.println(n+" unresolved faces "+name));
         System.out.println(check.scenes+" scenes checked, "+check.missing.size()+" unresolved states");
         check.errors.forEach((name,n)->System.out.println(n+" "+name));
         System.out.println(check.verified+" visible matches, "+check.repair.size()+" chunks with mismatches");
-        if(!check.repair.isEmpty()||!check.missing.isEmpty())System.exit(1);
+        if(!check.repair.isEmpty()||!check.missing.isEmpty()||!Collections.disjoint(check.multipart,check.substitutedFaces.keySet()))System.exit(1);
     }
 }

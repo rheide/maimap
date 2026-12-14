@@ -281,6 +281,9 @@ public final class SavedReplay {
             if(job.queue==null){
                 Path file=job.root.resolve("replay.txt");
                 if(!Files.exists(file))return;
+                // The player can exist several ticks before the first lightmap.
+                // Leave the request pending until WorldQuads can capture it.
+                if((WorldQuads.lightColors(mc)[255]&0xffffff)==0)return;
                 Files.move(file,job.root.resolve("active.txt"),StandardCopyOption.REPLACE_EXISTING);
                 job.queue=Files.newBufferedReader(job.root.resolve("active.txt"));
                 job.log=new PrintWriter(Files.newBufferedWriter(job.root.resolve("replay.log"),StandardOpenOption.CREATE,StandardOpenOption.APPEND));

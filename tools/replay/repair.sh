@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run next to an isolated Forge renderer. Keep the web server out of this trust boundary.
 set -euo pipefail
-if (( $# != 6 && $# != 9 )); then
-    echo "Usage: $0 BUILD DATABASE WORLD PRIVATE_GAME STAGING RENDERED [X Z RADIUS]" >&2
+if (( $# != 6 && $# != 9 && $# != 7 )); then
+    echo "Usage: $0 BUILD DATABASE WORLD PRIVATE_GAME STAGING RENDERED [X Z RADIUS | MULTIPART_MODS_DIR]" >&2
     exit 2
 fi
 build="$(realpath "$1")"
@@ -23,6 +23,9 @@ run_tool(){
 }
 if (( $# == 9 )); then
     run_tool AreaPlan "$world" "$7" "$8" "$9" "$work/queue" | tee "$work/report"
+elif (( $# == 7 )); then
+    [[ -d "$7" ]]
+    run_tool RepairPlan "$db" "$world" "$work/queue" "$7" | tee "$work/report"
 else
     run_tool RepairPlan "$db" "$world" "$work/queue" | tee "$work/report"
 fi
@@ -37,3 +40,4 @@ grep -qx done "$work/results" || { echo "Incomplete replay" >&2; exit 1; }
 grep -E '^(missing|failed|renderer|sync-error|load-error|error) ' "$work/results" > "$work/issues" || true
 if [[ -s "$work/issues" ]]; then echo "Review $work/issues for partial or failed captures" >&2; fi
 run_tool PublishReplay "$world" "$work/queue" "$stage" "$dest" "$work/results"
+if [[ -s "$work/issues" ]]; then exit 1; fi

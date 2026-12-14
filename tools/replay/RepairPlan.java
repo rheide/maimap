@@ -13,6 +13,28 @@ import static local.maimap.engine.IO.*;
 public final class RepairPlan {
     final List<String> names=new ArrayList<>();
     final BitSet suspect=new BitSet();
+    final BitSet substitutes=new BitSet();
+    Path multipartMods;
+    // Registry IDs map to blockstate resources by default. A custom mapper
+    // can redirect them, so use this filter only for a targeted pass.
+    static Set<String> multipart(Path mods,Set<String> candidates)throws IOException{
+        Set<String> result=new HashSet<>();
+        if(!Files.isDirectory(mods))return result;
+        try(DirectoryStream<Path> jars=Files.newDirectoryStream(mods,"*.jar")){
+            for(Path jar:jars)try(java.util.zip.ZipFile file=new java.util.zip.ZipFile(jar.toFile())){
+                for(String name:candidates){
+                    String entry="assets/"+name.replace(":","/blockstates/")+".json";
+                    java.util.zip.ZipEntry e=file.getEntry(entry);
+                    if(e==null||e.getSize()>2*1024*1024)continue;
+                    try(InputStream in=file.getInputStream(e)){
+                        JsonElement state=JsonParser.parseReader(new InputStreamReader(in,"UTF-8"));
+                        if(state.isJsonObject()&&state.getAsJsonObject().has("multipart"))result.add(name);
+                    }catch(JsonParseException ex){System.err.println("Invalid blockstate "+entry);}
+                }
+            }
+        }
+        return result;
+    }
     final Set<String> observed=new HashSet<>();
     final SortedMap<Long,StringBuilder> queue=new TreeMap<>();
     final Map<String,Long> counts=new TreeMap<>();
@@ -71,6 +93,10 @@ public final class RepairPlan {
                 if((!kind.equals("captured")||source.equals("forge-registry"))&&AreaPlan.joinSensitive(name))suspect.set(id);
                 if(kind.equals("captured")&&!source.equals("forge-registry"))observed.add(name);
                 else if(source.equals("unresolved")||source.equals("native representative")||source.equals("texture filename"))suspect.set(id);
+                // A substituted cube may be the only model ever seen for this state.
+                else if(source.equals("compatibility")&&kind.equals("cube")){
+                    substitutes.set(id);suspect.set(id);
+                }
                 else if((source.equals("compatibility")&&!kind.equals("water")&&!kind.equals("plant"))||source.equals("forge-registry"))fallback.set(id);
             }
             reader.endArray();
@@ -94,6 +120,39 @@ public final class RepairPlan {
         StringBuilder set=queue.computeIfAbsent(key,k->new StringBuilder());
         for(int i=0;i<set.length();i++)if(set.charAt(i)==p)return;
         counts.merge(name,1L,Long::sum);set.append((char)p);
+    }
+    // A formerly opaque wall can expose more parts when the first sample
+    // makes it transparent. Include the same states behind it and across seams.
+    void includeHidden()throws IOException{
+        Set<String> affected=new HashSet<>(counts.keySet());
+        Set<Long> neighborhood=new TreeSet<>();
+        for(long k:queue.keySet()){
+            int cx=(int)(k>>32),cz=(int)k;
+            for(int z=cz-1;z<=cz+1;z++)for(int x=cx-1;x<=cx+1;x++)
+                neighborhood.add(ArchiveUpdates.key(x,z));
+        }
+        for(long k:neighborhood){
+            int x=(int)(k>>32),z=(int)k;
+            WorldSource.Chunk c=world.read(x,z);
+            if(c==null)continue;
+            BitSet seen=new BitSet();
+            StringBuilder set=queue.get(k);
+            if(set!=null)for(int i=0;i<set.length();i++)seen.set(set.charAt(i));
+            for(Map.Entry<Integer,WorldSource.Section> section:c.sections.entrySet()){
+                int y=section.getKey();
+                if(y<0||y>=16)continue;
+                WorldSource.State[] blocks=section.getValue().blocks;
+                for(int i=0;i<blocks.length;i++){
+                    if(blocks[i]==null)continue;
+                    int p=(y<<12)|i;
+                    String name=world.registryNames.get(blocks[i]);
+                    if(!affected.contains(name)||seen.get(p))continue;
+                    if(set==null){set=new StringBuilder();queue.put(k,set);}
+                    set.append((char)p);
+                    counts.merge(name,1L,Long::sum);
+                }
+            }
+        }
     }
     void tile(JsonObject tile,PreparedStatement blob,byte[] hash)throws Exception{
         int[] palette=JSON.fromJson(tile.get("palette"),int[].class);
@@ -128,6 +187,13 @@ public final class RepairPlan {
                 if(files.has("billboards"))for(String key:files.getAsJsonObject("billboards").keySet())suspect.clear(Integer.parseInt(key));
             }
         }
+        if(multipartMods!=null){
+            Set<String> candidates=new HashSet<>();
+            for(int id=suspect.nextSetBit(0);id>=0;id=suspect.nextSetBit(id+1))candidates.add(names.get(id));
+            Set<String> selected=multipart(multipartMods,candidates);
+            for(int id=suspect.nextSetBit(0);id>=0;id=suspect.nextSetBit(id+1))
+                if(!selected.contains(names.get(id)))suspect.clear(id);
+        }
         // Short read transactions allow the live writer to publish between pages.
         try(PreparedStatement page=db.prepareStatement("SELECT id,meta,hash FROM scenes WHERE id>? ORDER BY id LIMIT 128");
             PreparedStatement blob=db.prepareStatement("SELECT body FROM blobs WHERE hash=?")){
@@ -144,11 +210,13 @@ public final class RepairPlan {
         }
     }
     public static void main(String[] args)throws Exception{
-        if(args.length!=3)throw new IllegalArgumentException("Expected DATABASE WORLD NEW_QUEUE");
+        if(args.length<3||args.length>4)throw new IllegalArgumentException("Expected DATABASE WORLD NEW_QUEUE [MULTIPART_MODS_DIR]");
         Path db=Paths.get(args[0]).toRealPath(),save=Paths.get(args[1]).toRealPath();
         RepairPlan audit=new RepairPlan((WorldSource.Legacy)WorldSource.open(save));
+        if(args.length==4)audit.multipartMods=Paths.get(args[3]).toRealPath();
         Class.forName("org.sqlite.JDBC");
         try(Connection c=DriverManager.getConnection("jdbc:sqlite:"+db.toUri()+"?mode=ro&busy_timeout=30000")){audit.scan(c,Paths.get(db.toString().replaceFirst("[.]sqlite$","")));}
+        if(audit.multipartMods!=null)audit.includeHidden();
         try(BufferedWriter out=Files.newBufferedWriter(Paths.get(args[2]),StandardOpenOption.CREATE_NEW)){
             for(Map.Entry<Long,StringBuilder> e:audit.queue.entrySet()){
                 long k=e.getKey();out.write((int)(k>>32)+" "+(int)k);

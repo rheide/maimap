@@ -11,7 +11,7 @@ public final class StructureTest {
         StaticExport crop=new StaticExport(Paths.get(args[0]),null,new String[]{"","","1844","-12854","96"});
         StaticCatalog catalog=new StaticCatalog(crop,crop.map.getAsJsonObject("catalogFiles"));
         Map<Integer,JsonArray> pages=new HashMap<>();
-        int beams=0,columns=0,tanks=0,doors=0;
+        int beams=0,columns=0,tanks=0,doors=0,windows=0;
         for(JsonElement entry:crop.scene.getAsJsonArray("tiles")){
             JsonObject t=entry.getAsJsonObject();
             byte[] bytes=unzip(crop.asset(t.getAsJsonObject("files").get("1").getAsString()));
@@ -23,7 +23,8 @@ public final class StructureTest {
                 boolean door=z==-12891&&(x==1841||x==1842||x==1845||x==1846);
                 if(door&&y==71)throw new AssertionError("Door top obscured by a separate block");
                 door&=y==70;
-                if(!beam&&!column&&!tank&&!door)continue;
+                boolean window=x==1849&&z==-12851&&(y==72||y==82);
+                if(!beam&&!column&&!tank&&!door&&!window)continue;
                 int id=t.getAsJsonArray("palette").get(r[6]).getAsInt();
                 JsonObject model=read(catalog,pages,id);
                 if(r[3]!=6||!"captured".equals(str(model,"kind","")))
@@ -41,13 +42,19 @@ public final class StructureTest {
                         doors++;break;
                     }
                 }
+                if(window&&max[0]-min[0]<.2&&min[2]<=0&&max[2]>=1){
+                    for(JsonElement f:faces)if(WindowTest.cutout(catalog,f.getAsJsonArray().get(1).getAsInt())){
+                        windows++;break;
+                    }
+                }
                 if(beam&&min[0]<=0&&max[0]>=1)beams++;
                 if(column&&min[1]<=0&&max[1]>=1)columns++;
                 if(tank&&max[0]-min[0]>2.8&&max[1]-min[1]>=3&&max[2]-min[2]>2.8)tanks++;
             }
         }
+        if(windows!=2)throw new AssertionError("Expected two thin, connected windows with cutout glass");
         if(beams!=4||columns!=2||tanks!=3||doors!=4)throw new AssertionError("Connected beams, columns, tanks and doors: "+beams+", "+columns+", "+tanks+", "+doors);
-        System.out.println("Verified connected beams, columns, three rooftop tanks and four glass doors");
+        System.out.println("Verified connected beams, columns, three rooftop tanks, windows and four glass doors");
     }
     static JsonObject read(StaticCatalog catalog,Map<Integer,JsonArray> pages,int id)throws Exception{
         int p=id/catalog.pageSize;

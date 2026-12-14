@@ -2,6 +2,10 @@
 
 ## 1.1.0 (unreleased)
 
+### Forge model checks
+
+- Detect substituted cubes without requiring a previous client capture. Check installed multipart blockstates against visible faces and include windows in area replays.
+
 ### Viewer and web server
 
 - Keep bridge openings visible on wide maps without building every nearby model after live repairs. Use compact grid materials and reuse mesh caches on LAN HTTP.
