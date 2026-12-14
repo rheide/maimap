@@ -14,6 +14,29 @@ final class Web implements AutoCloseable {
     static final String DATE="\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\dZ";
     static final String ASSET="(?:(?:lod-\\d+|models|sprites|structure)-[0-9a-f]{64}\\.bin|(?:catalog|live)-[0-9a-f]{64}\\.json)\\.gz";
     final Path site,bridge,history;
+    // Populated exclusively by the local warm-meshes tool. No HTTP writes.
+    private Path geometry(String name)throws IOException{
+        Path dir=site.resolve("browser-geometry-v1");
+        if(!Files.isDirectory(dir,LinkOption.NOFOLLOW_LINKS))return null;
+        Path entry=dir.resolve(name);
+        if(!Files.isRegularFile(entry,LinkOption.NOFOLLOW_LINKS)||Files.size(entry)>8388608)return null;
+        return entry;
+    }
+    LiveIndex.Batch geometryBatch(String names)throws IOException{
+        if(names.length()>1040||!names.matches("[a-f0-9]{64}(-[a-f0-9]{64}){0,15}"))return null;
+        String[] keys=names.split("-");
+        Path[] files=new Path[keys.length];
+        int[] ends=new int[keys.length];
+        long length=4L*keys.length;
+        for(int i=0;i<keys.length;i++){
+            Path path=geometry(keys[i]+".gz");
+            if(path==null)return null;
+            length+=Files.size(path);
+            if(length>16777216)return null;
+            files[i]=path;ends[i]=(int)length;
+        }
+        return new LiveIndex.Batch(files,new byte[files.length][],ends);
+    }
     final Properties config;
     Closeable secure;
     final LiveIndex liveIndex;
@@ -164,6 +187,16 @@ final class Web implements AutoCloseable {
             }else if(route.equals("structures.json")&&Boolean.parseBoolean(config.getProperty("structureLayers","true"))){
                 file=site.resolve("structures.json.gz");
                 headers.set("Content-Encoding","gzip");
+            }
+            else if(route.equals("geometry/index")){
+                file=geometry("index.gz");
+                if(file==null)body=bytes("[]");
+                else headers.set("Content-Encoding","gzip");
+            }
+            else if(route.startsWith("batch/geometry/")){
+                batch=geometryBatch(route.substring(15));
+                if(batch==null)code=404;
+                else type="application/octet-stream";
             }
             else if(route.equals("live-revision.json"))file=site.resolve(route);
             else if(route.startsWith("batch/")||route.matches("region-[a-f0-9]{64}[.]json[.]gz")){

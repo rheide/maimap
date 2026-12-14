@@ -105,6 +105,20 @@ public final class LiveIndexTest {
         check(!names.get(0).equals(next.get(0))&&names.get(1).equals(next.get(1)));
         check(live.region(previous)==original);
         check(text(unzip(live.region(next.get(0).getAsString()))).contains(b));
+        Properties options=new Properties();
+        options.setProperty("readOnly","true");
+        try(Web web=new Web(dir,dir,options)){
+            String key=a.substring(6,70);
+            check(web.geometryBatch(key)==null);
+            Path cache=Files.createDirectory(dir.resolve("browser-geometry-v1"));
+            Files.write(cache.resolve(key+".gz"),original);
+            check(web.geometryBatch("../"+key)==null);
+            check(web.geometryBatch(key+"-"+b.substring(6,70))==null);
+            check(web.geometryBatch(String.join("-",Collections.nCopies(17,key)))==null);
+            ByteArrayOutputStream payload=new ByteArrayOutputStream();
+            web.geometryBatch(key).write(payload);
+            check(Arrays.equals(original,Arrays.copyOfRange(payload.toByteArray(),4,payload.size())));
+        }
         System.out.println("Live region and pack checks passed");
     }
 }

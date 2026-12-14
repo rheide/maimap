@@ -407,7 +407,7 @@ function packReader(fetchBlob,limit,budget=0,wholeKey=false){
 // are cumulative offsets; release each gzip member as soon as it arrives.
 async function streamedBatch(response,count){
     const size=Number(response.headers.get('Content-Length'));
-    if(!response.body||!Number.isInteger(size)||size<=4*count||size>(response.url.includes('/batch/atlas1/')?16777216:4194304))
+    if(!response.body||!Number.isInteger(size)||size<=4*count||size>(/\/batch\/(atlas1|geometry)\//.test(response.url)?16777216:4194304))
         throw Error('Invalid batch length');
     const reader=response.body.getReader(),pending=[];
     const members=Array.from({length:count},()=>{
@@ -455,7 +455,7 @@ const sharedGrid=packReader(async url=>{
     return {buffer,size:buffer.byteLength};
 },192,8*1024*1024,true);
 const readPack=packReader(async url=>{
-    const res=await fetch(url,{cache:'force-cache'});
+    const res=await fetch(url,typeof url==='string'&&url.startsWith('batch/geometry/')?{signal:AbortSignal.timeout(3500)}:{cache:'force-cache'});
     if(!res.ok)throw Error('Map download failed ('+res.status+') '+url);
     if(/(?:^|\/)batch\//.test(url)&&res.body&&res.headers.has('Content-Length'))
         return streamedBatch(res,url.slice(url.lastIndexOf('/')+1).split('-').length);
@@ -1924,6 +1924,18 @@ function districtWorker(){
 // Bump meshFormat whenever the vertex layout or meshing semantics change.
 const meshLimit=128*1024*1024,meshFormat=1;
 let meshWriter,meshKeys,meshReady;
+const sharedMeshes=new Set();
+async function loadSharedMeshes(){
+    if(!data.regions||compactMobile||!globalThis.crypto?.subtle||captureDate||
+       mapParams().get('meshCache')==='0'||mapParams().get('sharedMeshes')==='0')return;
+    try{
+        const request=await fetch('geometry/index');
+        if(!request.ok)return;
+        const keys=await request.json();
+        if(Array.isArray(keys)&&keys.length<=4096)
+            for(const key of keys)if(/^[a-f0-9]{64}$/.test(key))sharedMeshes.add(key);
+    }catch{} // Optional. Ordinary meshing is always available.
+}
 let meshDB,meshCatalog,meshCatalogHash,meshPending=0;
 function meshDigest(value){
     return crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))
@@ -2095,7 +2107,15 @@ function rememberMesh(key,pack){
 // The main connection has already created the schema before the first hit.
 function meshReaderWorker(){
     let connection;
-    self.onmessage=async({data:{id,key}})=>{
+    self.onmessage=async({data:{id,key,member}})=>{
+        if(member){
+            try{
+                const bytes=await new Response(member.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+                const raw=decodeMesh(bytes);
+                self.postMessage({id,key,raw,bytes},[raw,bytes]);
+            }catch{self.postMessage({id})}
+            return;
+        }
         try{
             if(!connection)connection=new Promise((resolve,reject)=>{
                 const q=indexedDB.open('MaiMap-meshes',1);
@@ -2128,14 +2148,18 @@ function stopMeshReader(){
     for(const finish of meshReads.values())finish();
     meshReads.clear();
 }
-function readMeshBuffer(key){
+function readMeshBuffer(key,member){
     if(meshReader===null)return;
     if(!meshReader){
         const code=decodeMesh.toString()+';('+meshReaderWorker.toString()+')()';
         const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
         try{meshReader=new Worker(url)}catch{stopMeshReader();return}
         finally{URL.revokeObjectURL(url)}
-        meshReader.onmessage=({data:{id,raw}})=>{
+        meshReader.onmessage=({data:{id,key,raw,bytes}})=>{
+            if(bytes&&meshDB&&!moving&&meshPending+bytes.byteLength<=32*1024*1024){
+                meshPending+=bytes.byteLength;
+                storeMesh(key,bytes).catch(()=>{}).finally(()=>{meshPending-=bytes.byteLength});
+            }
             meshReads.get(id)?.(raw);
             meshReads.delete(id);
         };
@@ -2144,13 +2168,36 @@ function readMeshBuffer(key){
     return new Promise(resolve=>{
         const id=++readSerial;
         meshReads.set(id,resolve);
-        try{meshReader.postMessage({id,key})}catch{stopMeshReader()}
+        try{meshReader.postMessage({id,key,member})}catch{stopMeshReader()}
     });
 }
-async function readMesh(key){
-    if(!key||!meshDB||(meshKeys&&!meshKeys.has(key)))return;
+// Hash only missing tiles in selection order. Issue a batch on first use,
+// so abandoned views never enqueue all their network traffic.
+function planMeshes(tiles,step,autoGrid,catalog){
+    if(!meshDB||coverageStep||step<1||step>4)return;
+    const pending=tiles.filter(t=>!tileMeshes.has(t.key)&&!t.tile.wide);
+    for(let i=0;i<pending.length;i+=12){
+        const group=pending.slice(i,i+12);
+        let ready;
+        for(const t of group)t.plan=()=>ready??=Promise.all(group.map(async item=>{
+            const {tile,scene}=item;
+            item.identifier=await meshKey(scene,[tile,...tileNeighbors(scene,tile,step)],step,autoGrid,catalog).catch(()=>null);
+        })).then(()=>{
+            const remote=group.filter(t=>!meshKeys?.has(t.identifier)&&sharedMeshes.has(t.identifier));
+            if(!remote.length)return;
+            const path='batch/geometry/'+remote.map(t=>t.identifier).join('-');
+            remote.forEach((t,i)=>t.geometry=path+'#'+i);
+        });
+    }
+}
+async function readMesh(key,geometry){
+    if(!key||!meshDB)return;
+    const shared=meshKeys&&!meshKeys.has(key);
+    if(shared&&(!geometry||!sharedMeshes.has(key)))return;
     try{
-        const raw=await readMeshBuffer(key);
+        const member=shared?await readPack.member(geometry):null;
+        const raw=await readMeshBuffer(key,member);
+        if(!raw&&shared)sharedMeshes.delete(key);
         if(!raw){meshKeys?.delete(key);return}
         const n=new Uint32Array(raw,0,1)[0],pack=JSON.parse(new TextDecoder().decode(new Uint8Array(raw,4,n)));
         let p=4+((n+3)&~3),i=0;
@@ -2278,6 +2325,7 @@ async function loadDistrictTiles(scene,step){
     const key=step+':'+selected.map(t=>t.key).sort().join('/');
     if(key!==loadingKey && (loadingKey||key!==loadedKey)){
         if(data.regions&&!compactMobile&&!moving)streamRegions(selected);
+        planMeshes(selected,step,autoGrid,data.catalogFiles);
         wantedTiles=selected;wantedKeys=new Set(selected.map(t=>t.key));loadingKey=key;activeStep=step;showDistrictTiles();
     }
     if(buildingTile && (buildingTile.step!==step||buildingTile.autoGrid!==autoGrid||buildingTile.catalog!==data.catalogFiles)){
@@ -2332,8 +2380,15 @@ async function loadDistrictTiles(scene,step){
                 const obsolete=()=>task.cancelled||!wantedKeys.has(key);
                 // Projected region and tile hashes suffice for a hit. No model,
                 // neighbor grid or region payload is needed until a miss.
-                const identifier=tile.wide?null:await meshKey(scene,[tile,...adjacent],step,autoGrid,task.catalog).catch(()=>null);
-                let pack=await readMesh(identifier);
+                let identifier;
+                if(next.plan&&sharedMeshes.size){
+                    await next.plan();
+                    identifier=next.identifier;
+                }else if(!tile.wide){
+                    identifier=await meshKey(scene,[tile,...adjacent],step,autoGrid,task.catalog).catch(()=>null);
+                }
+                if(obsolete())continue;
+                let pack=await readMesh(identifier,next.geometry);
                 if(obsolete())continue;
                 const fresh=!pack;
                 if(fresh){
@@ -2412,10 +2467,10 @@ async function loadScene(keepCamera=false){
     let cachedCenter=false;
     if(!mesh&&!keepCamera&&meshReady){
         await meshReady;
-        if(meshKeys?.size&&span>=128&&targetStep()===1){
+        if((meshKeys?.size||sharedMeshes.size)&&span>=128&&targetStep()===1){
             const center=selectDistrictTiles(scene,1,0)[0]?.tile;
             const key=center&&await meshKey(scene,[center],1,false,data.catalogFiles).catch(()=>null);
-            cachedCenter=meshKeys?.has(key);
+            cachedCenter=meshKeys?.has(key)||sharedMeshes.has(key);
         }
         if(active!==scene||moving)return;
     }
@@ -2934,8 +2989,9 @@ async function init(){
     gl.uniform1i(gl.getUniformLocation(prog,'atlas'),0);gl.uniform1i(gl.getUniformLocation(prog,'depth'),1);gl.uniform1i(gl.getUniformLocation(prog,'oldDepth'),2);gl.uniform1i(gl.getUniformLocation(prog,'templates'),3);
     if(data.regions){
         prepareRegions();
+        const sharedReady=loadSharedMeshes();
         // A blocked database must never prevent the map from opening.
-        meshReady=Promise.race([new Promise(connectMeshes),new Promise(ok=>setTimeout(ok,80))]);
+        meshReady=Promise.race([Promise.all([new Promise(connectMeshes),sharedReady]),new Promise(ok=>setTimeout(ok,80))]);
     }
     if(data.catalogFiles)data.images={length:data.catalogFiles.imageCount};
     if(data.catalog){
