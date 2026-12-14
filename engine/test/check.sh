@@ -33,3 +33,7 @@ javac --release 8 -proc:none -cp "$root/forge/maimap.jar" -d recovery "$root/for
 # Re-exporting the checked-in site also tests pack slicing and palette restoration.
 "${JAVA8:-java}" -Xmx256m -cp ".:$engine" local.maimap.engine.StaticExport "$root/demo" crop 1800 -13000 128
 java -Xmx256m -cp ".:$engine" local.maimap.engine.StaticExport crop second
+# Verify the export against known client captures before and after a crop.
+java -Xmx256m -cp ".:$engine" local.maimap.engine.StructureTest "$root/demo"
+java -Xmx384m -cp ".:$engine" local.maimap.engine.StaticExport "$root/demo" tower 1844 -12854 128
+java -Xmx256m -cp ".:$engine" local.maimap.engine.StructureTest tower

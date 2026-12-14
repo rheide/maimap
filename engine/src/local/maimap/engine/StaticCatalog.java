@@ -43,7 +43,51 @@ final class StaticCatalog {
             JsonArray q=e.getAsJsonArray();q.set(1,new JsonPrimitive(sprite(q.get(1))));
         }
     }
-    void add(JsonObject row,ByteBuffer raw,int sourcePage)throws IOException{
+    // A single captured shape often occurs in thousands of lighting conditions.
+    // Preserve the placement's colors in the viewer's RGBA8 stream, and only
+    // share the post-remap quads. Never turn an existing target into a chain.
+    final Map<String,Integer> shapes=new HashMap<>();
+    final Set<Integer> targets=new HashSet<>();
+    void compactCapture(JsonObject row,int id)throws IOException{
+        if(!"captured".equals(str(row,"kind",""))||!row.has("variants"))return;
+        JsonObject variants=row.getAsJsonObject("variants");
+        if(variants.size()!=1||!variants.has("0"))return;
+        JsonArray quads=variants.getAsJsonArray("0");
+        if(quads.size()==0)return;
+        if(!row.has("lightRange")){
+            byte[] colors;
+            if(row.has("packedColors")){
+                colors=Base64.getDecoder().decode(row.get("packedColors").getAsString());
+                if(colors.length!=quads.size()*16)throw new IOException("Invalid captured vertex count");
+                row.remove("packedColors");
+            }else{
+                colors=new byte[quads.size()*16];
+                int cursor=0;
+                for(JsonElement el:quads){
+                    JsonArray q=el.getAsJsonArray();
+                    if(q.size()!=7||!q.get(6).isJsonArray()||q.get(6).getAsJsonArray().size()!=4)return;
+                    for(JsonElement v:q.get(6).getAsJsonArray()){
+                        JsonArray rgba=v.getAsJsonArray();
+                        if(rgba.size()<3||rgba.size()>4)return;
+                        for(int j=0;j<4;j++){
+                            double value=j<rgba.size()?rgba.get(j).getAsDouble():1;
+                            if(!(value>=0&&value<=1)||j==3&&value!=1)return;
+                            colors[cursor++]=(byte)Math.round(value*255);
+                        }
+                    }
+                }
+                for(JsonElement el:quads)el.getAsJsonArray().remove(6);
+            }
+            row.add("lightRange",JSON.toJsonTree(new int[]{lighting.size(),colors.length}));
+            lighting.write(colors);
+        }
+        String key=hex(hash(bytes(JSON.toJson(variants))));
+        Integer first=shapes.putIfAbsent(key,id);
+        if(first!=null&&!targets.contains(id)){
+            row.remove("variants");row.addProperty("geometryRef",first);
+        }
+    }
+    void add(JsonObject row,ByteBuffer raw,int sourcePage,int id)throws IOException{
         for(String field:new String[]{"captureKey","stateKey","emptyPass","source"})row.remove(field);
         if(row.has("geometryRef"))row.addProperty("geometryRef",export.ids.get(num(row,"geometryRef")));
         if(row.has("lightRange")){
@@ -62,6 +106,7 @@ final class StaticCatalog {
         if(row.has("parts"))for(JsonElement e:row.getAsJsonArray("parts"))quads(e.getAsJsonArray().get(2).getAsJsonArray());
         if(row.has("variants"))for(Map.Entry<String,JsonElement> e:row.getAsJsonObject("variants").entrySet())
             quads(e.getValue().getAsJsonArray());
+        compactCapture(row,id);
         models.add(row);
         if(models.size()==pageSize)flush();
     }
@@ -108,12 +153,13 @@ final class StaticCatalog {
         List<Integer> old=new ArrayList<>(export.ids.keySet());
         export.ids.clear();
         for(int i:order)export.ids.put(i,export.ids.size());
+        for(int ref:references.values())targets.add(export.ids.get(ref));
         for(JsonArray palette:export.palettes)for(int i=0;i<palette.size();i++)
             palette.set(i,new JsonPrimitive(export.ids.get(old.get(palette.get(i).getAsInt()))));
         int p=-1;ByteBuffer raw=null;JsonArray rows=null;
         for(int i:order){
             if(i/pageSize!=p){p=i/pageSize;raw=page("pages",p);rows=header(raw);}
-            add(rows.get(i%pageSize).getAsJsonObject(),raw,p);
+            add(rows.get(i%pageSize).getAsJsonObject(),raw,p,export.ids.get(i));
         }
         flush();
         JsonArray files=new JsonArray(),pngPages=new JsonArray();

@@ -1,6 +1,7 @@
 package local.maimap.engine;
 
 import com.google.gson.*;
+import com.google.gson.stream.JsonReader;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
@@ -20,9 +21,75 @@ public final class StaticExport {
     final Map<Integer,Integer> ids=new LinkedHashMap<>();
 
 
+    // Live archives can contain hundreds of thousands of tiles. Read one
+    // publication, retaining only the requested rectangle and its catalog.
+    // Packed exports keep palettes separately in original tile order.
+    final List<Integer> ordinals=new ArrayList<>();
+    int tileCount;
+    JsonArray selectTiles(JsonReader reader,int x,int z,int width)throws IOException{
+        JsonArray keep=new JsonArray();
+        reader.beginArray();
+        while(reader.hasNext()){
+            JsonObject tile=JsonParser.parseReader(reader).getAsJsonObject();
+            int a=num(tile,"x"),b=num(tile,"z");
+            if(a<(long)x+width&&b<(long)z+width&&(long)a+num(tile,"width")>x&&(long)b+num(tile,"depth")>z){
+                keep.add(tile);
+                ordinals.add(tileCount);
+            }
+            tileCount++;
+        }
+        reader.endArray();
+        return keep;
+    }
+    JsonObject selected(Path path,int x,int z,int width)throws IOException{
+        String tag="<script id=\"data\" type=\"application/json\">";
+        JsonObject result=new JsonObject();
+        JsonArray scenes=new JsonArray();
+        result.add("scenes",scenes);
+        try(BufferedReader in=Files.newBufferedReader(path)){
+            for(int i=0;i<tag.length();){
+                int c=in.read();
+                if(c<0)throw new IOException("Missing map manifest");
+                i=c==tag.charAt(i)?i+1:c=='<'?1:0;
+            }
+            JsonReader reader=new JsonReader(in);
+            reader.beginObject();
+            while(reader.hasNext()){
+                String key=reader.nextName();
+                if(key.equals("catalogFiles"))result.add(key,JsonParser.parseReader(reader));
+                else if(key.equals("palettesGzip"))result.addProperty(key,reader.nextString());
+                else if(key.equals("scenes")){
+                    reader.beginArray();
+                    while(reader.hasNext()){
+                        if(scenes.size()!=0)throw new IOException("Expected a single scene");
+                        JsonObject scene=new JsonObject();
+                        scenes.add(scene);
+                        reader.beginObject();
+                        while(reader.hasNext()){
+                            String field=reader.nextName();
+                            switch(field){
+                                case "tiles":scene.add(field,selectTiles(reader,x,z,width));break;
+                                case "x":case "z":case "size":case "height":case "dimension":
+                                    scene.add(field,JsonParser.parseReader(reader));break;
+                                default:reader.skipValue();
+                            }
+                        }
+                        reader.endObject();
+                    }
+                    reader.endArray();
+                }else reader.skipValue();
+            }
+            reader.endObject();
+        }
+        return result;
+    }
+
     StaticExport(Path source,Path output,String[] args)throws IOException{
         this.source=source;this.output=output;
-        map=manifest(source.resolve("index.html"));
+        Path index=source.resolve("index.html");
+        int width=args.length==5?Integer.parseInt(args[4]):0;
+        map=args.length==5?selected(index,Math.subtractExact(Integer.parseInt(args[2]),width/2),
+            Math.subtractExact(Integer.parseInt(args[3]),width/2),width):manifest(index);
         if(!map.has("catalogFiles")||map.getAsJsonArray("scenes").size()!=1)
             throw new IOException("Expected a published single-scene MaiMap site with a paged catalog");
         scene=map.getAsJsonArray("scenes").get(0).getAsJsonObject();
@@ -30,11 +97,14 @@ public final class StaticExport {
             byte[] raw=Base64.getDecoder().decode(str(map,"palettesGzip",""));
             JsonArray palettes=JsonParser.parseString(text(unzip(raw))).getAsJsonArray();
             JsonArray tiles=scene.getAsJsonArray("tiles");
-            if(palettes.size()!=tiles.size())throw new IOException("Invalid tile palettes");
-            for(int i=0;i<tiles.size();i++)tiles.get(i).getAsJsonObject().add("palette",palettes.get(i));
+            if(palettes.size()!=(args.length==5?tileCount:tiles.size()))throw new IOException("Invalid tile palettes");
+            for(int i=0;i<tiles.size();i++){
+                JsonObject t=tiles.get(i).getAsJsonObject();
+                t.add("palette",palettes.get(args.length==5?ordinals.get(i):i));
+            }
         }
         int left=num(scene,"x"),top=num(scene,"z"),n=num(scene,"size");
-        size=args.length==5?Integer.parseInt(args[4]):n;
+        size=args.length==5?width:n;
         x=args.length==5?Math.subtractExact(Integer.parseInt(args[2]),size/2):left;
         z=args.length==5?Math.subtractExact(Integer.parseInt(args[3]),size/2):top;
         if(size<1||x<left||z<top||(long)x+size>left+n||(long)z+size>top+n)

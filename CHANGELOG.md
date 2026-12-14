@@ -4,6 +4,10 @@
 
 ### Viewer and web server
 
+- Refresh the district demo with Forge captures for connected steelwork, rooftop tanks and glass doors. Check their geometry after export.
+
+- Reduce memory use when exporting a small area from a large map and share identical captured geometry across lighting variations.
+
 - Recompress static assets losslessly at export time when it saves space.
 
 - Keep short openings beneath elevated structures visible on the two-block grid, including tiles that only store full detail.
