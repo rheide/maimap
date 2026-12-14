@@ -8,6 +8,8 @@
 
 ### Viewer and web server
 
+- Preserve wall panels and window frames under transparent roofs on wide maps using the detail already loaded for openings.
+
 - Keep bridge openings visible on wide maps without building every nearby model after live repairs. Use compact grid materials and reuse mesh caches on LAN HTTP.
 - Restore padded frame reuse during pans with server sunlight and soften shadows near the horizon.
 

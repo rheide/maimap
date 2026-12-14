@@ -160,7 +160,7 @@ Forge tile entity capture temporarily requests the non-VBO path during the synch
 
 ### Model delivery
 
-Automatic two- and four-block grids retain clipped structure pages. When a repair refers to a whole detail tile, the worker extracts floors and undersides from hinted columns and cuts openings in grid walls. The hosted writer projects texture and color data into a bounded 16 MiB in-memory cache served through `batch/grid1`. Missing projections and model placements use the full catalog.
+Automatic two- and four-block grids retain clipped structure pages. When a repair refers to a whole detail tile, the worker extracts floors and undersides from hinted columns and cuts openings in grid walls. It also samples the same faces along walls at least 12 blocks high, restoring material strips within the stitched faces without filling openings. Sampling is limited to 65,536 wall cells per tile. The hosted writer projects texture and color data into a bounded 16 MiB in-memory cache served through `batch/grid1`. Missing projections and model placements use the full catalog.
 
 The live viewer requests immutable model groups through `batch/mesh1`. A derived page uses little-endian offsets for individual material records, a Float64 dictionary and Uint16 geometry indices. A single lower-priority writer builds missing gzip pages in `browser-models-v1` as requests arrive. Requests can use the original encoding while the cache warms up. Read-only servers reuse existing pages. The cache is disposable and has a default disk budget of 128 MiB. The authoritative model pages, snapshot references and static exports keep their existing formats.
 

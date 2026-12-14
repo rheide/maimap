@@ -1874,6 +1874,68 @@ function districtWorker(){
         }
         return spans;
     }
+    // Grid walls default to the top material. A narrow rim can otherwise
+    // stretch a skylight over a whole tower. Sample the existing surface
+    // faces along steep edges, without instancing any full models.
+    function wallStrips(rows,begin,detail,dx,dz,palette,step){
+        const columns=new Map();
+        const key=(x,z)=>(x-dx)*128+(z-dz);
+        const strips=[];
+        // Bound temporary memory even on maps with extreme height differences.
+        let remaining=65536;
+        for(let i=begin;i<rows.length;i++){
+            const [x,y,z,f,w,h]=rows[i];
+            if(h<12||w*h>remaining||f===2||f===3||f===6)continue;
+            remaining-=w*h;
+            for(let j=0;j<w;j++){
+                const a=x+(f<2?0:j),b=z+(f<2?j:0),direction=f%2?-1:1;
+                const strip={i,a,b,f,y,h,cells:new Array(h),scores:new Int8Array(h).fill(127)};
+                strips.push(strip);
+                // The real face may overhang the grid by one block or be inset.
+                for(let d=-1;d<step;d++){
+                    const X=a-(f<2?direction*d:0),Z=b-(f<2?0:direction*d);
+                    if(X<dx||X>=dx+128||Z<dz||Z>=dz+128)continue;
+                    const k=key(X,Z);
+                    let list=columns.get(k);
+                    if(!list)columns.set(k,list=[]);
+                    list.push([strip,d]);
+                }
+            }
+        }
+        if(!strips.length)return;
+        for(const r of detail){
+            const [x,y,z,f,w,h]=r;
+            if(f===2||f===3)continue;
+            for(let j=0;j<(f===6?1:w);j++){
+                const list=columns.get((x+(f===4||f===5?j:0))*128+z+(f<2?j:0));
+                if(!list)continue;
+                for(const [strip,d] of list){
+                    if(f!==6&&f!==strip.f)continue;
+                    const score=2*d+(f===6?1:0);
+                    const end=Math.min(strip.h,y+(f===6?1:h)-strip.y);
+                    for(let t=Math.max(0,y-strip.y);t<end;t++){
+                        if(score>=strip.scores[t])continue;
+                        strip.cells[t]=r;
+                        strip.scores[t]=score;
+                    }
+                }
+            }
+        }
+        let current=-1,fallback;
+        for(const {i,a,b,f,y,h,cells} of strips){
+            if(current!==i){current=i;fallback=rows[i];rows[i]=null}
+            let start=0;
+            for(let end=1;end<=h;end++){
+                const p=cells[start],n=cells[end];
+                if(end<h&&p?.[6]===n?.[6]&&p?.[7]===n?.[7])continue;
+                rows.push([a,y+start,b,f,1,end-start,p?palette[p[6]]:fallback[6],p?p[7]:fallback[7]]);
+                start=end;
+            }
+        }
+        let used=begin;
+        for(let i=begin;i<rows.length;i++)if(rows[i])rows[used++]=rows[i];
+        rows.length=used;
+    }
     function detailColumns(rows,regions,dx,dz,palette){
         const output=[];
         for(const [x,y,z,f,w,h,m,a] of rows){
@@ -2114,9 +2176,12 @@ function districtWorker(){
                         for(let k=0;k<len;k++)lookup.set(x*4096+z+k*(alongZ?1:4096),sample);
                     }
                 }
-                const spans=regions.size&&project?openings(await decode(tile,tile.files.structure?'structure':1),regions,step,dx,dz,tile.palette,tile):null;
+                const walls=regions.size&&project?await decode(tile,tile.files.structure?'structure':1):null;
+                const spans=walls?openings(walls,regions,step,dx,dz,tile.palette,tile):null;
                 if(regions.size&&!project)rows=rows.filter(r=>!regions.has(((r[2]-dz)>>4)*8+((r[0]-dx)>>4)));
+                const begin=rows.length;
                 stitch(rows,step,lookup,source.facades,dx,dz,tile.palette,tile,spans);
+                if(walls)wallStrips(rows,begin,walls,dx,dz,tile.palette,step);
                 if(spans){
                     for(const [k,r] of spans)if(lookup.get(k)?.[1]>=r[8])rows.push(r.slice(0,8));
                 }else if(regions.size){
@@ -2138,7 +2203,7 @@ function districtWorker(){
 // The persistent cache is optional. Both GPU programs and the original
 // tile inputs must agree before a mesh can be reused after a reload.
 // Bump meshFormat whenever the vertex layout or meshing semantics change.
-const meshLimit=128*1024*1024,meshFormat=step=>step===2||step===4?3:1;
+const meshLimit=128*1024*1024,meshFormat=step=>step===2||step===4?4:1;
 let meshWriter,meshKeys,meshReady,staticDigest;
 const sharedMeshes=new Set();
 let sharedTag,sharedBusy=false,lastSharedCheck=-Infinity;

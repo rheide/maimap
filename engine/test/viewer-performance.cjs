@@ -26,3 +26,17 @@ for(const roof of [3,6]){
     assert.deepEqual(rows.slice(2),[[0,76,1,4,2,1,23,0],[2,69,1,4,2,8,23,0]]);
 }
 console.log('Grid openings and LAN mesh keys passed');
+const wallStrips=extract('wallStrips','    ');
+// A transparent roof above a framed facade. Preserve the missing band
+// below the wall and use tile-local faces even at negative scene offsets.
+for(const step of [2,4])for(const f of [0,1,4,5]){
+    const dx=-128,dz=256,sign=f%2?-1:1;
+    const roof=[dx,100,dz,2,step,step,99,0],lintel=[dx,66,dz,f,2,1,99,0];
+    const rows=[roof,lintel,[dx+4,80,dz+4,f,2,21,99,0]];
+    const inset=[4-(f<2?sign:0),80,4-(f>=4?sign:0),f,2,21,0,3];
+    wallStrips(rows,1,[inset,[4,88,4,6,1,1,1,0],[4,67,4,f,2,13,1,0]],dx,dz,palette,step);
+    assert.deepEqual(rows,[roof,lintel,[dx+4,80,dz+4,f,1,8,23,3],
+        [dx+4,88,dz+4,f,1,1,41,0],[dx+4,89,dz+4,f,1,12,23,3],
+        [dx+(f<2?4:5),80,dz+(f<2?5:4),f,1,21,23,3]]);
+}
+console.log('Grid facade materials and openings passed');
