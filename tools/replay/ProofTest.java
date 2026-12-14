@@ -8,6 +8,9 @@ import static local.maimap.engine.Anvil.Tag;
 /** Proof requires matching geometry and an owner, even if a tile contains many long values. */
 public final class ProofTest {
     public static void main(String[] args)throws Exception{
+        if(!RepairPlan.inset(JsonParser.parseString("{\"0\":[[0,0,[[0.25,0.25,0.25],[0.75,0.75,0.75]]]]}").getAsJsonObject())||
+            RepairPlan.inset(JsonParser.parseString("{\"0\":[[0,0,[[0.25,0.25,0],[0.75,0.75,1]]]]}").getAsJsonObject()))
+            throw new AssertionError("Connection bounds");
         Tag root=new Tag(),fml=new Tag(),registries=new Tag(),registry=new Tag(),entry=new Tag();
         root.put("FML",fml);fml.put("Registries",registries);registries.put("minecraft:blocks",registry);
         entry.put("K","test:owner");entry.put("V",1);registry.put("ids",Collections.singletonList(entry));

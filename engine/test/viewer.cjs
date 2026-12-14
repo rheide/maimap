@@ -44,6 +44,27 @@ app.whenReady().then(async()=>{
         const x=1168-active.x,z=-12198-active.z;
         return m&&[0,1,2].every(i=>Math.abs(m[i]*x+m[i+4]*69+m[i+8]*z+m[i+12])<1);
     })()`),'Ground beneath wall sign outside shadow projection');
-    console.log('Overlay depth, shadow coverage, server clock and manual override passed');
+    await open('?x=2870.1771&y=149&z=-13134.3449&az=45&pitch=30&span=25.8395&sunSync=1');
+    assert(await js(`(()=>{
+        setSun(270,60,true);
+        const get=capture=>{
+            const original=pixelViewKey;
+            try{
+                pixelViewKey=()=>capture?'test'+Math.random():null;
+                shadowBlendStart=-1e6;
+                draw();
+                const a=new Uint8Array(canvas.width*canvas.height*4);
+                gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,a);
+                return a;
+            }finally{pixelViewKey=original}
+        };
+        get(false);
+        const a=get(false),b=get(true);
+        return pixelViews.at(-1)?.pad===0&&a.every((v,i)=>v===b[i])&&gl.getError()===0;
+    })()`),'Live sun moved geometry between shadow blend and cached frame');
+    await js('cursor=[575,383];queueCursor()');
+    for(let i=0;i<50&&!await js('cursorLabel.includes(" · ")');i++)await wait(100);
+    assert.match(await js('cursorLabel'),/Z -\d+ +· +\w/);
+    console.log('Overlay depth, shadow coverage, server clock manual override, sun frame consistency and biome hover passed');
     app.quit();
 }).catch(error=>{console.error(error);app.exit(1)});

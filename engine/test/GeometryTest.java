@@ -27,7 +27,39 @@ public final class GeometryTest {
         }
         throw new AssertionError("Expected "+count+" shared meshes");
     }
+    static void splitMesh()throws Exception{
+        // Words span both the caller's chunks and the encoder's flush boundary.
+        java.nio.ByteBuffer raw=buffer(400004);
+        Random random=new Random(271);
+        while(raw.hasRemaining()){
+            int p=raw.position();
+            raw.putInt(p>=32&&p%20==0?raw.getInt(p-32):p%12==0?17:random.nextInt());
+        }
+        java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+        MeshEncoder encoder=new MeshEncoder(bytes,raw.capacity());
+        for(int offset=0;offset<raw.capacity();){
+            int n=Math.min(raw.capacity()-offset,1+random.nextInt(83));
+            encoder.write(raw.array(),offset,n);offset+=n;
+        }
+        encoder.finish();
+        java.nio.ByteBuffer in=java.nio.ByteBuffer.wrap(bytes.toByteArray()).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        check(in.getInt()==raw.capacity());
+        int[] words=new int[raw.capacity()/4],dict=new int[16384];
+        int flags=0;
+        for(int i=0;i<words.length;i++){
+            if(i%4==0)flags=in.get()&255;
+            switch(flags&3){
+                case 0:words[i]=i<8?0:words[i-8];break;
+                case 1:words[i]=words[i-(in.get()&255)];break;
+                case 2:words[i]=dict[in.getShort()&65535];break;
+                default:words[i]=in.getInt();dict[words[i]*0x9e3779b1>>>18]=words[i];
+            }
+            check(words[i]==raw.getInt(i*4));flags>>>=2;
+        }
+        check(!in.hasRemaining());
+    }
     public static void main(String[] args)throws Exception{
+        splitMesh();
         Path dir=Files.createTempDirectory(Paths.get("."),"geometry");
         Properties p=new Properties();
         p.setProperty("geometryCacheMiB","1");

@@ -1192,6 +1192,8 @@ function beginPixelCapture(key,w,h){
         pixelLimit=gl.getParameter(gl.MAX_RENDERBUFFER_SIZE);
     }
     let pad=Math.min(384,Math.ceil(Math.max(w,h)*.18),Math.floor(pixelMargin()*h/span));
+    // Keep the same projection and multisample grid throughout live sun blends.
+    if(canFollowSun&&el("sun-follow").checked&&shadows&&sunVisible)pad=0;
     // Bound transient multisample color/depth storage as well as retained textures.
     if((w+2*pad)*(h+2*pad)*4>pixelBudget||Math.max(w,h)+2*pad>pixelLimit)pad=0;
     const W=w+2*pad,H=h+2*pad,bytes=W*H*4;
@@ -2736,6 +2738,35 @@ function orbit(dx,dy,anchor){
 const pointers=new Map();
 // Reuse orbit picking, throttling synchronous GPU reads during pointer motion.
 let cursor=null,cursorTimer=0,lastPick=0,cursorLabel='';
+const biomePages=new Map();
+let biomeTimer,biomeRequest,biomePoint;
+function hoverBiome(x,y,z){
+    if(!canFollowSun||active?.dimension)return;
+    const key=(x>>4)+'/'+(z>>4),page=biomePages.get(key);
+    biomePoint={x,y,z,key};
+    if(page&&page.expires>performance.now()){
+        const v=page.value;
+        const id=v.columns?.[(z&15)*16+(x&15)]??v[y>>4]?.[((y&15)>>2)*16+((z&15)>>2)*4+((x&15)>>2)];
+        if(id)cursorLabel+='   ·   '+id.split(':').pop().replace(/_/g,' ').replace(/\b[a-z]/g,c=>c.toUpperCase());
+        return;
+    }
+    if(biomeRequest===key)return;
+    clearTimeout(biomeTimer);
+    biomeTimer=setTimeout(async()=>{
+        if(!cursor||moving||biomePoint?.key!==key)return;
+        biomeRequest=key;
+        try{
+            const response=await fetch('/biomes/'+key,{signal:AbortSignal.timeout(3000)});
+            if(!response.ok)return;
+            const value=await response.json();
+            if(biomePages.size>=64)biomePages.delete(biomePages.keys().next().value);
+            biomePages.set(key,{value,expires:performance.now()+60000});
+            if(cursor&&biomePoint?.key===key&&!moving){
+                hoverBiome(biomePoint.x,biomePoint.y,biomePoint.z);showCoords();
+            }
+        }catch{}finally{if(biomeRequest===key)biomeRequest=null}
+    },100);
+}
 function showCoords(){
     if(!active||!target)return;
     const coords=el('coords'),label=cursorLabel||'Center X '+Math.round(active.x+target[0])+'   /   Z '+Math.round(active.z+target[2]);
@@ -2748,12 +2779,14 @@ function queueCursor(){
         if(!cursor||!active||!mesh||moving||loadingKey||pointers.size||document.hidden)return;
         lastPick=performance.now();
         const hit=beginOrbit(null,...cursor,true);
+        biomePoint=null;
         cursorLabel='No terrain';
         if(hit){
             // Step just inside the face so a block's upper face gives its own Y.
             const [x,y,z]=hit.point,d=.005*Math.cos(pitch);
             const bx=Math.floor(active.x+x-d*Math.sin(az)),by=Math.floor(y-.005*Math.sin(pitch)),bz=Math.floor(active.z+z-d*Math.cos(az));
             cursorLabel=(activeStep===1&&!coverageStep?'Block ':'≈ ')+'X '+bx+'   Y '+by+'   Z '+bz;
+            hoverBiome(bx,by,bz);
         }
         showCoords();
     },Math.max(0,90+lastPick-performance.now()));

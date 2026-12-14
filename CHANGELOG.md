@@ -34,12 +34,14 @@
 - Use `/maimap render` to rebuild a saved area, `fill` to cover gaps, and `cancel` to stop an area job. These commands never generate Minecraft chunks.
 
 ### Places and navigation
+- Show saved biome names with live hover coordinates, including vertical biomes on 1.21.1.
 
 - Add and remove placemarks from the console or in game. Search the scrollable Places list and sort by name or distance from the map center.
 - Toggle structure layers for villages, strongholds and other recorded structures. Supported Forge pregeneration runs also supply predictions. Saved locations take precedence.
 - See coordinates under the pointer. An approximation sign identifies simplified terrain.
 
 ### Forge 1.12.2 rendering
+- Replay initial server tile updates in a detached neighborhood so saved network blocks render their actual connection arms.
 
 - Match captures to saved Forge registry names before normalizing block colors and other variants. This keeps adjoining stained panes connected.
 - Keep proven camera-facing sprites when a second capture freezes the same quad at a single angle.
@@ -65,7 +67,8 @@ See the [setup guide](README.md#refresh-configured-blocks-on-forge-1122) for cap
 - Check the cached Forge bridge against its sources before packaging a release.
 
 ### Performance and reliability
-n- Load the final terrain directly at regional desktop zoom. Reuse compressed downloads and decode individual models from indexed gzip pages. Stream large map publications to reduce peak Java heap use.
+- Stream shared mesh compression to reduce peak heap use. Keep pixel alignment stable as the live sun advances.
+- Load the final terrain directly at regional desktop zoom. Reuse compressed downloads and decode individual models from indexed gzip pages. Stream large map publications to reduce peak Java heap use.
 
 - Load textures and terrain together on desktop, reuse nearby tile data and batch display updates. Serve small tile responses promptly and rebuild the live index without decoding every palette.
 - Store changed tile references in SQLite and stream timeline playback. Skip unchanged intervals and preserve existing snapshot files.

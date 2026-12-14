@@ -48,6 +48,49 @@ public final class SavedReplay {
         if(names.isEmpty())throw new IOException("Missing save registry");
     }
     static int nibble(byte[] b,int i){return b.length==0?0:(b[i>>1]>>((i&1)*4))&15;}
+    // Rebuild server-side connection caches in a detached, read-only neighborhood.
+    // The save tag and the client initial update tag can be entirely different.
+    static final class Mirror extends net.minecraft.world.World {
+        final WorldClient source;
+        final Map<BlockPos,TileEntity> copies=new HashMap<>();
+        Mirror(WorldClient source){
+            super(new net.minecraft.world.storage.SaveHandlerMP(),source.getWorldInfo(),source.provider,new net.minecraft.profiler.Profiler(),false);
+            this.source=source;
+        }
+        protected IChunkProvider createChunkProvider(){return null;}
+        protected boolean isChunkLoaded(int x,int z,boolean empty){return source.getChunkProvider().getLoadedChunk(x,z)!=null;}
+        public Chunk getChunkFromChunkCoords(int x,int z){return source.getChunkFromChunkCoords(x,z);}
+        public boolean setBlockState(BlockPos p,IBlockState s,int flags){return false;}
+        public TileEntity getTileEntity(BlockPos p){
+            if(copies.containsKey(p))return copies.get(p);
+            copies.put(p.toImmutable(),null);
+            TileEntity client=source.getTileEntity(p);
+            if(client==null)return null;
+            NBTTagCompound tag=client.writeToNBT(new NBTTagCompound());
+            for(int i=1;i<=4;i++)tag.removeTag("Text"+i);
+            TileEntity tile=TileEntity.create(this,tag);
+            if(tile!=null){tile.setWorld(this);copies.put(p.toImmutable(),tile);}
+            return tile;
+        }
+        void sync(TileEntity client){
+            // The default Forge handler just reloads the original save data. Avoid
+            // replaying server callbacks for those tiles or scheduling server ticks.
+            try{
+                if(client.getClass().getMethod("handleUpdateTag",NBTTagCompound.class).getDeclaringClass()==TileEntity.class)return;
+            }catch(NoSuchMethodException ignored){return;}
+            BlockPos p=client.getPos();
+            TileEntity server=getTileEntity(p);
+            if(server==null)return;
+            IBlockState state=getBlockState(p);
+            for(net.minecraft.util.EnumFacing direction:net.minecraft.util.EnumFacing.values()){
+                BlockPos other=p.offset(direction);
+                state.neighborChanged(this,p,getBlockState(other).getBlock(),other);
+            }
+            NBTTagCompound tag=server.getUpdateTag();
+            for(int i=1;i<=4;i++)tag.removeTag("Text"+i);
+            client.handleUpdateTag(tag);
+        }
+    }
     NBTTagCompound read(int x,int z)throws IOException{
         Path file=source.resolve("region/r."+(x>>5)+"."+(z>>5)+".mca");
         if(!Files.isRegularFile(file))return null;
@@ -158,6 +201,8 @@ public final class SavedReplay {
                 metadata.put(0L,saved);
                 map.get(0L).getBlockStorageArray()[5]=storage;
             }
+            Mirror mirror=defaults?null:new Mirror(mc.world);
+            Set<Integer> failedSync=new HashSet<>();
             // Forge calls onLoad only after the chunk provider can resolve
             // neighboring tiles. Dynamic screens can allocate their model here.
             for(int i=2;i<h.length;i++){
@@ -177,11 +222,13 @@ public final class SavedReplay {
                         tile.handleUpdateTag(update);
                     }
                     tile.onLoad();loaded.add(tile);
+                    if(mirror!=null)try{mirror.sync(tile);}catch(Exception|LinkageError e){failedSync.add(p);log.println("sync-error "+x+" "+z+" "+p+" "+e.getClass().getName());}
                 }
                 catch(Exception|LinkageError e){log.println("load-error "+x+" "+z+" "+p+" "+e.getClass().getName());}
             }
             for(int i=2;i<h.length;i++){
                 int p=Integer.parseInt(h[i]);
+                if(failedSync.contains(p))continue;
                 BlockPos pos=new BlockPos(16*x+(p&15),p>>8,16*z+((p>>4)&15));
                 IBlockState state=mc.world.getBlockState(pos);
                 String name=state.getBlock().getRegistryName().toString();

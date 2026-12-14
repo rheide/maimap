@@ -34,6 +34,6 @@ mv "$work/request" "$capture/replay.txt"
 while [[ -e "$capture/replay.txt" || -e "$capture/active.txt" ]]; do sleep 2; done
 tail -c "+$((start+1))" "$capture/replay.log" > "$work/results"
 grep -qx done "$work/results" || { echo "Incomplete replay" >&2; exit 1; }
-grep -E '^(missing|failed|renderer|load-error|error) ' "$work/results" > "$work/issues" || true
+grep -E '^(missing|failed|renderer|sync-error|load-error|error) ' "$work/results" > "$work/issues" || true
 if [[ -s "$work/issues" ]]; then echo "Review $work/issues for partial or failed captures" >&2; fi
 run_tool PublishReplay "$world" "$work/queue" "$stage" "$dest" "$work/results"

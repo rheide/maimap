@@ -179,7 +179,7 @@ Select individual structure layers in **Places**. They start hidden. Forge 1.12.
 
 The current map stores these overlays in `places.json` and `structures.json.gz` in the map directory. Timeline views and static exports omit them.
 
-Move the mouse over terrain to see X, Y and Z in the footer. The reading follows the visible surface. **≈** indicates simplified terrain. Zoom in for block detail.
+Move the mouse over terrain to see X, Y and Z in the footer. The live Overworld also shows the biome when the map process can read that saved chunk. Static exports, snapshots and unsaved terrain omit biome names. The reading follows the visible surface. **≈** indicates simplified terrain. Zoom in for block detail.
 
 ## Live updates and timeline
 

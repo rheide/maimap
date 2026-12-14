@@ -40,7 +40,7 @@ java -Xmx256m -cp ".:$engine" local.maimap.engine.StructureTest tower
 java -Xmx384m -cp ".:$engine" local.maimap.engine.StreetTest "$root/demo"
 "${JAVA8:-java}" -Xmx96m -cp ".:$engine" local.maimap.engine.CatalogTest
 if [[ -n "${MAIMAP_TEST_ARCHIVE:-}" ]]; then
-    for check in StructureTest StreetTest AssemblyTest; do
+    for check in StructureTest StreetTest AssemblyTest ConnectionTest; do
         java -Xmx768m -cp ".:$engine" "local.maimap.engine.$check" "$MAIMAP_TEST_ARCHIVE"
     done
 fi

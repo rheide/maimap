@@ -14,6 +14,7 @@ final class Web implements AutoCloseable {
     static final String DATE="\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\dZ";
     static final String ASSET="(?:(?:lod-\\d+|models|sprites|structure)-[0-9a-f]{64}\\.bin|(?:catalog|live)-[0-9a-f]{64}\\.json)\\.gz";
     final Path site,bridge,history;
+    final Biomes biomes;
     // Only the local map host publishes these files. No HTTP uploads.
     private Path geometry(String name)throws IOException{
         Path dir=site.resolve("browser-geometry-v1");
@@ -49,6 +50,7 @@ final class Web implements AutoCloseable {
     volatile String status="Waiting for saved terrain";
     Web(Path site,Path bridge,Properties config){
         this.site=site;this.bridge=bridge;this.config=config;
+        biomes=new Biomes(config);
         history=site.resolve("snapshots");liveIndex=new LiveIndex(site);meshCache=new MeshCache(site,config);geometry=new GeometryCache(site,config,liveIndex);
     }
     void start()throws IOException{
@@ -182,6 +184,7 @@ final class Web implements AutoCloseable {
                     if(body!=null)file=null;
                 }
             }else if(route.equals("clock.json"))body=bytes(JSON.toJson(clock()));
+            else if(route.startsWith("biomes/"))body=biomes.page(route.substring(7));
             else if(route.equals("players.json"))body=bytes(JSON.toJson(players()));
             else if(route.equals("places.json")){
                 if(Files.isRegularFile(site.resolve(route),LinkOption.NOFOLLOW_LINKS))file=site.resolve(route);

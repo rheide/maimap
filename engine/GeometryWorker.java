@@ -45,13 +45,17 @@ public final class GeometryWorker {
             return ByteBuffer.wrap(out.toByteArray());
         }catch(IOException e){throw new UncheckedIOException(e);}
     }
-    static byte[] copy(Value value,int start,int length){
-        if(length<0||length>64*1024*1024)throw new IllegalArgumentException();
-        ByteBuffer buf=buffer(length);
+    static void readSegment(Value data,int start,int length,byte[] target){
+        ByteBuffer buf=ByteBuffer.wrap(target).order(ByteOrder.LITTLE_ENDIAN);
         int i=0;
-        for(;i<=length-8;i+=8)buf.putLong(value.readBufferLong(ByteOrder.LITTLE_ENDIAN,start+i));
-        for(;i<length;i++)buf.put(value.readBufferByte(start+i));
-        return buf.array();
+        for(;i<=length-8;i+=8)buf.putLong(data.readBufferLong(ByteOrder.LITTLE_ENDIAN,start+i));
+        for(;i<length;i++)buf.put(data.readBufferByte(start+i));
+    }
+    static byte[] copy(Value data,int start,int length){
+        if(length<0||length>64*1024*1024)throw new IllegalArgumentException();
+        byte[] target=new byte[length];
+        readSegment(data,start,length,target);
+        return target;
     }
     String configure(String catalog){
         return hex(hash(bytes(context.getBindings("js").getMember("configure").execute(catalog).asString())));
@@ -65,38 +69,30 @@ public final class GeometryWorker {
         if(result==null||!result.hasArrayElements())throw new IOException("Cannot compact tile");
         byte[] header=bytes(result.getArrayElement(0).asString());
         if(header.length>4*1024*1024)throw new IOException("Large header");
-        ByteArrayOutputStream raw=new ByteArrayOutputStream();
-        raw.write(buffer(4+((header.length+3)&~3)).putInt(header.length).put(header).array());
+        int length=4+((header.length+3)&~3);
         for(int i=1;i<result.getArraySize();i++){
-            Value array=result.getArrayElement(i);
-            int size=array.getMember("byteLength").asInt();
-            if(size>64*1024*1024-raw.size())throw new IOException("Large tile");
-            raw.write(copy(array.getMember("buffer"),array.getMember("byteOffset").asInt(),size));
+            int size=result.getArrayElement(i).getMember("byteLength").asInt();
+            if(size<0||size>64*1024*1024-length)throw new IOException("Large tile");
+            length+=size;
         }
-        result=null;
-        return gzip(encode(raw.toByteArray()));
-    }
-    // Bit-compatible with the browser's encodeMesh word dictionary.
-    static byte[] encode(byte[] bytes){
-        int[] table=new int[16384],last=new int[16384];
-        Arrays.fill(last,-256);
-        ByteBuffer input=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
-        ByteBuffer out=buffer(4+bytes.length+(bytes.length+15)/16);
-        out.putInt(bytes.length);
-        int flags=0;
-        for(int i=0;input.hasRemaining();i++){
-            if((i&3)==0){flags=out.position();out.put((byte)0);}
-            int v=input.getInt();
-            if(v==(i<8?0:input.getInt((i-8)*4)))continue;
-            int h=v*0x9e3779b1>>>18,type;
-            if(table[h]==v){
-                if(i-last[h]<256){type=1;out.put((byte)(i-last[h]));}
-                else{type=2;out.putShort((short)h);}
-            }else{type=3;table[h]=v;out.putInt(v);}
-            last[h]=i;
-            out.put(flags,(byte)(out.get(flags)|(type<<((i&3)*2))));
-        }
-        return Arrays.copyOf(out.array(),out.position());
+        ByteArrayOutputStream compressed=new ByteArrayOutputStream();
+        try(GZIPOutputStream zip=new GZIPOutputStream(compressed)){
+            MeshEncoder encoder=new MeshEncoder(zip,length);
+            encoder.write(buffer(4+((header.length+3)&~3)).putInt(header.length).put(header).array(),0,
+                4+((header.length+3)&~3));
+            byte[] chunk=new byte[65536];
+            for(int i=1;i<result.getArraySize();i++){
+                Value array=result.getArrayElement(i),data=array.getMember("buffer");
+                int start=array.getMember("byteOffset").asInt(),size=array.getMember("byteLength").asInt();
+                for(int pos=0;pos<size;pos+=chunk.length){
+                    int n=Math.min(chunk.length,size-pos);
+                    readSegment(data,start+pos,n,chunk);
+                    encoder.write(chunk,0,n);
+                }
+            }
+            encoder.finish();
+        }finally{result=null;}
+        return compressed.toByteArray();
     }
     public static void main(String[] args)throws Exception{
         Thread.currentThread().setPriority(Thread.MIN_PRIORITY);

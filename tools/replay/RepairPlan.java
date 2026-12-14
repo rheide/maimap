@@ -21,6 +21,26 @@ public final class RepairPlan {
     };
     final WorldSource.Legacy world;
     RepairPlan(WorldSource.Legacy world){this.world=world;}
+    // A connection component entirely inside its cell cannot touch a neighbor.
+    // Only flag it for Forge replay. Never infer which sides should be open.
+    static boolean inset(JsonObject variants){
+        boolean seen=false;
+        for(Map.Entry<String,JsonElement> entry:variants.entrySet()){
+            for(JsonElement face:entry.getValue().getAsJsonArray()){
+                for(JsonElement point:face.getAsJsonArray().get(2).getAsJsonArray()){
+                    for(int i=0;i<3;i++){
+                        double v=point.getAsJsonArray().get(i).getAsDouble();
+                        if(v<=.001||v>=.999)return false;
+                        seen=true;
+                    }
+                }
+            }
+        }
+        return seen;
+    }
+    static boolean network(String name){
+        return name.substring(name.indexOf(':')+1).matches(".*(duct|pipe|cable|tube|conduit|wire|connector).*");
+    }
     void catalog(InputStream input)throws IOException{
         try(InputStream gz=new GZIPInputStream(input)){
             byte[] head=new byte[8];new DataInputStream(gz).readFully(head);
@@ -30,17 +50,23 @@ public final class RepairPlan {
             BitSet fallback=new BitSet();
             while(reader.hasNext()){
                 String name="",kind="",source="";
+                boolean inside=false;
                 reader.beginObject();
                 while(reader.hasNext()){
                     switch(reader.nextName()){
                         case "name": name=reader.nextString();break;
                         case "kind": kind=reader.nextString();break;
                         case "source": source=reader.nextString();break;
+                        case "variants":
+                            if(!name.isEmpty()&&network(name))inside=inset(JSON.fromJson(reader,JsonObject.class));
+                            else reader.skipValue();
+                            break;
                         default: reader.skipValue();
                     }
                 }
                 reader.endObject();
                 int id=names.size();names.add(name);
+                if(inside&&kind.equals("captured"))suspect.set(id);
                 if(name.startsWith("unknown:"))suspect.set(id);
                 if((!kind.equals("captured")||source.equals("forge-registry"))&&AreaPlan.joinSensitive(name))suspect.set(id);
                 if(kind.equals("captured")&&!source.equals("forge-registry"))observed.add(name);

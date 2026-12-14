@@ -1,8 +1,10 @@
 # Review and repair a Forge 1.12.2 archive
 
-Use this developer tool for an existing SQLite archive with saved Forge chunks. It checks actual visible face placements against the save, including every block inside merged rectangles. It selects unresolved materials, filename guesses, representative textures, and registry or compatibility substitutes for blocks already seen with custom geometry. It skips known sprite aliases. This is a list of suspects. A visually plausible but incorrect captured model can still pass.
+Use this developer tool for an existing SQLite archive with saved Forge chunks. It checks actual visible face placements against the save, including every block inside merged rectangles. It selects unresolved materials, filename guesses, representative textures, and registry or compatibility substitutes for blocks already seen with custom geometry. It also flags captured pipe, duct and cable models that never reach a cell boundary. An isolated component may legitimately be disconnected. It skips known sprite aliases. This is a list of suspects. A visually plausible but incorrect captured model can still pass.
 
 Use a private test instance with the same trusted mods, resource pack, configuration and Java 8 as the world. Keep its game directory, saves and output separate from the real server. Never install the diagnostic client or Java agent on the server or a player client. The mod runs third-party block renderers and reads tile data locally. Keep the capture and bridge folders private. Never accept visitor uploads.
+
+Use a memory-limited process for the fixture and verify it has exited before starting another. The fixture replays neighbor notifications on detached tile copies and applies Forge initial update tags to client tiles with custom update handlers. It never runs these notifications against the production world. Inspect sync errors before publishing. Mods that require a full server tick or their own network protocol may need a real client visit.
 
 1. Build the normal Forge JAR. From the repository root with JDK 21 on PATH, set MC_SERVER to the Forge installation and use the four inputs to forge/build.sh plus the LWJGL 2 JAR and a new output directory.
 
