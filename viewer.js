@@ -375,7 +375,13 @@ async function catalogBuffer(url){
         let start=Number(range[1]),end=Number(range[2]);
         if(range[2]===undefined){
             const count=url.slice(url.lastIndexOf('/')+1,url.indexOf('#')).split('-').length;
-            const table=new DataView(await blob.slice(0,4*count).arrayBuffer());
+            const cache=catalogBuffer.headers??=new WeakMap();
+            let header=cache.get(blob);
+            if(!header){
+                header=blob.slice(0,4*count).arrayBuffer().then(buffer=>new DataView(buffer));
+                cache.set(blob,header);
+            }
+            const table=await header;
             end=table.getUint32(4*start,true);
             start=start?table.getUint32(4*(start-1),true):4*count;
         }
@@ -989,7 +995,7 @@ function draw(){
         loadDistrictView(active).catch(fail);
     }
     const frameMesh=mesh;
-    if(!frameMesh)return;
+    if(!frameMesh||!atlas)return;
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D_ARRAY,atlas);gl.uniform1f(uniforms.atlasGrid,atlasGrids.get(atlas));
     if(!frameMesh.parts)gl.bindVertexArray(frameMesh.vao);
     const fullShadows=shadows && sunVisible;
@@ -1323,6 +1329,40 @@ function districtWorker(){
             }
         }
     }
+    const surfaces=new Map();
+    // A grid face only uses the texture, tint, alpha, CTM and liquid fields.
+    // Preserve actual model placements in the regular, full catalog.
+    async function gridCatalog(rows){
+        const ids=new Map();
+        for(const row of rows)if(!ids.has(row[6])||row[3]===6)ids.set(row[6],row);
+        const needed=[],materials=Object.create(null),refs=new Set();
+        for(const [id,r] of ids){
+            if(r[3]===6||!surfaces.has(id))needed.push(r);
+            else materials[id]=surfaces.get(id);
+        }
+        if(needed.length)await loadMaterials(needed);
+        for(const r of needed){
+            const id=r[6],m=catalog.materials[id];
+            if(r[3]!==6&&m.kind==='captured'&&!m.overviewFaces){
+                const f=m.faces.findIndex(tex=>tex<0);
+                if(f>=0)appearance(m,f,0,catalog);
+            }
+            if(r[3]===6||(m.kind==='captured'&&!m.overviewFaces)){
+                materials[id]=m;
+                if(m.geometryRef!==undefined)refs.add(m.geometryRef);
+                continue;
+            }
+            const {name,kind,meta,faces,faceTints,biomeColors,textureVariants,overviewFaces,ctm,lightmap}=m;
+            const item=materials[id]={name,kind,meta,faces,faceTints,biomeColors,textureVariants,overviewFaces,ctm,lightmap};
+            if(!lightmap&&!textureVariants&&!biomeColors){
+                if(surfaces.size>=2048)surfaces.delete(surfaces.keys().next().value);
+                surfaces.set(id,item);
+            }
+        }
+        // A full placement can use a grid material as its geometry source.
+        for(const ref of refs)materials[ref]=catalog.materials[ref];
+        return {materials,images:catalog.images};
+    }
     async function loadMaterials(rows){
         if(!catalog.files)return;
         if(catalog.compactMobile)return loadMobileMaterials(rows);
@@ -1416,10 +1456,10 @@ function districtWorker(){
         }
         return result;
     }
-    function mergeSlabs(rows){
+    function mergeSlabs(rows,source=catalog){
         const groups=new Map(),result=[];
         for(const r of rows){
-            const [x,y,z,f,,,mat,aux]=r,kind=catalog.materials[mat].kind;
+            const [x,y,z,f,,,mat,aux]=r,kind=source.materials[mat].kind;
             if(f!==6||(kind!=='slab'&&kind!=='layer')){result.push(r);continue}
             // Limit rectangles to one culling bucket. Their UVs repeat in world space.
             const bx=Math.floor(x/24),bz=Math.floor(z/24),key=[bx,bz,y,mat,aux].join(',');
@@ -1523,6 +1563,9 @@ function districtWorker(){
                     const W=Math.min(endX,x+width)-X,H=Math.min(endZ,z+depth)-Z;
                     if(W>0&&H>0)source.push([X,y,Z,f,f<2?H:W,f===2||f===3?H:h,m,v]);
                 }
+            }else if(step>1&&!catalog.compactMobile){
+                const [center]=await Promise.all([grid(tile,step),...neighbors.map(n=>grid(n,step))]);
+                source=await decode(tile,step,center);
             }else source=await decode(tile,step,step>1?await grid(tile,step):null);
             let rows=source.map(
                 ([x,y,z,f,w,h,m,a])=>[x+dx,y,z+dz,f,w,h,tile.palette[m],a]);
@@ -1574,8 +1617,10 @@ function districtWorker(){
                 }
             }
             const merged=step>1?mergeGridFaces(rows):rows;
-            await loadMaterials(merged);
-            const packed=packMesh(step===1||tile.layered?mergeSlabs(merged):merged,false,catalog);
+            let local=catalog;
+            if(step>1&&catalog.files&&!catalog.compactMobile)local=await gridCatalog(merged);
+            else await loadMaterials(merged);
+            const packed=packMesh(step===1||tile.layered?mergeSlabs(merged,local):merged,false,local);
             packed.rails=rails;self.postMessage(packed,[...rails.map(r=>r.transforms.buffer),packed.all.buffer,packed.centers.buffer,...packed.groups.map(g=>g.offsets.buffer)]);
         }catch(error){self.postMessage({error:String(error)})}
         finally{if(catalog.compactMobile&&catalog.files)catalog.materials=[]}
@@ -1716,11 +1761,17 @@ async function loadDistrictTiles(scene,step){
     buildingTile=task;
     const inFlight=new Set();
     async function run(worker){
+        let region;
         while(!task.cancelled){
             const missing=t=>!tileMeshes.has(t.key)&&!inFlight.has(t.key);
-            const next=(coverageStep&&wantedTiles.find(t=>missing(t)&&!displayedTiles.has(t.tile)))||wantedTiles.find(missing);
+            // Finish a nearby region while its decoded neighbors are still hot.
+            // Keep the display list in its original camera and transparency order.
+            const candidate=t=>missing(t)&&!displayedTiles.has(t.tile);
+            const follow=test=>region!=null&&!compactMobile&&!moving&&step>1&&wantedTiles.find(t=>t.tile.regionId===region&&test(t));
+            const next=(coverageStep&&(follow(candidate)||wantedTiles.find(candidate)))||follow(missing)||wantedTiles.find(missing);
             if(!next)return;
-            const {tile,scene,step,key}=next;
+            const {tile,scene,key}=next;
+            region=tile.regionId;
             inFlight.add(key);
             try{
                 const files=t=>t.wide?{[step]:new URL(t.files[step],document.baseURI).href}:({structure:t.files.structure&&new URL(t.files.structure,document.baseURI).href,1:new URL(t.files[1],document.baseURI).href,[step]:new URL(t.files[Math.abs(step)],document.baseURI).href});
@@ -1744,7 +1795,8 @@ async function loadDistrictTiles(scene,step){
                 if(obsolete()){releaseMesh(part);continue}
                 part.rails=uploadRails(pack.rails??[]);
                 Object.assign(part,{tile,key,bytes:bytes+part.rails.reduce((n,g)=>n+48*g.count,0),bounds:tileBounds(tile,scene)});
-                tileMeshes.set(key,part);tileBytes+=part.bytes;showDistrictTiles();
+                tileMeshes.set(key,part);tileBytes+=part.bytes;
+                if(!mesh?.parts?.length||moving||performance.now()-lastTilePaint>=120)showDistrictTiles();
             }finally{task.pending.delete(worker);inFlight.delete(key)}
         }
     }
@@ -1754,7 +1806,7 @@ async function loadDistrictTiles(scene,step){
             if(task.cancelled)return;
             const failed=results.find(r=>r.status==='rejected');if(failed)throw failed.reason;
         }while(wantedTiles.some(t=>!tileMeshes.has(t.key)));
-        loadedKey=loadingKey;loadingKey='';requestDraw();
+        loadedKey=loadingKey;loadingKey='';showDistrictTiles();requestDraw();
     })();
     try{await task.promise}catch(error){if(!task.cancelled){loadingKey='';loadedKey='';throw error}}finally{if(buildingTile===task)buildingTile=null}
 }
@@ -2329,22 +2381,29 @@ async function init(){
         const palettes=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
         data.scenes[0].tiles.forEach((t,i)=>t.palette=palettes[i]);
     };
-    [atlas]=await Promise.all([openingAtlas,restorePalettes()]);initShadow();
+    const overlap=!!data.regions&&!data.seedMode&&!data.palettesGzip&&!compactMobile;
+    const ready=Promise.all([openingAtlas,restorePalettes()]).then(([texture])=>{
+        atlas=texture;initShadow();requestDraw();
+    });
+    if(!overlap)await ready;
     area.hidden=data.scenes.length<2;
     data.scenes.forEach((s,i)=>area.add(new Option(s.name,i)));area.selectedIndex=Math.max(0,data.scenes.findIndex(s=>s.name==='Glassworks'));area.onchange=()=>loadScene().catch(fail);
     if(!data.seedMode){
+        const opening=loadScene();
+        // Texture upload and meshing use independent resources. Drawing waits
+        // for both an initialized atlas and an available mesh.
+        const sceneReady=Promise.all([ready,opening]);
         if(!captureDate&&data.liveUpdates&&canFollowSun){
             setInterval(checkLiveTiles,3000);
             document.addEventListener('visibilitychange',checkLiveTiles);
         }
-        const opening=loadScene();
         if(canFollowSun)initPlaces();
         if(!captureDate && canFollowSun && data.liveUpdates){
             el('player-follow').onchange=followPlayer;el('player-visible').onchange=requestDraw;
             pollPlayers();setInterval(pollPlayers,2000);
             document.addEventListener('visibilitychange',pollPlayers);
         }
-        await opening;await timeline;advanceTimeline();
+        await sceneReady;await timeline;advanceTimeline();
     }
     configureSun();
 }

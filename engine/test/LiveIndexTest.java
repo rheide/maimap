@@ -10,7 +10,7 @@ import static local.maimap.engine.IO.*;
 public final class LiveIndexTest {
     static void check(boolean ok){if(!ok)throw new AssertionError();}
     static JsonObject tile(int x,String file){
-        return obj("x",x,"z",-1,"width",128,"depth",128,"ymin",0,"ymax",80,
+        return obj("note","} \" ü ],{","nested",new Object[]{obj("key","[{}]")},"x",x,"z",-1,"width",128,"depth",128,"ymin",0,"ymax",80,
             "files",obj("8",file),"palette",new int[]{1,2,3});
     }
     static JsonObject publish(LiveIndex live,Path dir,String first,String second)throws Exception{
@@ -43,6 +43,7 @@ public final class LiveIndexTest {
         String previous=names.get(0).getAsString();
         byte[] original=live.region(previous);
         check(text(unzip(original)).contains(a));
+        check(Arrays.equals(unzip(original),bytes(JSON.toJson(Collections.singletonList(tile(-1,a))))));
         JsonArray next=publish(live,dir,b,b).getAsJsonArray("regions");
         check(!names.get(0).equals(next.get(0))&&names.get(1).equals(next.get(1)));
         check(live.region(previous)==original);

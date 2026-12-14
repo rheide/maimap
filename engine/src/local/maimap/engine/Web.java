@@ -27,6 +27,10 @@ final class Web implements AutoCloseable {
     }
     void start()throws IOException{
         if(!Boolean.parseBoolean(config.getProperty("webEnabled","true")))return;
+        // Set before the JDK HTTP server initializes. A delayed ACK on a
+        // small split header/body response can otherwise stall every tile batch.
+        if(System.getProperty("sun.net.httpserver.nodelay")==null)
+            System.setProperty("sun.net.httpserver.nodelay","true");
         int port=Integer.parseInt(config.getProperty("port","8139"));
         for(String address:config.getProperty("bind","127.0.0.1").split(",")){
             if(address.trim().isEmpty())throw new IOException("Missing bind address");

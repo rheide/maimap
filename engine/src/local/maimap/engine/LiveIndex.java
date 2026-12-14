@@ -5,6 +5,7 @@ import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import com.google.gson.*;
+import com.google.gson.stream.JsonReader;
 import static local.maimap.engine.IO.*;
 
 /** HTTP projection of an atomic publication. The archive, snapshots, exports
@@ -23,33 +24,79 @@ final class LiveIndex {
         BasicFileAttributes current=Files.readAttributes(index,BasicFileAttributes.class);
         if(stamp!=null&&current.size()==stamp.size()&&current.lastModifiedTime().equals(stamp.lastModifiedTime())
             &&Objects.equals(current.fileKey(),stamp.fileKey()))return html;
-        JsonObject data=manifest(index);
+        // The writer emits a compact JSON array. Keep the original UTF-8 slices
+        // for each region instead of rebuilding every palette and face descriptor.
+        byte[] source=Files.readAllBytes(index);
+        String tag="<script id=\"data\" type=\"application/json\">";
+        int start=find(source,0,tag);
+        if(start<0)return null;
+        start+=tag.length();
+        int end=find(source,start,"</script>");
+        if(end<0)return null;
+        String arrayKey="\"tiles\":[";
+        int tiles=find(source,start,arrayKey);
+        if(tiles<0||tiles>=end)return null;
+        tiles+=arrayKey.length();
+        if(source[tiles]!='{')return null;
+        int stop=arrayEnd(source,tiles,end);
+        if(stop<0)return null;
+        JsonObject data=parse(new String(source,start,tiles-start,"UTF-8")+new String(source,stop,end-stop,"UTF-8"));
         if(data.has("staticDemo")||!data.has("catalogFiles")||data.getAsJsonArray("scenes").size()!=1)return null;
         JsonObject scene=data.getAsJsonArray("scenes").get(0).getAsJsonObject();
-        JsonArray tiles=scene.getAsJsonArray("tiles");
-        if(tiles==null||tiles.size()==0)return null;
-
+        if(!scene.has("tiles")||scene.getAsJsonArray("tiles").size()!=0)return null;
         Map<Long,Integer> ids=new LinkedHashMap<>();
-        List<JsonArray> groups=new ArrayList<>();
+        List<List<int[]>> groups=new ArrayList<>();
         JsonArray bounds=new JsonArray();
-        for(JsonElement e:tiles){
-            JsonObject t=e.getAsJsonObject();
-            int x=num(t,"x"),z=num(t,"z");
-            long key=((long)(x>>9)<<32)|((z>>9)&0xffffffffL);
-            int region=ids.computeIfAbsent(key,k->{groups.add(new JsonArray());return groups.size()-1;});
-            groups.get(region).add(t);
-            JsonArray row=new JsonArray();
-            for(String field:BOUNDS)row.add(t.get(field));
-            row.add(region);
-            if(t.has("liveVersion"))row.add(t.get("liveVersion"));
-            bounds.add(row);
+        try(JsonReader in=new JsonReader(new InputStreamReader(new ByteArrayInputStream(source,tiles-1,stop-tiles+2),"UTF-8"))){
+            in.beginArray();
+            int from=tiles;
+            while(in.hasNext()){
+                int to=objectEnd(source,from,stop);
+                int[] values=new int[BOUNDS.length];
+                String version=null;
+                in.beginObject();
+                while(in.hasNext()){
+                    String field=in.nextName();
+                    int i=0;
+                    while(i<BOUNDS.length&&!BOUNDS[i].equals(field))i++;
+                    if(i<BOUNDS.length)values[i]=in.nextInt();
+                    else if(field.equals("liveVersion"))version=in.nextString();
+                    else if(field.equals("files")&&bounds.size()==0){
+                        JsonArray levels=new JsonArray();
+                        in.beginObject();
+                        while(in.hasNext()){levels.add(in.nextName());in.skipValue();}
+                        in.endObject();data.add("levels",levels);
+                    }else in.skipValue();
+                }
+                in.endObject();
+                long id=ArchiveUpdates.key(values[0]>>9,values[1]>>9);
+                int region=ids.computeIfAbsent(id,k->{groups.add(new ArrayList<>());return groups.size()-1;});
+                groups.get(region).add(new int[]{from,to});
+                from=to+1;
+                JsonArray row=new JsonArray();
+                for(int value:values)row.add(value);
+                row.add(region);
+                if(version!=null)row.add(version);
+                bounds.add(row);
+            }
+            in.endArray();
         }
+        if(!data.has("levels"))return null;
         scene.add("tiles",bounds);
-        data.add("levels",JSON.toJsonTree(tiles.get(0).getAsJsonObject().getAsJsonObject("files").keySet()));
         Map<String,byte[]> next=new HashMap<>();
         JsonArray names=new JsonArray();
-        for(JsonArray group:groups){
-            byte[] raw=bytes(JSON.toJson(group));
+        for(List<int[]> group:groups){
+            int length=1;
+            for(int[] slice:group)length+=1+slice[1]-slice[0];
+            byte[] raw=new byte[length];
+            int pos=0;
+            for(int[] slice:group){
+                raw[pos]=(byte)(pos==0?'[':',');
+                int size=slice[1]-slice[0];
+                System.arraycopy(source,slice[0],raw,pos+1,size);
+                pos+=size+1;
+            }
+            raw[pos]=']';
             String name="region-"+hex(hash(raw))+".json.gz";
             byte[] body=regions.get(name);
             if(body==null)body=gzip(raw);
@@ -66,6 +113,34 @@ final class LiveIndex {
         while(retiredBytes>8*1024*1024){retiredBytes-=it.next().length;it.remove();}
         regions=next;html=result;stamp=current;
         return html;
+    }
+    private static int find(byte[] src,int start,String token){
+        outer:for(int i=start;i<=src.length-token.length();i++){
+            for(int j=0;j<token.length();j++)if(src[i+j]!=token.charAt(j))continue outer;
+            return i;
+        }
+        return -1;
+    }
+    private static int arrayEnd(byte[] src,int from,int end)throws IOException{
+        for(int i=from;i<end;){
+            i=objectEnd(src,i,end);
+            if(i<end&&src[i]==']')return i;
+            if(i>=end||src[i]!=',')break;
+            i++;
+        }
+        return -1;
+    }
+    private static int objectEnd(byte[] src,int from,int end)throws IOException{
+        boolean quoted=false;
+        int depth=0;
+        for(int i=from;i<end;i++){
+            int c=src[i];
+            if(c=='"')quoted=!quoted;
+            else if(quoted){if(c=='\\')i++;}
+            else if(c=='{')depth++;
+            else if(c=='}'&&--depth==0)return i+1;
+        }
+        throw new IOException("Truncated tile descriptor");
     }
     static final String[] BOUNDS={"x","z","width","depth","ymin","ymax"};
 

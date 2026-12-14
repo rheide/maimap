@@ -33,6 +33,7 @@ See the [setup guide](README.md#refresh-configured-blocks-on-forge-1122) for cap
 
 ### Performance and reliability
 
+- Load textures and terrain together on desktop, reuse nearby tile data and batch display updates. Serve small tile responses promptly and rebuild the live index without decoding every palette.
 - Store changed tile references in SQLite and stream timeline playback. Skip unchanged intervals and preserve existing snapshot files.
 - Log unexpected hosted map exits and retry up to three times without restarting Minecraft.
 - Keep finer terrain at regional desktop zoom levels while bounding the number of visible cells.
