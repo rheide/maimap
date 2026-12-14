@@ -64,6 +64,16 @@ public final class LiveIndexTest {
         check(names.size()==2);
         String previous=names.get(0).getAsString();
         byte[] original=live.region(previous);
+        String regions="batch/regions/"+previous.substring(7,71)+"-"+names.get(1).getAsString().substring(7,71);
+        LiveIndex.Batch batch=LiveIndex.plan(dir,regions,null,live);
+        List<Integer> boundaries=new ArrayList<>();
+        ByteArrayOutputStream out=new ByteArrayOutputStream(){
+            public void flush(){boundaries.add(size());}
+        };
+        batch.write(out);
+        check(boundaries.equals(Arrays.asList(8+original.length,batch.length())));
+        check(Arrays.equals(Arrays.copyOfRange(out.toByteArray(),8,boundaries.get(0)),original));
+        check(LiveIndex.plan(dir,regions+"!",null,live)==null);
         check(text(unzip(original)).contains(a));
         check(Arrays.equals(unzip(original),bytes(JSON.toJson(Collections.singletonList(tile(-1,a))))));
         JsonArray next=publish(live,dir,b,b).getAsJsonArray("regions");

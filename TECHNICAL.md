@@ -151,3 +151,9 @@ Forge tile entity capture temporarily requests the non-VBO path during the synch
 ### Desktop model delivery
 
 The live desktop viewer requests immutable model groups through `batch/mesh1`. A derived page uses little-endian offsets for individual material records, a Float64 dictionary and Uint16 geometry indices. A single lower-priority writer builds missing gzip pages in `browser-models-v1` as requests arrive. Requests can use the original encoding while the cache warms up. Read-only servers reuse existing pages. The cache is disposable and has a default disk budget of 128 MiB. The authoritative model pages, snapshot references and static exports keep their existing formats.
+
+## Web transport
+
+The map process shares routes and caches between the JDK HTTP listener and the optional HTTP/2 listener. TLS uses JDK ALPN with h2 only. The build resolves Netty modules from Maven Central, verifies forge/netty.sha256 and packages them inside the isolated engine. Set NETTY_CACHE to a populated directory for offline builds.
+
+Each batch identifies immutable members by hash. A little-endian table gives the cumulative end offsets of up to 16 gzip members, including the table itself. The response is capped at 4 MiB. The server flushes at member boundaries. The viewer can decompress completed members before the rest arrive and retry individual URLs on failure. This transport adds no persistent map files.

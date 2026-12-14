@@ -155,9 +155,16 @@ final class LiveIndex {
         return batch(site,route,null);
     }
     static byte[] batch(Path site,String route,MeshCache cache)throws IOException{
+        Batch batch=plan(site,route,cache,null);
+        if(batch==null)return null;
+        ByteArrayOutputStream out=new ByteArrayOutputStream(batch.length());
+        batch.write(out);
+        return out.toByteArray();
+    }
+    static Batch plan(Path site,String route,MeshCache cache,LiveIndex index)throws IOException{
         boolean binary=route.startsWith("batch/mesh1/");
         if(binary)route="batch/models/"+route.substring("batch/mesh1/".length());
-        if(route.length()>1100||!route.matches("batch/(models|sprites|structure|lod-[0-9]{1,3})/[a-f0-9]{64}(-[a-f0-9]{64}){1,15}"))return null;
+        if(route.length()>1100||!route.matches("batch/(regions|models|sprites|structure|lod-[0-9]{1,3})/[a-f0-9]{64}(-[a-f0-9]{64}){1,15}"))return null;
         String[] parts=route.split("/"),hashes=parts[2].split("-");
         Path[] paths=new Path[hashes.length];
         byte[][] restored=new byte[paths.length][];
@@ -166,7 +173,12 @@ final class LiveIndex {
         for(int i=0;i<hashes.length;i++){
             Path path=paths[i]=site.resolve(parts[1]+"-"+hashes[i]+".bin.gz");
             long size;
-            if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)){
+            if(parts[1].equals("regions")){
+                if(index==null)return null;
+                restored[i]=index.region("region-"+hashes[i]+".json.gz");
+                if(restored[i]==null)return null;
+                size=restored[i].length;
+            }else if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)){
                 if(binary&&cache!=null)paths[i]=cache.lookup(path);
                 size=Files.size(paths[i]);
             }
@@ -178,17 +190,34 @@ final class LiveIndex {
             if(size<=0||size>4*1024*1024-length)return null;
             length+=size;ends[i]=length;
         }
-        byte[] result=new byte[length];
-        java.nio.ByteBuffer table=java.nio.ByteBuffer.wrap(result).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-        int start=header;
-        for(int i=0;i<paths.length;i++){
-            table.putInt(ends[i]);
-            if(restored[i]!=null)System.arraycopy(restored[i],0,result,start,restored[i].length);
-            else try(DataInputStream in=new DataInputStream(Files.newInputStream(paths[i]))){
-                in.readFully(result,start,ends[i]-start);
-            }
-            start=ends[i];
+        return new Batch(paths,restored,ends);
+    }
+    static final class Batch {
+        final Path[] paths;
+        final byte[][] memory;
+        final int[] ends;
+        Batch(Path[] paths,byte[][] memory,int[] ends){
+            this.paths=paths;this.memory=memory;this.ends=ends;
         }
-        return result;
+        int length(){return ends[ends.length-1];}
+        void write(OutputStream out)throws IOException{
+            java.nio.ByteBuffer table=buffer(ends.length*4);
+            for(int end:ends)table.putInt(end);
+            out.write(table.array());
+            byte[] block=new byte[65536];
+            int start=table.capacity();
+            for(int i=0;i<paths.length;i++){
+                if(memory[i]!=null)out.write(memory[i]);
+                else try(InputStream in=Files.newInputStream(paths[i],LinkOption.NOFOLLOW_LINKS)){
+                    for(int left=ends[i]-start;left>0;){
+                        int n=in.read(block,0,Math.min(block.length,left));
+                        if(n<0)throw new EOFException("Truncated map asset");
+                        out.write(block,0,n);left-=n;
+                    }
+                }
+                out.flush();
+                start=ends[i];
+            }
+        }
     }
 }

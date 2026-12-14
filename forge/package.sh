@@ -16,7 +16,19 @@ case "$target" in forge|neoforge|both) ;; *) echo "Expected forge, neoforge or b
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
-mkdir -p engine/META-INF neo/META-INF
+netty="${NETTY_CACHE:-$deps/netty}"
+mkdir -p engine/META-INF neo/META-INF "$netty"
+netty="$(realpath "$netty")"
+while read -r hash jarname;do
+    if [[ ! -f "$netty/$jarname" ]];then
+        name="${jarname%-4.1.142.Final.jar}"
+        curl -fsSL --retry 2 "https://repo.maven.apache.org/maven2/io/netty/$name/4.1.142.Final/$jarname" -o "$work/$jarname"
+        echo "$hash  $work/$jarname" | sha256sum -c -
+        mv "$work/$jarname" "$netty/$jarname"
+    fi
+    echo "$hash  $netty/$jarname" | sha256sum -c -
+    (cd engine; jar xf "$netty/$jarname" io/netty META-INF/io.netty.versions.properties)
+done < "$root/forge/netty.sha256"
 cd engine
 for dep in gson-2.10.1 sqlite-jdbc-3.51.3.0 slf4j-api-1.7.36 slf4j-nop-1.7.36; do
     jar xf "$deps/$dep.jar" org com META-INF/maven
@@ -26,9 +38,9 @@ for os in Linux Windows; do
     mkdir -p "org/sqlite/native/$os"
     mv "../native/$os/x86_64" "org/sqlite/native/$os/"
 done
-javac --release 8 -proc:none -cp "$deps/gson-2.10.1.jar" -d . "$root"/engine/src/local/maimap/engine/*.java
+javac --release 8 -proc:none -cp ".:$deps/gson-2.10.1.jar" -d . "$root"/engine/src/local/maimap/engine/*.java "$root"/engine/http2/*.java
 cp "$root"/viewer.{html,js} .
-cp "$root/engine/NOTICE" META-INF/
+cp "$root/engine/NOTICE" "$root/engine/NETTY-LICENSE.txt" META-INF/
 cd ..
 jar cfe maimap-engine.jar local.maimap.engine.Engine -C engine .
 cp "$root/forge/maimap.properties" .

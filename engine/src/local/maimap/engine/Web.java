@@ -15,6 +15,7 @@ final class Web implements AutoCloseable {
     static final String ASSET="(?:(?:lod-\\d+|models|sprites|structure)-[0-9a-f]{64}\\.bin|(?:catalog|live)-[0-9a-f]{64}\\.json)\\.gz";
     final Path site,bridge,history;
     final Properties config;
+    Closeable secure;
     final LiveIndex liveIndex;
     final MeshCache meshCache;
     final LegacyRegions legacy=new LegacyRegions();
@@ -28,6 +29,19 @@ final class Web implements AutoCloseable {
     }
     void start()throws IOException{
         if(!Boolean.parseBoolean(config.getProperty("webEnabled","true")))return;
+        boolean plain=Boolean.parseBoolean(config.getProperty("httpEnabled","true"));
+        if(Boolean.parseBoolean(config.getProperty("httpsEnabled","false"))){
+            // Export-only tools compile the core without the optional transport.
+            try{
+                secure=(Closeable)Class.forName("local.maimap.engine.Http2Server").getConstructor(Web.class).newInstance(this);
+            }catch(ReflectiveOperationException|LinkageError failure){
+                Throwable cause=failure.getCause()==null?failure:failure.getCause();
+                if(!plain)throw new IOException("HTTPS unavailable",cause);
+                System.err.println("[MaiMap] HTTPS unavailable, check httpsCert, httpsKey and httpsPort");
+                cause.printStackTrace();
+            }
+        }
+        if(!plain)return;
         // Set before the JDK HTTP server initializes. A delayed ACK on a
         // small split header/body response can otherwise stall every tile batch.
         if(System.getProperty("sun.net.httpserver.nodelay")==null)
@@ -101,6 +115,7 @@ final class Web implements AutoCloseable {
             boolean head=req.getRequestMethod().equals("HEAD");
             String type="application/json";
             byte[] body=null;
+            LiveIndex.Batch batch=null;
             Path file=null;
             int code=200;
             Headers headers=req.getResponseHeaders();
@@ -152,8 +167,9 @@ final class Web implements AutoCloseable {
             }
             else if(route.equals("live-revision.json"))file=site.resolve(route);
             else if(route.startsWith("batch/")||route.matches("region-[a-f0-9]{64}[.]json[.]gz")){
-                body=route.startsWith("batch/")?LiveIndex.batch(site,route,meshCache):liveIndex.region(route);
-                if(body==null)code=404;
+                if(route.startsWith("batch/"))batch=LiveIndex.plan(site,route,meshCache,liveIndex);
+                else body=liveIndex.region(route);
+                if(body==null&&batch==null)code=404;
                 else{
                     type="application/octet-stream";
                     headers.set("Cache-Control","public,max-age=31536000,immutable");
@@ -171,12 +187,13 @@ final class Web implements AutoCloseable {
             headers.set("Content-Type",type);
             // Open once so the length and contents agree across atomic index replacements.
             try(FileInputStream in=file==null?null:new FileInputStream(file.toFile())){
-                long length=in==null?body.length:in.getChannel().size();
+                long length=batch!=null?batch.length():in==null?body.length:in.getChannel().size();
                 headers.set("Content-Length",""+length);
                 req.sendResponseHeaders(code,head?-1:length);
                 if(!head){
                     OutputStream out=req.getResponseBody();
-                    if(in==null)out.write(body);
+                    if(batch!=null)batch.write(out);
+                    else if(in==null)out.write(body);
                     else{
                         byte[] buf=new byte[32768];int n;
                         while((n=in.read(buf))!=-1)out.write(buf,0,n);
@@ -185,5 +202,9 @@ final class Web implements AutoCloseable {
             }
         }finally{req.close();}
     }
-    public void close(){for(HttpServer s:servers)s.stop(0);pool.shutdownNow();meshCache.close();}
+    public void close(){
+        if(secure!=null)try{secure.close();}catch(IOException e){System.err.println("[MaiMap] HTTPS shutdown: "+e);}
+        for(HttpServer s:servers)s.stop(0);
+        pool.shutdownNow();meshCache.close();
+    }
 }

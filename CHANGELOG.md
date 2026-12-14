@@ -2,6 +2,12 @@
 
 ## 1.1.0 (unreleased)
 
+### Viewer and web server
+
+- Added optional HTTP/2 over TLS with separate HTTP and HTTPS switches, configurable ports and PEM certificate paths.
+- Stream compressed region and asset batches so the viewer can decode each member as it arrives.
+- Retain individual blocks over a larger area on desktop. Mobile limits stay unchanged.
+
 ### Server controls
 
 - Operators and the server console can check status, start, stop or restart the hosted map without restarting Minecraft.

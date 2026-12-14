@@ -269,6 +269,7 @@ function originalMember(url){
     const match=typeof url==='string'&&/batch\/([a-z0-9-]+)\/([a-f0-9-]+)#(\d+)$/.exec(url);
     if(!match)return url;
     const hash=match[2].split('-')[Number(match[3])];
+    if(match[1]==='regions')return url.slice(0,match.index)+'region-'+hash+'.json.gz';
     return url.slice(0,match.index)+(match[1]==='mesh1'?'models':match[1])+'-'+hash+'.bin.gz';
 }
 function batchCatalog(files){
@@ -309,11 +310,25 @@ function prepareRegions(){
 }
 // Do not put group members on tile objects sent through structured clone.
 const regionOf=new WeakMap();
+function streamRegions(selected){
+    const groups=new Set();
+    for(const {tile} of selected){
+        const group=regionOf.get(tile);
+        if(group&&!group.loading&&!group.batch)groups.add(group);
+    }
+    const list=[...groups];
+    for(let i=0;i<list.length;i+=12){
+        const part=list.slice(i,i+12);
+        if(part.length<2)continue;
+        const path='batch/regions/'+part.map(g=>g.name.slice(7,71)).join('-');
+        part.forEach((g,n)=>g.batch=path+'#'+n);
+    }
+}
 function loadRegion(tile){
     const group=regionOf.get(tile);
     if(!group)return;
     if(!group.loading)group.loading=(async()=>{
-        const members=JSON.parse(new TextDecoder().decode(await catalogBuffer(group.name)));
+        const members=JSON.parse(new TextDecoder().decode(await catalogBuffer(group.batch??group.name)));
         batchTerrain(members);
         members.forEach((row,i)=>{
             const t=group.tiles[i];
@@ -374,16 +389,77 @@ function packReader(fetchBlob,limit,budget=0){
         return pending;
     };
 }
+// Keep independent, cacheable HTTP streams. The first four bytes per member
+// are cumulative offsets; release each gzip member as soon as it arrives.
+async function streamedBatch(response,count){
+    const size=Number(response.headers.get('Content-Length'));
+    if(!response.body||!Number.isInteger(size)||size<=4*count||size>4194304)
+        throw Error('Invalid batch length');
+    const reader=response.body.getReader(),pending=[];
+    const members=Array.from({length:count},()=>{
+        const promise=new Promise((resolve,reject)=>pending.push({resolve,reject}));
+        promise.catch(()=>{}); // Not every member is needed by this viewport.
+        return promise;
+    });
+    (async()=>{
+        let pos=0,index=0,start=count*4,ends;
+        const header=new Uint8Array(start),parts=[];
+        try{
+            for(;;){
+                const {done,value}=await reader.read();
+                if(done)break;
+                if(pos+value.length>size)throw Error('Oversized batch');
+                let p=0;
+                if(!ends){
+                    p=Math.min(value.length,header.length-pos);
+                    header.set(value.subarray(0,p),pos);pos+=p;
+                    if(pos<header.length)continue;
+                    const view=new DataView(header.buffer);
+                    ends=members.map((_,i)=>view.getUint32(4*i,true));
+                    if(ends[count-1]!==size||ends.some((v,i)=>v<=(i?ends[i-1]:start)))throw Error('Invalid batch offsets');
+                }
+                while(p<value.length){
+                    const n=Math.min(ends[index]-pos,value.length-p);
+                    parts.push(value.subarray(p,p+n));p+=n;pos+=n;
+                    if(pos===ends[index]){
+                        pending[index++].resolve(new Blob(parts));parts.length=0;
+                    }
+                }
+            }
+            if(index!==count)throw Error('Truncated batch');
+        }catch(error){
+            for(const item of pending)item.reject(error);
+            reader.cancel().catch(()=>{});
+        }finally{reader.releaseLock()}
+    })();
+    return {members,size};
+}
 const readPack=packReader(async url=>{
     const res=await fetch(url,{cache:'force-cache'});
     if(!res.ok)throw Error('Map download failed ('+res.status+') '+url);
+    if(/(?:^|\/)batch\//.test(url)&&res.body&&res.headers.has('Content-Length'))
+        return streamedBatch(res,url.slice(url.lastIndexOf('/')+1).split('-').length);
     return res.blob();
 },compactMobile?12:512,compactMobile?0:32*1024*1024);
+readPack.member=async url=>{
+    const pack=await readPack(url);
+    const index=Number(url.slice(url.lastIndexOf('#')+1));
+    if(pack.members)return pack.members[index];
+    const count=url.slice(url.lastIndexOf('/')+1,url.indexOf('#')).split('-').length;
+    const offsets=new DataView(await pack.slice(0,4*count).arrayBuffer());
+    return pack.slice(index?offsets.getUint32((index-1)*4,true):4*count,offsets.getUint32(index*4,true));
+};
 async function catalogBuffer(url){
     const range=/#(\d+)(?:-(\d+))?$/.exec(url);
     if(range){
         let blob;
-        try{blob=await readPack(url)}
+        try{
+            if(range[2]===undefined&&readPack.member){
+                const part=await readPack.member(url);
+                return await new Response(part.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+            }
+            blob=await readPack(url);
+        }
         catch(error){
             // Large assets can exceed the server's batch cap. Immutable
             // members also have individual URLs on live servers.
@@ -1150,7 +1226,9 @@ function targetStep(){
             if(pixels>=3&&width*depth<=3*128*128)return 1;
             return pixels>=2&&width*depth<=8*128*128?2:pixels>=.65?4:pixels>=.25?8:16;
         }
-        if(pixels>=2 && width*depth<=24*128*128)return 1;
+        // Keep full models through the 395-block zoom stop at the standard
+        // isometric pitch, including widescreen displays. Bound shallow angles.
+        if(pixels>=1.75 && width*depth<=48*128*128)return 1;
         return pixels>=.85?2:pixels>=.4?4:8;
     }
     return Math.max(manual,pixels>=2?1:pixels>=.35?2:pixels>=.18?4:8);
@@ -1597,14 +1675,18 @@ function districtWorker(){
     self.onmessage=async({data:job})=>{
         if(job.catalog){
             catalog=job.catalog;
-            if(job.port)readPack=packReader(url=>new Promise((resolve,reject)=>{
+            if(job.port){
+                const ask=url=>new Promise((resolve,reject)=>{
                 const reply=new MessageChannel();
                 reply.port1.onmessage=({data})=>{
                     reply.port1.close();
                     if(data.error)reject(Error(data.error));else resolve(data);
                 };
                 job.port.postMessage(url,[reply.port2]);
-            }),catalog.compactMobile?3:8);
+                });
+                readPack=packReader(ask,catalog.compactMobile?3:8);
+                readPack.member=ask;
+            }
             return;
         }
         try{
@@ -1799,6 +1881,7 @@ async function loadDistrictTiles(scene,step){
     const selected=coverageStep?selectDistrictTiles(scene,step,0):selectDistrictTiles(scene,step);
     const key=step+':'+selected.map(t=>t.key).sort().join('/');
     if(key!==loadingKey && (loadingKey||key!==loadedKey)){
+        if(data.regions&&!compactMobile&&!moving)streamRegions(selected);
         wantedTiles=selected;loadingKey=key;activeStep=step;showDistrictTiles();
     }
     if(buildingTile && (buildingTile.step!==step||buildingTile.autoGrid!==autoGrid||buildingTile.catalog!==data.catalogFiles)){
@@ -1817,7 +1900,7 @@ async function loadDistrictTiles(scene,step){
             const worker=new Worker(url);
             const channel=data.packed?new MessageChannel():null;
             if(channel)channel.port1.onmessage=async({data:url,ports:[reply]})=>{
-                try{reply.postMessage(await readPack(url))}
+                try{reply.postMessage(await (/#\d+$/.test(url)?readPack.member(url):readPack(url)))}
                 catch(error){reply.postMessage({error:String(error)})}
                 finally{reply.close()}
             };
