@@ -58,7 +58,7 @@ The browser needs HTTP access to the files. No MaiMap process, database, save, p
 | Camera | Orbit, tilt and zoom in 3D | Pan and zoom in [configured views](https://github.com/webbukkit/dynmap/wiki/HD-Map-Configuration) |
 | Terrain | Overworld surface | Flat, surface and cave maps |
 | Rendering | Browser draws 3D geometry | Server renders image tiles |
-| Lighting | Adjust the sun or follow world time | Configured shadows and day/night views |
+| Lighting | Follows the server sun when connected, with optional manual angles | Configured shadows and day/night views |
 | Players | Optional Dynmap player feed | Built-in player markers |
 
 ## Quick start with Forge or NeoForge
@@ -108,6 +108,8 @@ A registry export cannot show which texture you chose on a particular machine. I
 ```
 
 4. Join the server and visit the build. Look for **Trusted Forge capture active** in the client log. Leave the area loaded while the map refreshes. Remove the arguments to disable sharing.
+
+For existing Forge 1.12.2 archives, the [offline repair tool](tools/replay/README.md) can find likely missing models and recapture them with a private Minecraft client. MaiMap renders blank signs and skips sign text in bridge updates.
 
 MaiMap revisits nearby chunks after edits, reconnects and texture reloads. After a mod update, restart with the matching client pack and revisit affected areas. The server keeps the last available captures when the client is offline. Only appearances the client receives and can render are available. Keep the folder private and separate for each world.
 

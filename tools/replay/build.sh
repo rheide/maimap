@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Build a separate diagnostic client mod. Never replace a production JAR.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+out="$(realpath -m "${6:?Expected MAPPED TSRG GSON GUAVA LWJGL NEW_DIRECTORY}")"
+mkdir "$out"
+mkdir "$out/forge" "$out/agent"
+cp -r "$root"/forge/{build.sh,Remap.java,src} "$out/forge"
+cp "$root/LICENSE" "$out"
+cp "$root"/tools/replay/{SavedReplay,BufferReplay}.java "$out/forge/src/local/maimap/"
+export LWJGL="$(realpath "$5")"
+sed -i 's|:$root/minecraft_server|:$LWJGL:$root/minecraft_server|' "$out/forge/build.sh"
+capture="$out/forge/src/local/maimap/Capture.java"
+sed -i '/if (event.phase!=TickEvent.Phase.END /i\        if(event.phase==TickEvent.Phase.END)SavedReplay.tick(Minecraft.getMinecraft());' "$capture"
+grep -q 'SavedReplay.tick' "$capture"
+bash "$out/forge/build.sh" "$1" "$2" "$3" "$4"
+cp "$out/forge/.build/maimap-bridge.jar" "$out/replay-client.jar"
+asm="$MC_SERVER/libraries/org/ow2/asm/asm-debug-all/5.2/asm-debug-all-5.2.jar"
+javac --release 8 -cp "$asm" -d "$out/agent" "$root/tools/replay/ReplayAgent.java"
+echo 'Premain-Class: local.maimap.review.ReplayAgent' >"$out/manifest"
+jar cfm "$out/replay-agent.jar" "$out/manifest" -C "$out/agent" .
+(cd "$out" && jar xf "$root/forge/maimap.jar" maimap-engine.jar)
+javac --release 8 -cp "$out/maimap-engine.jar" -d "$out" "$root"/tools/replay/{RepairPlan,PublishReplay}.java

@@ -1103,7 +1103,7 @@ function syncCameraUrl(){
     for(const [key,value] of Object.entries(camera)){
         params.set(key,String(Number(value.toFixed(4))));
     }
-    for(const [key,value,defaultValue] of [['sunAz',el('sun-bearing').value,'225'],['sunAlt',el('sun-alt').value,'49'],['sunSync',el('sun-follow').checked?'1':'0','0']]){
+    for(const [key,value,defaultValue] of [['sunAz',el('sun-bearing').value,'225'],['sunAlt',el('sun-alt').value,'49'],['sunSync',canFollowSun&&!autoSun?(el('sun-follow').checked?'1':'0'):'','']]){
         if(value===defaultValue)params.delete(key);else params.set(key,value);
     }
     if(usesPreviewFragment(url))url.hash=params.toString();
@@ -1261,10 +1261,15 @@ function draw(){
     positionPlaces(screenProjection);
     if(!loadingKey)queueCursor();
     if(hit){displayPixels(...hit,width,height);updateCameraLabels();return}
-    const nextSun=matrix(radians(180-sunBearing),radians(Math.max(1,sunAltitude)),frameMesh.sunCenter??[active.size/2,active.height,active.size/2],frameMesh.sunRadius??active.size,frameMesh.sunRadius??active.size,frameMesh.sunRadius?frameMesh.sunRadius*2:300);
+
     gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND);
     gl.activeTexture(gl.TEXTURE1);
     if(fullShadows&&frameMesh.sunDirty&&(!frameMesh.parts||(!moving&&!loadingKey))){
+        const fit=frameMesh.sunCenter?{center:frameMesh.sunCenter,radius:frameMesh.sunRadius}:
+            frameMesh.parts?fitShadow(frameMesh.parts,screenProjection,sx,sy):null;
+        const radius=fit?.radius??active.size;
+        const nextSun=matrix(radians(180-sunBearing),radians(Math.max(1,sunAltitude)),
+            fit?.center??[active.size/2,active.height,active.size/2],radius,radius,fit?radius*2:300);
         shadowIndex=1-shadowIndex;
         const slot=shadowSlots[shadowIndex];
         gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,null);
@@ -1283,15 +1288,22 @@ function draw(){
     const blend=previous.scene===active?Math.min(1,(performance.now()-shadowBlendStart)/140):1;
     gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,previous.texture);
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,current.texture);
-    gl.uniformMatrix4fv(uniforms.sun,false,current.matrix??nextSun);
-    gl.uniformMatrix4fv(uniforms.oldSun,false,previous.matrix??nextSun);
+    gl.uniformMatrix4fv(uniforms.sun,false,current.matrix??screenProjection);
+    gl.uniformMatrix4fv(uniforms.oldSun,false,previous.matrix??screenProjection);
     gl.uniform1f(uniforms.shadowMix,blend);
     if(fullShadows && blend<1)requestDraw();
     const capture=(!fullShadows||(!frameMesh.sunDirty&&blend>=1))?beginPixelCapture(key,width,height):null;
     gl.viewport(0,0,capture?.w??width,capture?.h??height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniform1i(uniforms.shadowPass,0);gl.uniform1i(uniforms.shadows,fullShadows && current.scene===active);
     const projection=capture?.pad?matrix(az,pitch,target,sx*capture.w/width,sy*capture.h/height,reach):screenProjection;
-    gl.uniformMatrix4fv(uniforms.camera,false,projection);drawSolid(frameMesh,projection);
+    // On a downward orthographic ray, higher Y is always closer. Use height
+    // for depth to preserve thin overlays regardless of the district width.
+    // Keep the ordinary projection for culling, picking and shadow rendering.
+    const camera=new Float32Array(projection);
+    const bottom=Math.min(-128,(active.minY??active.ymin??0)-32);
+    const top=Math.max(384,(active.maxY??active.ymax??320)+32);
+    camera[2]=camera[10]=0;camera[6]=-2/(top-bottom);camera[14]=(top+bottom)/(top-bottom);
+    gl.uniformMatrix4fv(uniforms.camera,false,camera);drawSolid(frameMesh,projection);
     if(generatedLayer){
         gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D_ARRAY,generatedLayer.atlas);gl.uniform1f(uniforms.atlasGrid,atlasGrids.get(generatedLayer.atlas));
         if(!generatedLayer.mesh.parts)gl.bindVertexArray(generatedLayer.mesh.vao);
@@ -2417,6 +2429,21 @@ function paintInterval(){
     if(performance.now()-lastInteraction<1000)return 64;
     return data.regions&&tileBytes>192*1024*1024?180:100;
 }
+// Fit the light to terrain along the viewing ray. At low pitch the camera
+// target can be hundreds of blocks away from the ground under screen center.
+function fitShadow(parts,projection,sx,sy){
+    let low=Infinity,high=-Infinity;
+    for(const {bounds} of parts){
+        if(!inView(bounds,projection))continue;
+        low=Math.min(low,bounds.center[1]-bounds.radius[1]);
+        high=Math.max(high,bounds.center[1]+bounds.radius[1]);
+    }
+    if(low>high)low=high=target[1];
+    const y=(low+high)/2,d=(y-target[1])/Math.tan(pitch);
+    const center=[target[0]+Math.sin(az)*d,y,target[2]+Math.cos(az)*d];
+    const extent=Math.hypot(sx,sy/Math.sin(pitch))+(high-low)/2/Math.sin(pitch);
+    return {center,radius:Math.max(128,span*2,Math.ceil(extent+8))};
+}
 function showDistrictTiles(){
     if(!mesh?.parts)mesh={parts:[],sunDirty:true};
     const previous=mesh.parts;
@@ -2435,7 +2462,7 @@ function showDistrictTiles(){
     }
     if(previous.length!==mesh.parts.length||previous.some((p,i)=>p!==mesh.parts[i])){
         mesh.sunDirty=true;
-        mesh.sunCenter=target.map(v=>Math.round(v/32)*32);mesh.sunRadius=Math.max(128,32*Math.ceil(span/16));
+
     }
     statusBox.hidden=mesh.parts.length>0||!wantedTiles.length;
     const now=performance.now();
@@ -2788,8 +2815,13 @@ function clockPhase(c,now){
     return c.angle+seconds*c.rate+c.correction*Math.min(1,seconds/30);
 }
 function displayServerSun(){
-    if(!el('sun-follow').checked)return;
     const c=serverClock,now=performance.now();
+    if(autoSun){
+        const live=!!c&&now-c.received<=75000;
+        el('sun-follow').checked=el('sun-bearing').disabled=el('sun-alt').disabled=live;
+        if(!live){manualSun();el('sun-status').textContent='Azimuth clockwise from north';return}
+    }
+    if(!el('sun-follow').checked)return;
     if(!c||now-c.received>75000){
         manualSun();el('sun-status').textContent='Waiting for server · manual sun';return;
     }
@@ -2821,7 +2853,7 @@ function configureSun(){
     clearInterval(clockPoll);clearInterval(clockAnimation);serverClock=null;
     const generation=++clockGeneration,follow=el('sun-follow').checked;
     el('sun-bearing').disabled=el('sun-alt').disabled=follow;
-    if(follow){
+    if(follow||autoSun){
         displayServerSun();syncServerClock(generation);
         clockPoll=setInterval(()=>syncServerClock(generation),30000);
         clockAnimation=setInterval(displayServerSun,600);
@@ -2832,12 +2864,13 @@ for(const [id,key] of [['sun-bearing','sunAz'],['sun-alt','sunAlt']]){
     const control=el(id);
     if(sunQuery.has(key)&&Number.isFinite(Number(sunQuery.get(key))))control.value=sunQuery.get(key);
     control.oninput=()=>{el(id+'-value').textContent=control.value+'°'};
-    control.onchange=()=>{manualSun();syncCameraUrl()};
+    control.onchange=()=>{autoSun=false;configureSun();syncCameraUrl()};
 }
 const captureDate=sunQuery.get('at');
 const canFollowSun=!data.staticDemo&&!captureDate&&!data.seedMode&&/^https?:$/.test(location.protocol)&&!location.pathname.includes('/snapshots/');
+let autoSun=canFollowSun&&!['sunAz','sunAlt','sunSync'].some(key=>sunQuery.has(key));
 el('sun-follow-label').hidden=!canFollowSun;el('sun-follow').checked=canFollowSun&&sunQuery.get('sunSync')==='1';
-el('sun-follow').onchange=()=>{configureSun();syncCameraUrl()};
+el('sun-follow').onchange=()=>{autoSun=false;configureSun();syncCameraUrl()};
 el('shadow').onclick=()=>{shadows=!shadows;el('shadow').setAttribute('aria-pressed',shadows);requestDraw()};
 window.addEventListener('resize',()=>{requestDraw();if(active)loadScene(true).catch(fail)});
 // Keep overlay changes independent of terrain and the rendered-view cache.

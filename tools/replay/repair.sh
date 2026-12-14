@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Run next to an isolated Forge renderer. Keep the web server out of this trust boundary.
+set -euo pipefail
+if (( $# != 6 )); then
+    echo "Usage: $0 BUILD DATABASE WORLD PRIVATE_GAME STAGING RENDERED" >&2
+    exit 2
+fi
+build="$(realpath "$1")"
+db="$(realpath "$2")"
+world="$(realpath "$3")"
+capture="$(realpath "$4/maimap-capture")"
+stage="$(realpath "$5")"
+dest="$(realpath "$6")"
+[[ "$stage" != "$dest" && -d "$dest/ready" && "$world" != "$(realpath "$4")"/saves/* ]]
+if [[ -e "$capture/replay.txt" || -e "$capture/active.txt" || -n "$(ls -A "$stage")" ]]; then
+    echo "Use an idle renderer and an empty staging directory." >&2
+    exit 1
+fi
+work="$(mktemp -d "$capture/audit-XXXXXXXX")"
+echo "Audit files in $work"
+run_tool(){
+    java -XX:ActiveProcessorCount=1 -Xmx768m -cp "$build:$build/maimap-engine.jar" "local.maimap.engine.$1" "${@:2}"
+}
+run_tool RepairPlan "$db" "$world" "$work/queue" | tee "$work/report"
+[[ -s "$work/queue" ]] || exit 0
+cp "$work/queue" "$work/request"
+mv "$work/request" "$capture/replay.txt"
+while [[ -e "$capture/replay.txt" || -e "$capture/active.txt" ]]; do sleep 2; done
+run_tool PublishReplay "$world" "$work/queue" "$stage" "$dest"

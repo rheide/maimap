@@ -184,6 +184,16 @@ final class ArchiveCatalog {
         try(PreparedStatement p=db.prepareStatement("UPDATE catalog SET materials=?,images=? WHERE id=1")){
             p.setBytes(1,archive);p.setString(2,JSON.toJson(refs));p.executeUpdate();
         }
+        // Repeated recapture can append thousands of lit meshes per publication.
+        // The full JSON now lives in the catalog and immutable model pages.
+        // Keep only what subsequent patches and overview rebuilds consult.
+        for(int i=rows;i<models.rows.size();i++){
+            JsonObject r=models.rows.get(i);
+            names.add(str(r,"name",""));kinds.add(str(r,"kind","cube"));
+            metadata.add(r.has("meta")?r.get("meta").getAsInt():0);
+            surfaces.put(i,summary(r));
+            models.rows.set(i,null);
+        }
         rows=models.rows.size();images=models.images.size();catalog.addProperty("imageCount",images);
     }
 }

@@ -33,6 +33,11 @@ final class SpecialQuads extends WorldVertexBufferUploader {
             throws ReflectiveOperationException, IOException {
         TileEntityRendererDispatcher dispatcher=TileEntityRendererDispatcher.instance;
         if(tile==null || dispatcher.getRenderer(tile)==null)return Collections.emptyList();
+        // Render only the board and post. Never pass player text to the capture renderer.
+        if(tile instanceof net.minecraft.tileentity.TileEntitySign){
+            TileEntity blank=new net.minecraft.tileentity.TileEntitySign();
+            blank.setWorld(tile.getWorld());blank.setPos(tile.getPos());tile=blank;
+        }
         List<Object> faces=recordTile(mc,tile,terrain,textures,false);
         // Some renderers submit geometry only on the normal client path.
         // Never combine passes: that would duplicate translucent faces.

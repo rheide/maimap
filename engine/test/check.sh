@@ -37,3 +37,4 @@ java -Xmx256m -cp ".:$engine" local.maimap.engine.StaticExport crop second
 java -Xmx256m -cp ".:$engine" local.maimap.engine.StructureTest "$root/demo"
 java -Xmx384m -cp ".:$engine" local.maimap.engine.StaticExport "$root/demo" tower 1844 -12854 128
 java -Xmx256m -cp ".:$engine" local.maimap.engine.StructureTest tower
+java -Xmx384m -cp ".:$engine" local.maimap.engine.StreetTest "$root/demo"

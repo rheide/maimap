@@ -204,6 +204,7 @@ public final class Bridge implements IWorldEventListener {
             try {
                 Chunk loaded=world.getChunkProvider().getLoadedChunk(pos.getX()>>4,pos.getZ()>>4);
                 TileEntity tile=loaded==null?null:loaded.getTileEntity(pos,Chunk.EnumCreateEntityType.CHECK);
+                if(tile instanceof net.minecraft.tileentity.TileEntitySign)return update;
                 SPacketUpdateTileEntity packet = tile == null ? null : tile.getUpdatePacket();
                 if (packet == null) {
                     update.addProperty("needsRefresh",true);

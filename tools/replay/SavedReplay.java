@@ -1,0 +1,176 @@
+package local.maimap;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.zip.*;
+import net.minecraft.block.Block;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.*;
+import net.minecraft.client.renderer.*;
+import net.minecraft.client.multiplayer.*;
+import net.minecraft.nbt.*;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.math.*;
+import net.minecraft.world.chunk.*;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
+
+/** Private 1.12.2 capture fixture. Read existing chunks only, never request them from a server. */
+public final class SavedReplay {
+    private static SavedReplay job;
+    static boolean recording;
+    public static boolean compiled(boolean actual){return actual||recording;}
+    public static void draw(int list,Object part,float scale){
+        if(!recording){GlStateManager.callList(list);return;}
+        for(ModelBox box:((ModelRenderer)part).cubeList)box.render(Tessellator.getInstance().getBuffer(),scale);
+    }
+    final Path source=Paths.get(System.getProperty("maimap.replaySource"));
+    final Path root=Paths.get("maimap-capture");
+    final Map<Integer,String> names=new HashMap<>();
+    final Map<Integer,IBlockState> states=new HashMap<>();
+    final LinkedHashMap<Long,Chunk> recent=new LinkedHashMap<>(32,.75f,true);
+    final IntegratedModels models=new IntegratedModels(null);
+    final WorldQuads terrain;
+    BufferedReader queue;
+    PrintWriter log;
+    String next;
+    SavedReplay(Minecraft mc)throws Exception{
+        terrain=new WorldQuads(mc);
+        try(InputStream input=Files.newInputStream(source.resolve("level.dat"))){
+            NBTTagList ids=CompressedStreamTools.readCompressed(input).getCompoundTag("FML").getCompoundTag("Registries").getCompoundTag("minecraft:blocks").getTagList("ids",10);
+            for(int i=0;i<ids.tagCount();i++){
+                NBTTagCompound pair=ids.getCompoundTagAt(i);
+                names.put(pair.getInteger("V"),pair.getString("K"));
+            }
+        }
+        if(names.isEmpty())throw new IOException("Missing save registry");
+    }
+    static int nibble(byte[] b,int i){return b.length==0?0:(b[i>>1]>>((i&1)*4))&15;}
+    NBTTagCompound read(int x,int z)throws IOException{
+        Path file=source.resolve("region/r."+(x>>5)+"."+(z>>5)+".mca");
+        if(!Files.isRegularFile(file))return null;
+        try(RandomAccessFile in=new RandomAccessFile(file.toFile(),"r")){
+            in.seek(4*((x&31)+(z&31)*32));
+            int header=in.readInt();
+            if(header==0)return null;
+            in.seek((header>>>8)*4096L);
+            int size=in.readInt(),codec=in.read();
+            if(size<2||size>(header&255)*4096-4||codec<1||codec>2)throw new IOException("Invalid chunk header");
+            byte[] data=new byte[size-1];in.readFully(data);
+            InputStream raw=new ByteArrayInputStream(data);
+            try(DataInputStream reader=new DataInputStream(codec==1?new GZIPInputStream(raw):new InflaterInputStream(raw))){
+                NBTTagCompound level=CompressedStreamTools.read(reader,new NBTSizeTracker(67108864L)).getCompoundTag("Level");
+                if(level.getInteger("xPos")!=x||level.getInteger("zPos")!=z)throw new IOException("Mismatched chunk");
+                return level;
+            }
+        }
+    }
+    Chunk chunk(WorldClient world,int x,int z)throws IOException{
+        long key=ChunkPos.asLong(x,z);
+        if(recent.containsKey(key))return recent.get(key);
+        NBTTagCompound level=read(x,z);
+        Chunk c=new Chunk(world,x,z);
+        if(level!=null){
+            byte[] biome=level.getByteArray("Biomes");
+            if(biome.length==256)System.arraycopy(biome,0,c.getBiomeArray(),0,256);
+            NBTTagList sections=level.getTagList("Sections",10);
+            for(int j=0;j<sections.tagCount();j++){
+                NBTTagCompound s=sections.getCompoundTagAt(j);
+                int sy=s.getInteger("Y");
+                byte[] ids=s.getByteArray("Blocks"),add=s.getByteArray("Add"),extra=s.getByteArray("Add2"),meta=s.getByteArray("Data");
+                if(sy<0||sy>15||ids.length!=4096)throw new IOException("Invalid section");
+                ExtendedBlockStorage store=new ExtendedBlockStorage(sy*16,true);
+                for(int i=0;i<4096;i++){
+                    int id=(ids[i]&255)|(nibble(add,i)<<8)|(nibble(extra,i)<<12);
+                    if(id==0)continue;
+                    int m=nibble(meta,i),k=id*16+m;
+                    IBlockState state=states.get(k);
+                    if(state==null){
+                        String name=names.get(id);
+                        Block block=name==null?null:Block.getBlockFromName(name);
+                        if(block==null)continue;
+                        states.put(k,state=block.getStateFromMeta(m));
+                    }
+                    store.set(i&15,i>>8,(i>>4)&15,state);
+                }
+                if(s.getByteArray("BlockLight").length==2048)store.setBlockLight(new NibbleArray(s.getByteArray("BlockLight")));
+                if(s.getByteArray("SkyLight").length==2048)store.setSkyLight(new NibbleArray(s.getByteArray("SkyLight")));
+                c.getBlockStorageArray()[sy]=store;
+            }
+            NBTTagList tiles=level.getTagList("TileEntities",10);
+            for(int j=0;j<tiles.tagCount();j++){
+                NBTTagCompound tag=tiles.getCompoundTagAt(j);
+                for(int l=1;l<=4;l++)tag.removeTag("Text"+l);
+                TileEntity te=TileEntity.create(world,tag);
+                if(te!=null){te.setWorld(world);te.validate();c.getTileEntityMap().put(te.getPos(),te);}
+            }
+        }
+        recent.put(key,c);
+        while(recent.size()>36)recent.remove(recent.keySet().iterator().next());
+        return c;
+    }
+    @SuppressWarnings("unchecked")
+    void render(Minecraft mc)throws Exception{
+        String[] h=next.split(" ");
+        int x=Integer.parseInt(h[0]),z=Integer.parseInt(h[1]);
+        Map<Long,Chunk> map=(Map<Long,Chunk>)WorldQuads.field(ChunkProviderClient.class,"chunkMapping","field_73236_b").get(mc.world.getChunkProvider());
+        Map<Long,Chunk> old=new HashMap<>();
+        CapturePage page=new CapturePage();
+        IntegratedModels.Batch batch=models.new Batch(null,x,z,page);
+        try{
+            for(int i=x-1;i<=x+1;i++)for(int j=z-1;j<=z+1;j++){
+                Long key=ChunkPos.asLong(i,j);
+                Chunk c=chunk(mc.world,i,j);
+                old.put(key,map.put(key,c));
+            }
+            for(int i=2;i<h.length;i++){
+                int p=Integer.parseInt(h[i]);
+                BlockPos pos=new BlockPos(16*x+(p&15),p>>8,16*z+((p>>4)&15));
+                IBlockState state=mc.world.getBlockState(pos);
+                String name=state.getBlock().getRegistryName().toString();
+                if(name.equals("minecraft:air")){log.println("missing "+x+" "+z+" "+p);continue;}
+                try{
+                    List<Object> faces=terrain.build(mc,pos,state,batch);
+                    if(state.getBlock().hasTileEntity(state)){
+                        recording=true;
+                        try{faces.addAll(SpecialQuads.capture(mc,mc.world.getTileEntity(pos),terrain,batch));}
+                        finally{recording=false;}
+                    }
+                    int meta=Block.BLOCK_STATE_IDS.get(state)&15;
+                    log.println(x+" "+z+" "+p+" "+name+" "+meta+" "+faces.size());
+                    if(faces.size()>4096)continue;
+                    batch.record(p,name,meta,faces);
+                    if(batch.count>=16384){batch.run();batch=models.new Batch(null,x,z,page);}
+                }catch(Exception|LinkageError e){log.println("failed "+x+" "+z+" "+p+" "+name+" "+e);}
+            }
+        }finally{
+            old.forEach((k,c)->{if(c==null)map.remove(k);else map.put(k,c);});
+        }
+        batch.last=true;batch.run();log.flush();
+    }
+    static void tick(Minecraft mc){
+        if(System.getProperty("maimap.replaySource")==null||System.getProperty("maimap.fixture")==null||
+            mc.world==null||mc.getIntegratedServer()==null||mc.player==null)return;
+        try{
+            if(job==null)job=new SavedReplay(mc);
+            if(job.queue==null){
+                Path file=job.root.resolve("replay.txt");
+                if(!Files.exists(file))return;
+                Files.move(file,job.root.resolve("active.txt"),StandardCopyOption.REPLACE_EXISTING);
+                job.queue=Files.newBufferedReader(job.root.resolve("active.txt"));
+                job.log=new PrintWriter(Files.newBufferedWriter(job.root.resolve("replay.log"),StandardOpenOption.CREATE,StandardOpenOption.APPEND));
+                job.next=job.queue.readLine();
+            }
+            long deadline=System.nanoTime()+100000000L;
+            while(job.next!=null&&System.nanoTime()<deadline){
+                try{job.render(mc);}catch(Exception|LinkageError e){job.log.println("error "+job.next+" "+e);job.log.flush();}
+                job.next=job.queue.readLine();
+            }
+            if(job.next==null){
+                job.log.println("done");job.log.close();job.queue.close();job.queue=null;
+                Files.delete(job.root.resolve("active.txt"));
+            }
+        }catch(Exception e){System.err.println("[MaiMap replay] "+e);}
+    }
+}

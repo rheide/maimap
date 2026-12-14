@@ -12,7 +12,7 @@ import static local.maimap.engine.IO.*;
 final class StaticCatalog {
     final StaticExport export;
     final JsonObject catalog;
-    final int pageSize;
+    final int pageSize,outputSize;
     final Map<Integer,Integer> sprites=new LinkedHashMap<>();
     final JsonArray pages=new JsonArray(),models=new JsonArray();
     final ByteArrayOutputStream lighting=new ByteArrayOutputStream();
@@ -20,7 +20,7 @@ final class StaticCatalog {
     final Set<Integer> png=new HashSet<>();
 
     StaticCatalog(StaticExport export,JsonObject catalog){
-        this.export=export;this.catalog=catalog;pageSize=num(catalog,"pageSize");
+        this.export=export;this.catalog=catalog;pageSize=num(catalog,"pageSize");outputSize=Math.min(256,pageSize);
         if(catalog.has("pngPages"))for(JsonElement e:catalog.getAsJsonArray("pngPages"))png.add(e.getAsInt());
     }
     ByteBuffer page(String key,int number)throws IOException{
@@ -28,8 +28,33 @@ final class StaticCatalog {
         return ByteBuffer.wrap(unzip(export.asset(name))).order(ByteOrder.LITTLE_ENDIAN);
     }
     JsonArray header(ByteBuffer b)throws IOException{
-        int n=b.getInt();byte[] raw=new byte[n];b.get(raw);
-        return JsonParser.parseString(text(raw)).getAsJsonArray();
+        return header(b,0,null,false);
+    }
+    // During dependency discovery skip vertex arrays entirely. During export
+    // materialize only selected rows and read the header in place.
+    JsonArray header(ByteBuffer b,int page,Set<Integer> selected,boolean refs)throws IOException{
+        int n=b.getInt();
+        if(n<0||n>b.remaining())throw new IOException("Invalid model header");
+        InputStream in=new ByteArrayInputStream(b.array(),b.arrayOffset()+b.position(),n);
+        b.position(b.position()+n);
+        JsonArray rows=new JsonArray();
+        try(com.google.gson.stream.JsonReader r=new com.google.gson.stream.JsonReader(new InputStreamReader(in,"UTF-8"))){
+            r.beginArray();
+            while(r.hasNext()){
+                if(refs){
+                    JsonObject row=new JsonObject();
+                    r.beginObject();
+                    while(r.hasNext()){
+                        if(r.nextName().equals("geometryRef"))row.addProperty("geometryRef",r.nextInt());
+                        else r.skipValue();
+                    }
+                    r.endObject();rows.add(row);
+                }else if(selected==null||selected.contains(page*pageSize+rows.size()))rows.add(JsonParser.parseReader(r));
+                else{r.skipValue();rows.add(JsonNull.INSTANCE);}
+            }
+            r.endArray();
+        }
+        return rows;
     }
     int sprite(JsonElement e){
         int i=e.getAsInt();
@@ -108,7 +133,7 @@ final class StaticCatalog {
             quads(e.getValue().getAsJsonArray());
         compactCapture(row,id);
         models.add(row);
-        if(models.size()==pageSize)flush();
+        if(models.size()==outputSize)flush();
     }
     void flush()throws IOException{
         if(models.size()==0)return;
@@ -138,7 +163,7 @@ final class StaticCatalog {
         Set<Integer> seen=new HashSet<>();
         Map<Integer,Integer> references=new HashMap<>();
         while(!needed.isEmpty()){
-            int p=needed.first()/pageSize;JsonArray rows=header(page("pages",p));
+            int p=needed.first()/pageSize;JsonArray rows=header(page("pages",p),p,null,true);
             while(!needed.isEmpty()&&needed.first()/pageSize==p){
                 int id=needed.first();needed.remove(id);seen.add(id);
                 JsonObject row=rows.get(id%pageSize).getAsJsonObject();
@@ -158,7 +183,7 @@ final class StaticCatalog {
             palette.set(i,new JsonPrimitive(export.ids.get(old.get(palette.get(i).getAsInt()))));
         int p=-1;ByteBuffer raw=null;JsonArray rows=null;
         for(int i:order){
-            if(i/pageSize!=p){p=i/pageSize;raw=page("pages",p);rows=header(raw);}
+            if(i/pageSize!=p){rows=null;p=i/pageSize;raw=page("pages",p);rows=header(raw,p,seen,false);}
             add(rows.get(i%pageSize).getAsJsonObject(),raw,p,export.ids.get(i));
         }
         flush();
@@ -198,6 +223,6 @@ final class StaticCatalog {
         JsonObject spritesByMaterial=obj();
         for(Map.Entry<String,JsonElement> e:aliases.entrySet())
             spritesByMaterial.addProperty(""+export.ids.get(Integer.parseInt(e.getKey())),export.ids.get(e.getValue().getAsInt()));
-        return obj("billboards",spritesByMaterial,"pages",pages,"pageSize",pageSize,"sprites",files,"imageCount",sprites.size(),"rgba",rgba,"pngPages",pngPages);
+        return obj("billboards",spritesByMaterial,"pages",pages,"pageSize",outputSize,"sprites",files,"imageCount",sprites.size(),"rgba",rgba,"pngPages",pngPages);
     }
 }

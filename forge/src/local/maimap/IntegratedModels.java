@@ -52,6 +52,7 @@ public final class IntegratedModels {
     private WorldQuads dispatcher;
     private Set<String> requests;
     private final Map<Chunk,Long> done=new WeakHashMap<>();
+    private final Set<String> blendedSprites=new HashSet<>();
     private final Map<TextureAtlasSprite,String> sprites=new IdentityHashMap<>();
     private final ThreadPoolExecutor writer=new ThreadPoolExecutor(0,1,20,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(2),r->{Thread t=new Thread(r,"MaiMap client models");t.setDaemon(true);t.setPriority(Thread.MIN_PRIORITY);return t;});
@@ -62,7 +63,7 @@ public final class IntegratedModels {
 
     public IntegratedModels(Bridge bridge){this.bridge=bridge;}
     @SubscribeEvent public void reload(net.minecraftforge.client.event.TextureStitchEvent.Post e){
-        done.clear();sprites.clear();dispatcher=null;chunk=null;batch=null;
+        done.clear();sprites.clear();blendedSprites.clear();dispatcher=null;chunk=null;batch=null;
     }
     @SubscribeEvent public void tick(TickEvent.RenderTickEvent e){
         if(e.phase!=TickEvent.Phase.END)return;
@@ -79,7 +80,7 @@ public final class IntegratedModels {
                 next.addEventListener(bridge);
                 if(remote)System.out.println("[MaiMap] Trusted Forge capture active for "+server);
             }
-            journal=current;targets.clear();done.clear();sprites.clear();chunk=null;batch=null;dispatcher=null;
+            journal=current;targets.clear();done.clear();sprites.clear();blendedSprites.clear();chunk=null;batch=null;dispatcher=null;
             delay=60;warned=false;
         }
         if(listening==null||mc.player==null||
@@ -87,14 +88,14 @@ public final class IntegratedModels {
         try{
             Set<String> wanted=remote?Collections.emptySet():current.requests;
             if(retry.getAndSet(false)){
-                done.clear();chunk=null;batch=null;sprites.clear();
+                done.clear();chunk=null;batch=null;sprites.clear();blendedSprites.clear();
                 delay=300;return;
             }
-            if(requests!=wanted){targets.clear();requests=wanted;done.clear();chunk=null;batch=null;sprites.clear();}
+            if(requests!=wanted){targets.clear();requests=wanted;done.clear();chunk=null;batch=null;sprites.clear();blendedSprites.clear();}
             int budget=CapturePolicy.budget(remote?null:mc.getIntegratedServer().tickTimeArray);
             if(budget==0){delay=10;return;}
             if(dispatcher==null)dispatcher=new WorldQuads(mc);
-            if(chunk!=null&&mc.world.getChunkProvider().getLoadedChunk(chunk.x,chunk.z)!=chunk){chunk=null;batch=null;sprites.clear();}
+            if(chunk!=null&&mc.world.getChunkProvider().getLoadedChunk(chunk.x,chunk.z)!=chunk){chunk=null;batch=null;sprites.clear();blendedSprites.clear();}
             long deadline=System.nanoTime()+budget;
             if(chunk==null){
                 int x=mc.player.chunkCoordX,z=mc.player.chunkCoordZ;
@@ -171,7 +172,7 @@ public final class IntegratedModels {
             batch=null;chunk=null;
         }catch(Exception|LinkageError problem){
             if(!warned){warned=true;System.err.println("[MaiMap] Client renderer: "+problem);}
-            chunk=null;batch=null;delay=120;sprites.clear();
+            chunk=null;batch=null;delay=120;sprites.clear();blendedSprites.clear();
         }
     }
     // Copy frame pixels while on the render thread. PNG encoding and all disk IO run on the writer.
@@ -203,6 +204,11 @@ public final class IntegratedModels {
                 bytes.putInt(data[i]=src.get(v*w+u));
             }
             String file=UUID.nameUUIDFromBytes(bytes.array())+".png";
+            // A texture with no opaque pixels loses its glass entirely in the
+            // cutout pass. Binary alpha and fully invisible masks stay cutouts.
+            int maxAlpha=0;
+            for(int pixel:data)maxAlpha=Math.max(maxAlpha,pixel>>>24);
+            if(maxAlpha>0&&maxAlpha<255)blendedSprites.add(file);
             pixels.put(file,data);return file;
         }
         void record(int p,String name,int meta,List<Object> faces){
@@ -220,7 +226,7 @@ public final class IntegratedModels {
                         if(j<3)points[k][j]=value;else uv[k][j-3]=value;
                     }
                 }
-                quads.add(new Object[]{side,face.get("png"),points,uv,"TRANSLUCENT".equals(face.get("layer")),null,face.get("litColors")});
+                quads.add(new Object[]{side,face.get("png"),points,uv,"TRANSLUCENT".equals(face.get("layer"))||blendedSprites.contains(face.get("png")),null,face.get("litColors")});
             }
             rows.add(new Object[]{p,name,meta,quads});
             skipped.clear(p);
