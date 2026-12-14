@@ -82,7 +82,7 @@ final class ArchiveUpdates implements AutoCloseable {
         if(!missing.isEmpty())expandBounds();
         models=new Models(app.server,app.options.getProperty("clientJar",""),world.version);
         app.web.meshCache.warmSprites(data.getAsJsonObject("catalogFiles"));
-        catalog=new ArchiveCatalog(site,data.getAsJsonObject("catalogFiles"),world,models,db);
+        catalog=new ArchiveCatalog(site,data.getAsJsonObject("catalogFiles"),world,models,db,app.web.liveIndex.grid);
         surface=new Surface(world,models);
         if(world instanceof WorldSource.Legacy)surface.samples=new RenderSamples(app.bridge,models);
         data.addProperty("liveUpdates",app.live);scene.addProperty("predict",false);

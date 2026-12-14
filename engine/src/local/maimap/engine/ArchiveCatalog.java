@@ -24,16 +24,22 @@ final class ArchiveCatalog {
     final List<String> names=new ArrayList<>(),kinds=new ArrayList<>();
     final Map<Integer,JsonObject> surfaces=new HashMap<>();
     final Connection db;
+    final GridMaterials grid;
     int rows,images;
     ArchiveCatalog(Path site,JsonObject catalog,WorldSource world,Models m,Connection db)throws Exception{
-        this.site=site;this.world=world;this.catalog=catalog;this.db=db;models=m;
+        this(site,catalog,world,m,db,null);
+    }
+    ArchiveCatalog(Path site,JsonObject catalog,WorldSource world,Models m,Connection db,GridMaterials grid)throws Exception{
+        this.grid=grid;this.site=site;this.world=world;this.catalog=catalog;this.db=db;models=m;
         Set<String> conflicts=new HashSet<>();
         Map<String,JsonArray> sprites=new HashMap<>(),fixed=new HashMap<>();
         Map<String,Integer> fixedIds=new HashMap<>();
         for(JsonElement page:catalog.getAsJsonArray("pages")){
             byte[] raw=unzip(Published.read(db,site,page.getAsString()));
             int n=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).getInt();
-            for(JsonElement e:JsonParser.parseString(new String(raw,4,n,"UTF-8")).getAsJsonArray()){
+            JsonArray entries=JsonParser.parseString(new String(raw,4,n,"UTF-8")).getAsJsonArray();
+            project(page.getAsString(),entries,raw,4+n);
+            for(JsonElement e:entries){
                 JsonObject r=e.getAsJsonObject();
                 String name=str(r,"name",""),kind=str(r,"kind","cube");
                 int i=names.size();
@@ -214,6 +220,10 @@ final class ArchiveCatalog {
             }
         }
     }
+    private void project(String name,JsonArray rows,byte[] raw,int offset){
+        if(grid!=null)try{grid.add(name,rows,raw,offset);}
+        catch(IOException|RuntimeException bad){System.err.println("[MaiMap] Using full materials for "+name+": "+bad);}
+    }
     void flush()throws Exception{
         if(rows==models.rows.size())return;
         JsonArray pages=catalog.getAsJsonArray("pages"),sprites=catalog.getAsJsonArray("sprites");
@@ -229,7 +239,9 @@ final class ArchiveCatalog {
             }
             for(;i<end;i++)page.add(models.rows.get(i));
             byte[] json=bytes(JSON.toJson(page));
-            pages.add(Published.put(db,"models",gzip(buffer(4+json.length+colors.length).putInt(json.length).put(json).put(colors).array())));
+            String name=Published.put(db,"models",gzip(buffer(4+json.length+colors.length).putInt(json.length).put(json).put(colors).array()));
+            pages.add(name);
+            project(name,page,colors,0);
         }
         JsonArray refs;byte[] archive;
         try(Statement s=db.createStatement();ResultSet rs=s.executeQuery("SELECT materials,images FROM catalog WHERE id=1")){

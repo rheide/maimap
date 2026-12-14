@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
+if command -v node >/dev/null; then node "$root/engine/test/viewer-performance.cjs"; fi
 client="$(realpath "$1")"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT

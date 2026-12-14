@@ -160,6 +160,8 @@ Forge tile entity capture temporarily requests the non-VBO path during the synch
 
 ### Model delivery
 
+Automatic two- and four-block grids retain clipped structure pages. When a repair refers to a whole detail tile, the worker extracts floors and undersides from hinted columns and cuts openings in grid walls. The hosted writer projects texture and color data into a bounded 16 MiB in-memory cache served through `batch/grid1`. Missing projections and model placements use the full catalog.
+
 The live viewer requests immutable model groups through `batch/mesh1`. A derived page uses little-endian offsets for individual material records, a Float64 dictionary and Uint16 geometry indices. A single lower-priority writer builds missing gzip pages in `browser-models-v1` as requests arrive. Requests can use the original encoding while the cache warms up. Read-only servers reuse existing pages. The cache is disposable and has a default disk budget of 128 MiB. The authoritative model pages, snapshot references and static exports keep their existing formats.
 
 The mobile viewer decodes up to two model pages at once in one worker. It budgets 1.5 MiB for raw pages and another 1.5 MiB for decoded materials, apart from the current job. During movement the upload lanes share a 1 MiB mobile or 4 MiB desktop target per animation frame. An indivisible instance buffer can exceed this target.
@@ -180,7 +182,7 @@ Desktop live views share an 8 MiB decoded grid cache across workers and retain u
 
 Opaque axis-aligned faces share a four-corner WebGL primitive. Each instance supplies a 32-byte record with the origin, far endpoints, texture, tint, direction and join fields. Sorted translucent faces, custom UVs and nonrectangular geometry use the existing vertex path. The instance path participates in picking, culling and both camera and shadow draws.
 
-The live desktop viewer uses IndexedDB when Web Crypto is available. It caches only requested detail levels 1, 2 and 4, skipping provisional coverage and wide pages. Mesh keys hash the format version, catalog, scene origin, detail and grid mode, tile position, dimensions and content version, and the same data for adjacent tiles used for stitching. Tiles without individual versions use the immutable region hash. Any catalog change conservatively invalidates persistent geometry. Bump `meshFormat` for changes to meshing semantics or layout.
+The live desktop viewer uses IndexedDB with SHA-256 keys. On LAN HTTP a JavaScript implementation computes the same content identifiers as Web Crypto. It caches only requested detail levels 1, 2 and 4, skipping provisional coverage and wide pages. Mesh keys hash the format version, catalog, scene origin, detail and grid mode, tile position, dimensions and content version, and the same data for adjacent tiles used for stitching. Tiles without individual versions use the immutable region hash. Any catalog change conservatively invalidates persistent geometry. Bump `meshFormat` for changes to meshing semantics or layout.
 
 A dedicated worker reads and decompresses cached meshes on demand, transferring each decoded buffer to the viewer. While panning, the viewer checks coverage every 90 ms and batches tile arrivals for 32 ms. For one second after movement, new arrivals can trigger progress draws every 64 ms. Transparent groups of at least 256 faces use a stable radix sort on float depth keys.
 

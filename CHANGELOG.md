@@ -4,6 +4,9 @@
 
 ### Viewer and web server
 
+- Keep bridge openings visible on wide maps without building every nearby model after live repairs. Use compact grid materials and reuse mesh caches on LAN HTTP.
+- Restore padded frame reuse during pans with server sunlight and soften shadows near the horizon.
+
 - Switch between the Overworld, End and saved modded dimensions. Each has a separate database, map URL and history. The Nether is excluded.
 
 - Load the live tile index by region, refresh available server meshes in open tabs and share a GPU upload budget while moving.

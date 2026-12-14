@@ -13,6 +13,7 @@ import static local.maimap.engine.IO.*;
 final class LiveIndex {
     private final Path index;
     boolean trackGeometry;
+    final GridMaterials grid=new GridMaterials();
     volatile GeometryScene geometry;
     private BasicFileAttributes stamp;
     private byte[] html;
@@ -104,6 +105,7 @@ final class LiveIndex {
             if(body==null)body=gzip(raw);
             next.put(name,body);names.add(name);
         }
+        if(!grid.empty())data.addProperty("gridMaterials",true);
         data.add("regions",names);
         data.addProperty("packed",true);
         if(trackGeometry){
@@ -198,6 +200,8 @@ final class LiveIndex {
     static Batch plan(Path site,String route,MeshCache cache,LiveIndex index)throws IOException{
         boolean cells=route.startsWith("batch/atlas1/");
         if(cells)route="batch/sprites/"+route.substring("batch/atlas1/".length());
+        boolean projected=route.startsWith("batch/grid1/");
+        if(projected)route="batch/models/"+route.substring("batch/grid1/".length());
         boolean binary=route.startsWith("batch/mesh1/");
         if(binary)route="batch/models/"+route.substring("batch/mesh1/".length());
         if(route.length()>1100||!route.matches("batch/(regions|models|sprites|structure|lod-[0-9]{1,3})/[a-f0-9]{64}(-[a-f0-9]{64}){1,15}"))return null;
@@ -210,7 +214,12 @@ final class LiveIndex {
         for(int i=0;i<hashes.length;i++){
             Path path=paths[i]=site.resolve(parts[1]+"-"+hashes[i]+".bin.gz");
             long size;
-            if(parts[1].equals("regions")){
+            if(projected){
+                if(index==null)return null;
+                restored[i]=index.grid.get(path.getFileName().toString());
+                if(restored[i]==null)return null;
+                size=restored[i].length;
+            }else if(parts[1].equals("regions")){
                 if(index==null)return null;
                 restored[i]=index.region("region-"+hashes[i]+".json.gz");
                 if(restored[i]==null)return null;
@@ -226,7 +235,7 @@ final class LiveIndex {
                     size=restored[i].length;
                 }
             }
-            if(size<=0||size>(cells?16:4)*1024*1024-length)return null;
+            if(size<=0||size>(cells||binary?16:4)*1024*1024-length)return null;
             length+=size;ends[i]=length;
         }
         Batch result=new Batch(paths,restored,ends);

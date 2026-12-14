@@ -53,6 +53,19 @@ public final class LiveIndexTest {
             String hash=source.getFileName().toString().substring(7,71);
             byte[] mesh=LiveIndex.batch(dir,"batch/mesh1/"+hash+"-"+hash,cache);
             check(mesh!=null&&mesh.length==8+2*Files.size(cached));
+            LiveIndex index=new LiveIndex(dir);
+            String name=source.getFileName().toString(),route="batch/grid1/"+hash+"-"+hash;
+            check(LiveIndex.plan(dir,route,null,index)==null);
+            rows.get(0).getAsJsonObject().add("faces",JSON.toJsonTree(new int[]{-1,-1,-1,-1,-1,-1}));
+            rows.add(obj("kind","captured","faces",new int[]{-1},"geometryRef",13));
+            index.grid.add(name,rows,new byte[0],0);
+            check(LiveIndex.plan(dir,route,null,index)!=null);
+            byte[] raw=unzip(index.grid.get(name));
+            JsonArray grid=JsonParser.parseString(new String(raw,4,raw.length-4,"UTF-8")).getAsJsonArray();
+            check(grid.get(1).isJsonNull()&&!grid.get(0).getAsJsonObject().has("variants"));
+            JsonArray faces=grid.get(0).getAsJsonObject().getAsJsonArray("overviewFaces");
+            check(faces.size()==6);
+            for(JsonElement face:faces)check(face.getAsJsonArray().get(0).getAsInt()==7);
         }
         // Mixed sprite pages preserve PNGs that require browser color management.
         ByteArrayOutputStream pageSprites=new ByteArrayOutputStream();
