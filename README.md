@@ -123,6 +123,7 @@ MaiMap creates `config/maimap.properties` if absent. Restart Minecraft or reopen
 | `playerRadius` | `8` | With live updates, fill missing saved terrain within eight chunks of each overworld player, including outside the initial square. Set to 0 to disable or choose 1–32. |
 | `liveUpdates`, `bridgeDir` | `true`, `maimap-bridge` | Follows saved changes. Unexplored chunks stay blank unless you run pregen. |
 | `workers`, `processMemoryMiB` | `1`, `768` | One extraction worker. Up to two workers share this Java heap limit. |
+| `modelCacheMiB` | `128` | Disk limit for compressed browser models. Set to zero to serve original models only. |
 | `structureLayers` | `true` | Publish indexed structure locations to anyone with viewer access. Set to `false` to hide them. |
 | `playersUrl` | empty | Player markers are off. |
 

@@ -46,8 +46,38 @@ final class IO {
         Path tmp=Files.createTempFile(path.getParent(),".maimap-",".tmp");
         try{
             Files.write(tmp,data);
-            try{Files.move(tmp,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
-            catch(AtomicMoveNotSupportedException e){Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING);}
+            replace(tmp,path);
+        }finally{Files.deleteIfExists(tmp);}
+    }
+    private static void replace(Path tmp,Path path)throws IOException{
+        try{Files.move(tmp,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
+        catch(AtomicMoveNotSupportedException e){Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING);}
+    }
+    // Avoid several simultaneous full-size UTF-16/UTF-8 copies on publication.
+    // Only the JSON section escapes '<', so a name cannot close its script tag.
+    static void publishIndex(Path path,String template,JsonObject data)throws IOException{
+        int marker=template.indexOf("/*DATASET*/");
+        if(marker<0)throw new IOException("Missing dataset marker");
+        Path tmp=Files.createTempFile(path.getParent(),".maimap-",".tmp");
+        try{
+            try(Writer file=Files.newBufferedWriter(tmp,StandardCharsets.UTF_8)){
+                file.write(template,0,marker);
+                BufferedWriter json=new BufferedWriter(new Writer(){
+                    public void write(char[] chars,int off,int count)throws IOException{
+                        int end=off+count;
+                        for(int i=off;i<end;i++)if(chars[i]=='<'){
+                            file.write(chars,off,i-off);
+                            file.write("\\u003c");off=i+1;
+                        }
+                        file.write(chars,off,end-off);
+                    }
+                    public void flush()throws IOException{file.flush();}
+                    public void close()throws IOException{flush();}
+                },65536);
+                JSON.toJson(data,json);json.flush();
+                file.write(template.substring(marker+"/*DATASET*/".length()));
+            }catch(JsonIOException ex){throw new IOException("Writing map index",ex);}
+            replace(tmp,path);
         }finally{Files.deleteIfExists(tmp);}
     }
     static String blob(Path site,String prefix,byte[] data)throws IOException{

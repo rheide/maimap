@@ -147,3 +147,7 @@ A background scan checks SQLite history and legacy manifests. The writer checks 
 The writer no longer reparses the complete HTML and builds another complete JSON string for each snapshot. Hosted recovery uses the existing supervisor thread. It waits for the child process to exit, reports the exit status and retries with bounded delays. It does not monitor stalled requests or restart Minecraft.
 
 Forge tile entity capture temporarily requests the non-VBO path during the synchronous renderer call so that tessellator submissions remain observable. The original setting is restored in a finally block. An empty result gets a second attempt with the original VBO setting. MaiMap never combines the two passes. Direct GPU draws with no CPU path still require separate support.
+
+### Desktop model delivery
+
+The live desktop viewer requests immutable model groups through `batch/mesh1`. A derived page uses little-endian offsets for individual material records, a Float64 dictionary and Uint16 geometry indices. A single lower-priority writer builds missing gzip pages in `browser-models-v1` as requests arrive. Requests can use the original encoding while the cache warms up. Read-only servers reuse existing pages. The cache is disposable and has a default disk budget of 128 MiB. The authoritative model pages, snapshot references and static exports keep their existing formats.

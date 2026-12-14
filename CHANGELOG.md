@@ -32,6 +32,7 @@ See the [setup guide](README.md#refresh-configured-blocks-on-forge-1122) for cap
 - Check the cached Forge bridge against its sources before packaging a release.
 
 ### Performance and reliability
+n- Load the final terrain directly at regional desktop zoom. Reuse compressed downloads and decode individual models from indexed gzip pages. Stream large map publications to reduce peak Java heap use.
 
 - Load textures and terrain together on desktop, reuse nearby tile data and batch display updates. Serve small tile responses promptly and rebuild the live index without decoding every palette.
 - Store changed tile references in SQLite and stream timeline playback. Skip unchanged intervals and preserve existing snapshot files.

@@ -16,6 +16,7 @@ final class Web implements AutoCloseable {
     final Path site,bridge,history;
     final Properties config;
     final LiveIndex liveIndex;
+    final MeshCache meshCache;
     final LegacyRegions legacy=new LegacyRegions();
     final List<HttpServer> servers=new ArrayList<>();
     final ExecutorService pool=new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,
@@ -23,7 +24,7 @@ final class Web implements AutoCloseable {
     volatile String status="Waiting for saved terrain";
     Web(Path site,Path bridge,Properties config){
         this.site=site;this.bridge=bridge;this.config=config;
-        history=site.resolve("snapshots");liveIndex=new LiveIndex(site);
+        history=site.resolve("snapshots");liveIndex=new LiveIndex(site);meshCache=new MeshCache(site,config);
     }
     void start()throws IOException{
         if(!Boolean.parseBoolean(config.getProperty("webEnabled","true")))return;
@@ -151,7 +152,7 @@ final class Web implements AutoCloseable {
             }
             else if(route.equals("live-revision.json"))file=site.resolve(route);
             else if(route.startsWith("batch/")||route.matches("region-[a-f0-9]{64}[.]json[.]gz")){
-                body=route.startsWith("batch/")?LiveIndex.batch(site,route):liveIndex.region(route);
+                body=route.startsWith("batch/")?LiveIndex.batch(site,route,meshCache):liveIndex.region(route);
                 if(body==null)code=404;
                 else{
                     type="application/octet-stream";
@@ -184,5 +185,5 @@ final class Web implements AutoCloseable {
             }
         }finally{req.close();}
     }
-    public void close(){for(HttpServer s:servers)s.stop(0);pool.shutdownNow();}
+    public void close(){for(HttpServer s:servers)s.stop(0);pool.shutdownNow();meshCache.close();}
 }

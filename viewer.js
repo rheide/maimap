@@ -269,10 +269,10 @@ function originalMember(url){
     const match=typeof url==='string'&&/batch\/([a-z0-9-]+)\/([a-f0-9-]+)#(\d+)$/.exec(url);
     if(!match)return url;
     const hash=match[2].split('-')[Number(match[3])];
-    return url.slice(0,match.index)+match[1]+'-'+hash+'.bin.gz';
+    return url.slice(0,match.index)+(match[1]==='mesh1'?'models':match[1])+'-'+hash+'.bin.gz';
 }
 function batchCatalog(files){
-    return {...files,pages:batchFiles(files.pages,4),sprites:batchFiles(files.sprites,8)};
+    return {...files,pages:batchFiles(files.pages,4).map(p=>compactMobile?p:p.replace('batch/models/','batch/mesh1/')),sprites:batchFiles(files.sprites,8)};
 }
 function batchTerrain(tiles){
     const levels=new Set(tiles.flatMap(t=>Object.keys(t.files)));
@@ -340,7 +340,19 @@ function tileNeighbors(scene,tile,step){
         (n.z<tile.z+tile.depth&&tile.z<n.z+n.depth&&(n.x+n.width===tile.x||tile.x+tile.width===n.x)));
 }
 
-function packReader(fetchBlob,limit){
+function packReader(fetchBlob,limit,budget=0){
+    // Cache the compressed, content-addressed packs by bytes. A couple of
+    // large models shouldn't push out dozens of small terrain batches.
+    const sizes=new Map();
+    let bytes=0;
+
+    function trim(){
+        while(cache.size>limit||bytes>budget){
+            const first=cache.keys().next().value;
+            bytes-=sizes.get(first)??0;sizes.delete(first);cache.delete(first);
+        }
+    }
+
     const cache=new Map();
     return url=>{
         const key=url.split('#')[0];
@@ -351,7 +363,14 @@ function packReader(fetchBlob,limit){
             throw error;
         });
         cache.set(key,pending);
-        if(cache.size>limit)cache.delete(cache.keys().next().value);
+        if(budget&&!sizes.has(key)){
+            sizes.set(key,0);
+            pending.then(blob=>{
+                if(cache.get(key)!==pending)return;
+                sizes.set(key,blob.size);bytes+=blob.size;trim();
+            },()=>{if(!cache.has(key))sizes.delete(key)});
+        }
+        trim();
         return pending;
     };
 }
@@ -359,7 +378,7 @@ const readPack=packReader(async url=>{
     const res=await fetch(url,{cache:'force-cache'});
     if(!res.ok)throw Error('Map download failed ('+res.status+') '+url);
     return res.blob();
-},compactMobile?12:48);
+},compactMobile?12:512,compactMobile?0:32*1024*1024);
 async function catalogBuffer(url){
     const range=/#(\d+)(?:-(\d+))?$/.exec(url);
     if(range){
@@ -1363,40 +1382,88 @@ function districtWorker(){
         for(const ref of refs)materials[ref]=catalog.materials[ref];
         return {materials,images:catalog.images};
     }
+    const hot=new Map(),decoder=new TextDecoder();
+    let hotBytes=0;
+    // Decode only the material IDs referenced by this tile. The palette keeps
+    // exact coordinates and lighting values in a shared Float64Array.
+    function modelPage(buffer){
+        const view=new DataView(buffer),length=view.getUint32(0,true);
+        if(length!==0xb14d4d01){
+            const list=JSON.parse(decoder.decode(new Uint8Array(buffer,4,length)));
+            return i=>[list[i],4+length,Math.ceil(length/list.length)];
+        }
+        const count=view.getUint32(4,true),dictionary=view.getUint32(8,true);
+        const shapes=view.getUint32(12,true),lighting=view.getUint32(16,true);
+        const offsets=new Uint32Array(buffer,20,count);
+        const values=new Float64Array(buffer,dictionary,(shapes-dictionary)/8);
+        return i=>{
+            const a=i?offsets[i-1]:0,b=offsets[i];
+            if(b===undefined)throw Error('Missing material');
+            const m=JSON.parse(decoder.decode(new Uint8Array(buffer,20+4*count+a,b-a)));
+            let bytes=b-a;
+            if(m.meshRanges){
+                m.variants={};
+                for(const [key,[offset,n]] of Object.entries(m.meshRanges)){
+                    const faces=m.variants[key]=[],q=new Uint16Array(buffer,shapes+m.meshOffset+offset,n*42);
+                    bytes+=n*256;
+                    const rgb=p=>[values[q[p]],values[q[p+1]],values[q[p+2]]];
+                    for(let j=0;j<q.length;j+=42){
+                        const flags=q[j],uv=[],points=[],lit=flags&32?[]:null;
+                        for(let k=0;k<4;k++){
+                            points.push(rgb(j+2+k*3));
+                            const u=j+14+k*2;
+                            uv.push([values[q[u]],values[q[u+1]]]);
+                            if(lit){
+                                const c=j+25+k*4,col=rgb(c);
+                                if(q[j+41]&(1<<k))col.push(values[q[c+3]]);
+                                lit.push(col);
+                            }
+                        }
+                        faces.push([flags&7,q[j+1]-1,points,uv,!!(flags&8),flags&16?rgb(j+22):null,lit]);
+                    }
+                }
+            }
+            return [m,lighting,bytes];
+        };
+    }
     async function loadMaterials(rows){
         if(!catalog.files)return;
         if(catalog.compactMobile)return loadMobileMaterials(rows);
-        const size=catalog.files.pageSize, needed=new Set(rows.map(row=>Math.floor(row[6]/size)));
-        async function load(page){
-            if(pages.has(page)){
-                const old=pages.get(page);pages.delete(page);pages.set(page,old);return;
+        const size=catalog.files.pageSize,active=new Set();
+        let need=new Set(rows.map(r=>r[6]));
+        while(need.size){
+            const byPage=new Map(),more=new Set();
+            function bind(id,m){
+                catalog.materials[id]=m;
+                active.add(id);
+                if(m.geometryRef!==undefined&&!active.has(m.geometryRef))more.add(m.geometryRef);
             }
-            const buffer=await catalogBuffer(catalog.files.pages[page]);
-            const length=new DataView(buffer).getUint32(0,true);
-            const materials=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,4,length)));
-            for(let i=0;i<materials.length;i++){
-                const m=materials[i];
-                if(m.lightRange)m.decodedColors=new Uint8Array(buffer,4+length+m.lightRange[0],m.lightRange[1]);
-                catalog.materials[page*size+i]=m;
+            for(const id of need){
+                if(active.has(id))continue;
+                const entry=hot.get(id);
+                if(entry){hot.delete(id);hot.set(id,entry);bind(id,entry.m);continue}
+                const page=Math.floor(id/size);
+                if(!byPage.has(page))byPage.set(page,[]);
+                byPage.get(page).push(id);
             }
-            pages.set(page,buffer.byteLength);pageBytes+=buffer.byteLength;
+            const list=Array.from(byPage);
+            async function read([page,ids]){
+                const buf=await catalogBuffer(catalog.files.pages[page]);
+                const get=modelPage(buf);
+                for(const id of ids){
+                    const [m,lighting,cost]=get(id%size);
+                    if(m.lightRange)m.decodedColors=new Uint8Array(buf,lighting+m.lightRange[0],m.lightRange[1]).slice();
+                    const bytes=cost+256+(m.decodedColors?.length??0);
+                    hot.set(id,{m,bytes});hotBytes+=bytes;bind(id,m);
+                }
+            }
+            for(let i=0;i<list.length;i+=6)await Promise.all(list.slice(i,i+6).map(read));
+            need=more;
         }
-        async function fetchPages(ids){
-            const list=Array.from(ids);
-            for(let i=0;i<list.length;i+=6)await Promise.all(list.slice(i,i+6).map(load));
-        }
-        await fetchPages(needed);
-        const refs=new Set();
-        for(const r of rows){
-            const ref=catalog.materials[r[6]].geometryRef;
-            if(ref!==undefined&&!needed.has(Math.floor(ref/size)))refs.add(Math.floor(ref/size));
-        }
-        await fetchPages(refs);
-        for(const [page,bytes] of pages){
-            if(pageBytes<=(catalog.budget??20*1024*1024))break;
-            if(needed.has(page)||refs.has(page))continue;
-            for(let i=page*size;i<(page+1)*size;i++)delete catalog.materials[i];
-            pages.delete(page);pageBytes-=bytes;
+        for(const [id,entry] of hot){
+            if(hotBytes<=catalog.budget)break;
+            if(active.has(id))continue;
+            hot.delete(id);hotBytes-=entry.bytes;delete catalog.materials[id];
         }
     }
     const grids=new Map();
@@ -1547,7 +1614,12 @@ function districtWorker(){
                 self.postMessage(pack,[pack.all.buffer,pack.centers.buffer]);
                 return;
             }
-            let source;
+            const regions=new Set();
+            if(step>1&&step<=4&&(!catalog.compactMobile||!autoGrid||step<=2)&&(!autoGrid||tile.files.structure)){
+                for(const [x,z,depth] of tile.layered??[])if(depth>=step*12)regions.add((z>>4)*8+(x>>4));
+                for(const [x,z,gap] of tile.openSpans??[])if(gap>=Math.max(8,step*4))regions.add((z>>4)*8+(x>>4));
+            }
+            let source,structure;
             if(tile.section){
                 if(lastDetailURL!==tile.files[1]){
                     lastDetailURL=null;lastDetailRows=null;
@@ -1564,7 +1636,10 @@ function districtWorker(){
                     if(W>0&&H>0)source.push([X,y,Z,f,f<2?H:W,f===2||f===3?H:h,m,v]);
                 }
             }else if(step>1&&!catalog.compactMobile){
-                const [center]=await Promise.all([grid(tile,step),...neighbors.map(n=>grid(n,step))]);
+                const [center,detail]=await Promise.all([grid(tile,step),
+                    regions.size?decode(tile,tile.files.structure?'structure':1):null,
+                    ...neighbors.map(n=>grid(n,step))]);
+                structure=detail;
                 source=await decode(tile,step,center);
             }else source=await decode(tile,step,step>1?await grid(tile,step):null);
             let rows=source.map(
@@ -1603,15 +1678,10 @@ function districtWorker(){
                         for(let k=0;k<len;k++)lookup.set(x*4096+z+k*(alongZ?1:4096),sample);
                     }
                 }
-                const regions=new Set();
-                if(step<=4&&(!catalog.compactMobile||!autoGrid||step<=2)&&(!autoGrid||tile.files.structure)){
-                    for(const [x,z,depth] of tile.layered??[])if(depth>=step*12)regions.add((z>>4)*8+(x>>4));
-                    for(const [x,z,gap] of tile.openSpans??[])if(gap>=Math.max(8,step*4))regions.add((z>>4)*8+(x>>4));
-                }
                 if(regions.size)rows=rows.filter(r=>!regions.has(((r[2]-dz)>>4)*8+((r[0]-dx)>>4)));
                 stitch(rows,step,lookup,source.facades,dx,dz,tile.palette,tile);
                 if(regions.size){
-                    const detail=detailColumns(await decode(tile,tile.files.structure?'structure':1),regions,dx,dz,tile.palette);
+                    const detail=detailColumns(structure??await decode(tile,tile.files.structure?'structure':1),regions,dx,dz,tile.palette);
                     const railIds=new Set((tile.rails??[]).map(r=>tile.palette[r[3]]));
                     for(const row of resolveSprites(detail,tile))if(!railIds.has(row[6]))rows.push(row);
                 }
@@ -1837,7 +1907,9 @@ async function loadScene(keepCamera=false){
 
         if(active!==scene||moving)return;
     }
-    if(!mesh&&data.packed&&span>=128&&targetStep()<8&&scene.tiles.every(t=>t.files[8]))coverageStep=8;
+    // A second complete terrain pass is wasteful one level below the preview.
+    // Keep progressive coverage at closer zooms and on memory-limited devices.
+    if(!mesh&&data.packed&&span>=128&&targetStep()<(compactMobile?8:4)&&scene.tiles.every(t=>t.files[8]))coverageStep=8;
     if(active.tiles&&window.maimapDistrict)window.maimapDistrict.update();
     const step=desiredStep();
     const tiles=scene.tiles;

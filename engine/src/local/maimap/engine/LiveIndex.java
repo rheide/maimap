@@ -152,6 +152,11 @@ final class LiveIndex {
     // Virtual packs are immutable lists of existing hashes, with one cumulative
     // little-endian end offset per member. No duplicate files or registry needed.
     static byte[] batch(Path site,String route)throws IOException{
+        return batch(site,route,null);
+    }
+    static byte[] batch(Path site,String route,MeshCache cache)throws IOException{
+        boolean binary=route.startsWith("batch/mesh1/");
+        if(binary)route="batch/models/"+route.substring("batch/mesh1/".length());
         if(route.length()>1100||!route.matches("batch/(models|sprites|structure|lod-[0-9]{1,3})/[a-f0-9]{64}(-[a-f0-9]{64}){1,15}"))return null;
         String[] parts=route.split("/"),hashes=parts[2].split("-");
         Path[] paths=new Path[hashes.length];
@@ -161,7 +166,10 @@ final class LiveIndex {
         for(int i=0;i<hashes.length;i++){
             Path path=paths[i]=site.resolve(parts[1]+"-"+hashes[i]+".bin.gz");
             long size;
-            if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))size=Files.size(path);
+            if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)){
+                if(binary&&cache!=null)paths[i]=cache.lookup(path);
+                size=Files.size(paths[i]);
+            }
             else{
                 restored[i]=HistoryDetail.restore(site.resolve("snapshots"),path.getFileName().toString());
                 if(restored[i]==null)return null;

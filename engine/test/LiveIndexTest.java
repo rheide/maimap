@@ -34,6 +34,28 @@ public final class LiveIndexTest {
         check(text(unzip(Arrays.copyOfRange(packed,end,packed.length))).equals("two"));
         check(LiveIndex.batch(dir,path.replace("lod-8","../"))==null);
         check(LiveIndex.batch(dir,path.replace("lod-8","lod-4"))==null);
+        JsonObject escaped=obj("name","</script> ü \n <= >","large",String.join("",Collections.nCopies(80000,"<")));
+        String template=Engine.template();
+        publishIndex(dir.resolve("stream.html"),template,escaped);
+        check(text(Files.readAllBytes(dir.resolve("stream.html"))).equals(template.replace("/*DATASET*/",JSON.toJson(escaped).replace("<","\\u003c"))));
+        JsonArray rows=JsonParser.parseString("[{\"kind\":\"captured\",\"variants\":{\"0\":[[2,7,[[0,1,0],[1,1,0],[1,1,1],[0,1,1]],[[0,0],[1,0],[1,1],[0,1]],false]]}}]").getAsJsonArray();
+        byte[] meta=bytes(JSON.toJson(rows));
+        byte[] pageData=gzip(buffer(4+meta.length+1).putInt(meta.length).put(meta).put((byte)91).array());
+        Path source=dir.resolve(blob(dir,"models",pageData));
+        try(MeshCache cache=new MeshCache(dir,new Properties())){
+            cache.generate(source);
+            Path cached=cache.lookup(source);
+            check(!source.equals(cached));
+            ByteBuffer binary=ByteBuffer.wrap(unzip(Files.readAllBytes(cached))).order(ByteOrder.LITTLE_ENDIAN);
+            check(binary.getInt()==MeshPage.MAGIC&&binary.getInt()==1);
+            check(binary.getShort(binary.getInt(12))==2&&binary.getShort(binary.getInt(12)+2)==8);
+            check(binary.get(binary.getInt(16))==91);
+            String hash=source.getFileName().toString().substring(7,71);
+            byte[] mesh=LiveIndex.batch(dir,"batch/mesh1/"+hash+"-"+hash,cache);
+            check(mesh!=null&&mesh.length==8+2*Files.size(cached));
+        }
+        Properties disabled=new Properties();disabled.setProperty("modelCacheMiB","0");
+        try(MeshCache off=new MeshCache(dir,disabled)){check(off.lookup(source).equals(source));}
         LiveIndex live=new LiveIndex(dir);
         JsonObject page=publish(live,dir,a,b);
         check(page.get("packed").getAsBoolean());

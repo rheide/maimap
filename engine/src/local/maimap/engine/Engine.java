@@ -278,7 +278,7 @@ public final class Engine {
         JsonObject data=obj("surfaceFormat",1,"catalogFiles",files,"scenes",Collections.singletonList(scene),"liveUpdates",live);
         data.addProperty("liveRevision",revision);
         atomic(site.resolve(revision),patch);
-        atomic(index,bytes(template.replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
+        publishIndex(index,template,data);
         atomic(site.resolve("live-revision.json"),bytes(JSON.toJson(obj("revision",revision))));
         publication=data;
         if(history.enabled)history.timeline.publish(data,store.tiles.values());
