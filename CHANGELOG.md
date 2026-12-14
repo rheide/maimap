@@ -4,6 +4,8 @@
 
 ### Viewer and web server
 
+- Recompress static assets losslessly at export time when it saves space.
+
 - Keep short openings beneath elevated structures visible on the two-block grid, including tiles that only store full detail.
 - Remove internal water faces around submerged plants and waterlogged models. Rebuild the village preview and its precomputed geometry.
 

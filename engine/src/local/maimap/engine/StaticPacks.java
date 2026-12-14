@@ -3,6 +3,7 @@ package local.maimap.engine;
 import com.google.gson.*;
 import java.io.*;
 import java.nio.*;
+import java.util.zip.*;
 import java.nio.file.*;
 import java.util.*;
 import static local.maimap.engine.IO.*;
@@ -31,9 +32,18 @@ final class StaticPacks {
         }
         body.reset();members.clear();
     }
+    // Only the offline exporter pays for level 9. Preserve a smaller source
+    // member, including exports already compressed with another encoder.
+    static byte[] compact(byte[] original)throws IOException{
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try(GZIPOutputStream zip=new GZIPOutputStream(out){{def.setLevel(Deflater.BEST_COMPRESSION);}}){
+            zip.write(unzip(original));
+        }
+        return out.size()<original.length?out.toByteArray():original;
+    }
     void add(String file,int limit)throws IOException{
         if(refs.containsKey(file)||members.containsKey(file))return;
-        byte[] bytes=Files.readAllBytes(dir.resolve(file));
+        byte[] bytes=compact(Files.readAllBytes(dir.resolve(file)));
         if(body.size()+bytes.length>limit)flush();
         members.put(file,bytes.length);
         body.write(bytes);
