@@ -10,14 +10,17 @@ MaiMap turns a saved Forge 1.12.2 or NeoForge 1.21.1 overworld into a 3D surface
 
 All MaiMap project code is LLM-generated. Expect bugs. Back up your world and test on a copy before deploying. Third-party libraries and Minecraft assets belong to their respective authors.
 
-## Try the static demo
+## Try the maps
 
-[Explore the 1,000 × 1,000 block demo in your browser](https://htmlpreview.github.io/?https://github.com/rheide/maimap/blob/main/demo/index.html). The map is centered on X 1800, Z −13000.
+1. [Vanilla Minecraft 1.21.1 village](https://htmlpreview.github.io/?https://github.com/rheide/maimap/blob/main/demo-vanilla/index.html) · 512 × 512 blocks. Start here for a quick tour. Precomputed geometry adds 3.7 MiB to the demo and cuts the work your desktop browser does on first load.
+2. [Modded Minecraft 1.12.2 district](https://htmlpreview.github.io/?https://github.com/rheide/maimap/blob/main/demo/index.html) · 1,000 × 1,000 blocks. Explore a more complex city centered on X 1800, Z −13000. To keep the download small, this demo includes no precomputed geometry. Your browser builds it on the first visit, so it loads more slowly.
 
-To serve the [demo folder](demo/) locally, run this from the repository root with JDK 18 or later.
+Both demos use the live viewer’s desktop detail settings and WebAssembly face merging. On HTTPS or localhost, desktop browsers can cache geometry for repeat visits.
+
+To run the village locally, use JDK 18 or later from the repository root. For the city, change `demo-vanilla` to `demo`.
 
 ```sh
-jwebserver -b 127.0.0.1 -p 0 -d "$PWD/demo"
+jwebserver -b 127.0.0.1 -p 0 -d "$PWD/demo-vanilla"
 ```
 
 Open the URL printed in the terminal on the same computer. The `-p 0` option picks a free port. To use a specific port, replace `0` with the port number. Drag to pan, right-drag to orbit, and scroll to zoom. **Fit district** shows the full square. You can also copy the folder to a static web host. All textures, models, and terrain are included.
@@ -249,4 +252,4 @@ See the technical guide for [PNG screenshots](TECHNICAL.md#screenshots) and the 
 
 MaiMap’s original source code, documentation, and assets are licensed under [Creative Commons Attribution 4.0 International](LICENSE) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). If you share or adapt them, credit the MaiMap contributors, link to the license, and indicate whether you made changes.
 
-Third-party components, including Minecraft and mod textures and models in the demo, retain their own terms. The project license grants no rights to third-party trademarks.
+Third-party components, including Minecraft and mod textures and models in the demos, retain their own terms. The project license grants no rights to third-party trademarks.

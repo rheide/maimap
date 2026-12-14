@@ -4,6 +4,8 @@
 
 ### Viewer and web server
 
+- Add a 512 × 512 vanilla Minecraft 1.21.1 village demo with precomputed geometry.
+- Update the modded demo and exports to use the optimized desktop renderer, parallel grid loading and persistent browser mesh caching.
 - Automatically prepare shared geometry from published tiles after desktop visits. Refresh recent views after edits and stream the results through read-only routes.
 - Retain higher terrain detail at wider desktop zooms. Accelerate grid merging with WebAssembly and reuse repeated opaque model attributes without reordering faces.
 - Refresh newly visible terrain more often after long pans. Batch tile updates, read cached meshes in a worker and speed up depth sorting for glass and water.

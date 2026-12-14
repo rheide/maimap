@@ -45,8 +45,9 @@ sprites-*.bin.gz
 
 pack-*.bin
 
-# The static demo intentionally ships its immutable browser assets.
+# The static demos intentionally ship their immutable browser assets.
 !/demo/pack-*.bin
+!/demo-vanilla/pack-*.bin
 
 *.live-render.json.gz
 *.live-render.state

@@ -1989,12 +1989,18 @@ function districtWorker(){
 // tile inputs must agree before a mesh can be reused after a reload.
 // Bump meshFormat whenever the vertex layout or meshing semantics change.
 const meshLimit=128*1024*1024,meshFormat=1;
-let meshWriter,meshKeys,meshReady;
+let meshWriter,meshKeys,meshReady,staticDigest;
 const sharedMeshes=new Set();
 async function loadSharedMeshes(){
-    if(!data.regions||compactMobile||!globalThis.crypto?.subtle||captureDate||
+    if((!data.regions&&!data.meshes)||compactMobile||!globalThis.crypto?.subtle||captureDate||
        mapParams().get('meshCache')==='0'||mapParams().get('sharedMeshes')==='0')return;
     try{
+        if(data.staticDemo){
+            for(const [k,v] of Object.entries(data.meshes)){
+                if(/^[a-f0-9]{64}$/.test(k)&&/^pack-[a-f0-9]{64}\.bin#\d+-\d+$/.test(v))sharedMeshes.add(k);
+            }
+            return;
+        }
         const request=await fetch('geometry/index');
         if(!request.ok)return;
         const keys=await request.json();
@@ -2008,7 +2014,7 @@ function meshDigest(value){
         .then(hash=>Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join(''));
 }
 function connectMeshes(done){
-    if(compactMobile||!data.regions||!globalThis.crypto?.subtle||
+    if(compactMobile||!(data.regions||data.staticDemo)||!globalThis.crypto?.subtle||
        mapParams().get('meshCache')==='0')return done();
     try{
         const req=indexedDB.open('MaiMap-meshes',1);
@@ -2033,11 +2039,11 @@ async function meshKey(scene,inputs,step,autoGrid,catalog){
     if(!meshDB||step<1||step>4||!catalog||coverageStep)return;
     if(meshCatalog!==catalog){
         meshCatalog=catalog;
-        meshCatalogHash=meshDigest(catalog);
+        meshCatalogHash=staticDigest??meshDigest(catalog);
     }
     // Regions are content-addressed. A live edit supplies a newer tile hash.
     // Neighbor heights determine which boundary walls are exposed.
-    const versions=inputs.map(t=>[t.x,t.z,t.width,t.depth,t.liveVersion||data.regions[t.regionId]]);
+    const versions=inputs.map(t=>[t.x,t.z,t.width,t.depth,t.liveVersion||data.regions?.[t.regionId]||(staticDigest?'static':null)]);
     if(versions.some(v=>!v[4]))return;
     return meshDigest([meshFormat,await meshCatalogHash,scene.x,scene.z,step,autoGrid,versions]);
 }
@@ -2264,6 +2270,10 @@ function planMeshes(tiles,step,autoGrid,catalog){
         })).then(()=>{
             const remote=group.filter(t=>!meshKeys?.has(t.identifier)&&sharedMeshes.has(t.identifier));
             if(!remote.length)return;
+            if(data.staticDemo){
+                for(const t of remote)t.geometry=data.meshes[t.identifier];
+                return;
+            }
             const path='batch/geometry/'+remote.map(t=>t.identifier).join('-');
             remote.forEach((t,i)=>t.geometry=path+'#'+i);
         });
@@ -2274,7 +2284,15 @@ async function readMesh(key,geometry){
     const shared=meshKeys&&!meshKeys.has(key);
     if(shared&&(!geometry||!sharedMeshes.has(key)))return;
     try{
-        const member=shared?await readPack.member(geometry):null;
+        let member=null;
+        if(shared){
+            if(data.staticDemo){
+                const [start,end]=geometry.split('#')[1].split('-').map(Number);
+                const blob=await readPack(geometry);
+                if(start>=end||end>blob.size)return;
+                member=blob.slice(start,end);
+            }else member=await readPack.member(geometry);
+        }
         const raw=await readMeshBuffer(key,member);
         if(!raw&&shared)sharedMeshes.delete(key);
         if(!raw){meshKeys?.delete(key);return}
@@ -2418,7 +2436,7 @@ async function loadDistrictTiles(scene,step){
     if(!loadingKey)return;
     const cores=navigator.hardwareConcurrency??2;
     const count=compactMobile||cores<4||(navigator.deviceMemory??4)<4||!data.catalogFiles?1:
-        data.regions&&cores>=8&&(navigator.deviceMemory??4)>=8?4:2;
+        (data.regions||data.staticDemo)&&cores>=8&&(navigator.deviceMemory??4)>=8?4:2;
     // A fully cached view needs no meshing workers or model catalog copies.
     function startWorkers(){
         if(districtWorkers.length)return;
@@ -2478,7 +2496,7 @@ async function loadDistrictTiles(scene,step){
                     }
                     const neighbors=adjacent.map(n=>({x:n.x,z:n.z,width:n.width,depth:n.depth,files:files(n)}));
                     const inputs=[{...tile,files:files(tile)},...neighbors];
-                    if(data.regions&&!compactMobile&&step>1&&!tile.wide){
+                    if((data.regions||data.staticDemo)&&!compactMobile&&step>1&&!tile.wide){
                         await Promise.all(inputs.map(async t=>{t.grid=(await sharedGrid(t.files[step])).buffer}));
                         if(obsolete())continue;
                     }
@@ -2543,7 +2561,7 @@ async function loadScene(keepCamera=false){
     }
     // Live desktop grids can load directly, without a second terrain pass.
     // Keep progressive coverage at closer zooms and on memory-limited devices.
-    const previewBelow=compactMobile?8:(data.regions?2:4);
+    const previewBelow=compactMobile?8:(data.regions||data.staticDemo?2:4);
     let cachedCenter=false;
     if(!mesh&&!keepCamera&&meshReady){
         await meshReady;
@@ -3073,6 +3091,13 @@ async function init(){
         // A blocked database must never prevent the map from opening.
         meshReady=Promise.race([Promise.all([new Promise(connectMeshes),sharedReady]),new Promise(ok=>setTimeout(ok,80))]);
     }
+    if(data.staticDemo&&data.packed&&!compactMobile&&globalThis.crypto?.subtle&&mapParams().get('meshCache')!=='0'){
+        // Snapshot the exact exported inputs before restoring palettes. Packed
+        // asset names include their content hashes. Static sites have no API.
+        staticDigest=meshDigest([data.catalogFiles,data.scenes,data.palettesGzip]);
+        if(data.meshes)loadSharedMeshes();
+        meshReady=Promise.race([new Promise(connectMeshes),new Promise(ok=>setTimeout(ok,80))]);
+    }
     if(data.catalogFiles)data.images={length:data.catalogFiles.imageCount};
     if(data.catalog){
         const response=await fetch(data.catalog);
@@ -3084,7 +3109,7 @@ async function init(){
     if(data.regions)for(const file of data.catalogFiles.sprites.slice(0,48).filter((_,i)=>i%8===0))
         readPack(file).catch(()=>{});
     const openingAtlas=textures();
-    if(data.packed&&(!data.regions||compactMobile)){
+    if(data.packed&&(!(data.regions||data.staticDemo)||compactMobile)){
         const scene=data.scenes[0];
         const openingSpan=Number(mapParams().get('span')??scene.focusSpan);
         if(openingSpan>=128&&scene.tiles.every(tile=>tile.files[8])){
@@ -3105,11 +3130,12 @@ async function init(){
         const palettes=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
         data.scenes[0].tiles.forEach((t,i)=>t.palette=palettes[i]);
     };
-    const overlap=!!data.regions&&!data.seedMode&&!data.palettesGzip&&!compactMobile;
-    const ready=Promise.all([openingAtlas,restorePalettes()]).then(([texture])=>{
+    const overlap=!!(data.regions||data.staticDemo)&&!data.seedMode&&!compactMobile;
+    const palettesReady=restorePalettes();
+    const ready=Promise.all([openingAtlas,palettesReady]).then(([texture])=>{
         atlas=texture;initShadow();requestDraw();
     });
-    if(!overlap)await ready;
+    if(!overlap)await ready;else await palettesReady;
     area.hidden=data.scenes.length<2;
     data.scenes.forEach((s,i)=>area.add(new Option(s.name,i)));area.selectedIndex=Math.max(0,data.scenes.findIndex(s=>s.name==='Glassworks'));area.onchange=()=>loadScene().catch(fail);
     if(!data.seedMode){
