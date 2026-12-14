@@ -4,6 +4,9 @@
 
 ### Viewer and web server
 
+- Load the live tile index by region, refresh available server meshes in open tabs and share a GPU upload budget while moving.
+- Reuse decoded materials on mobile and limit parallel page decoding in both the live viewer and static exports.
+
 - Refresh the district demo with Forge captures for connected steelwork, rooftop tanks and glass doors. Check their geometry after export.
 
 - Reduce memory use when exporting a small area from a large map and share identical captured geometry across lighting variations.

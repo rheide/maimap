@@ -1,5 +1,6 @@
 'use strict';
 let data=JSON.parse(document.querySelector('#data').textContent);
+document.querySelector('#data').remove();
 const el=id=>document.getElementById(id);
 const brandIcon=document.querySelector("img.mark");
 if(brandIcon){
@@ -287,7 +288,7 @@ function originalMember(url){
     return url.slice(0,match.index)+(match[1]==='mesh1'?'models':match[1]==='atlas1'?'sprites':match[1])+'-'+hash+'.bin.gz';
 }
 function batchCatalog(files){
-    return {...files,pages:batchFiles(files.pages,4).map(p=>compactMobile?p:p.replace('batch/models/','batch/mesh1/')),sprites:batchFiles(files.sprites,8).map(p=>files.rgba?p:p.replace('batch/sprites/','batch/atlas1/'))};
+    return {...files,pages:batchFiles(files.pages,4).map(p=>p.replace('batch/models/','batch/mesh1/')),sprites:batchFiles(files.sprites,8).map(p=>files.rgba?p:p.replace('batch/sprites/','batch/atlas1/'))};
 }
 function batchTerrain(tiles){
     const levels=new Set(tiles.flatMap(t=>Object.keys(t.files)));
@@ -312,6 +313,19 @@ function prepareRegions(){
     data.catalogFiles=batchCatalog(data.catalogFiles);
     const scene=data.scenes[0];
     batchWide(scene.wide);
+    if(data.tileBins?.length){
+        const files=Object.fromEntries(data.levels.map(step=>[step,true]));
+        const bins=new Map();
+        scene.tiles=[];
+        data.tileBins.forEach((raw,id)=>{
+            const key=raw.slice(0,raw.indexOf(',',raw.indexOf(',')+1));
+            bins.set(key,{id,raw,files});
+        });
+        delete data.tileBins;
+        liveBins.set(scene,bins);
+        openBin(scene,bins.values().next().value);
+        return;
+    }
     const groups=data.regions.map(name=>({name,tiles:[]}));
     const files=Object.fromEntries(data.levels.map(step=>[step,true]));
     scene.tiles=scene.tiles.map(([x,z,width,depth,ymin,ymax,id,liveVersion],ordinal)=>{
@@ -862,10 +876,27 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
     const all=compact?bytes:new Float32Array(bytes.buffer);
     return {rect:rect?.used().slice(),rectRanges,groups,all,compact,centers:new Float32Array(centers),ranges,countOpaque,transparentStart:opaque.length/13};
 }
+// All lanes share one upload allowance while dragging. Large transfers
+// yield between slices. A stopped camera immediately resumes full speed.
+let uploadFrame,uploaded=0;
+async function reserveUpload(size,obsolete){
+    const limit=(compactMobile?1:4)*1024*1024;
+    while(moving&&!obsolete()){
+        if(!uploadFrame)uploadFrame=new Promise(done=>requestAnimationFrame(()=>{
+            uploaded=0;uploadFrame=null;done();
+        }));
+        if(!uploaded||uploaded+size<=limit){uploaded+=size;break}
+        await uploadFrame;
+    }
+}
 async function uploadTile(pack,obsolete){
+    if(moving){
+        await reserveUpload((pack.rect?.byteLength??0)+Math.min(pack.all.byteLength,1048576),obsolete);
+        if(obsolete())return null;
+    }
     const gpu=gl.createBuffer(),bytes=new Uint8Array(pack.all.buffer,pack.all.byteOffset,pack.all.byteLength);
     try{
-        if(!moving&&bytes.length<=4*1024*1024){
+        if(bytes.length<=(moving?1:4)*1024*1024){
             gl.bindBuffer(gl.ARRAY_BUFFER,gpu);gl.bufferData(gl.ARRAY_BUFFER,bytes,gl.STATIC_DRAW);
             return uploadMesh(pack,gpu);
         }
@@ -875,7 +906,10 @@ async function uploadTile(pack,obsolete){
             const size=Math.min(bytes.length-offset,(moving?1:4)*1024*1024);
             gl.bindBuffer(gl.ARRAY_BUFFER,gpu);
             gl.bufferSubData(gl.ARRAY_BUFFER,offset,bytes,offset,size);offset+=size;
-            if(offset<bytes.length)await new Promise(resolve=>setTimeout(resolve,moving?12:0));
+            if(offset<bytes.length){
+                if(moving)await reserveUpload(Math.min(1048576,bytes.length-offset),obsolete);
+                else await new Promise(resolve=>setTimeout(resolve,0));
+            }
         }
         return uploadMesh(pack,gpu);
     }catch(error){gl.deleteBuffer(gpu);throw error}
@@ -1543,41 +1577,6 @@ function districtWorker(){
     let catalog;
     const pages=new Map();
     let pageBytes=0;
-    async function loadMobileMaterials(rows){
-        catalog.materials=[];
-        const size=catalog.files.pageSize;
-        let needed=new Set(rows.map(row=>row[6]));
-        while(needed.size){
-            const byPage=new Map();
-            for(const id of needed){
-                if(catalog.materials[id])continue;
-                const page=Math.floor(id/size);
-                if(!byPage.has(page))byPage.set(page,[]);
-                byPage.get(page).push(id);
-            }
-            needed=new Set();
-            for(const [page,ids] of byPage){
-                let buffer=pages.get(page);
-                if(buffer)pages.delete(page);
-                else{
-                    buffer=await catalogBuffer(catalog.files.pages[page]);
-                    pageBytes+=buffer.byteLength;
-                }
-                pages.set(page,buffer);
-                const length=new DataView(buffer).getUint32(0,true);
-                const materials=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,4,length)));
-                for(const id of ids){
-                    const m=catalog.materials[id]=materials[id%size];
-                    if(m.lightRange)m.decodedColors=new Uint8Array(buffer,4+length+m.lightRange[0],m.lightRange[1]).slice();
-                    if(m.geometryRef!==undefined)needed.add(m.geometryRef);
-                }
-                while(pageBytes>catalog.budget){
-                    const first=pages.keys().next().value;
-                    pageBytes-=pages.get(first).byteLength;pages.delete(first);
-                }
-            }
-        }
-    }
     const surfaces=new Map();
     // A grid face only uses the texture, tint, alpha, CTM and liquid fields.
     // Preserve actual model placements in the regular, full catalog.
@@ -1658,7 +1657,7 @@ function districtWorker(){
     }
     async function loadMaterials(rows){
         if(!catalog.files)return;
-        if(catalog.compactMobile)return loadMobileMaterials(rows);
+
         const size=catalog.files.pageSize,active=new Set();
         let need=new Set(rows.map(r=>r[6]));
         while(need.size){
@@ -1697,13 +1696,15 @@ function districtWorker(){
                     hot.set(id,{m,bytes});hotBytes+=bytes;bind(id,m);
                 }
             }
-            for(let i=0;i<list.length;i+=6)await Promise.all(list.slice(i,i+6).map(read));
+            const parallel=catalog.compactMobile?2:6;
+            for(let i=0;i<list.length;i+=parallel)await Promise.all(list.slice(i,i+parallel).map(read));
             need=more;
         }
         for(const [id,entry] of hot){
             if(hotBytes<=catalog.budget)break;
-            if(active.has(id))continue;
-            hot.delete(id);hotBytes-=entry.bytes;delete catalog.materials[id];
+            if(!catalog.compactMobile&&active.has(id))continue;
+            hot.delete(id);hotBytes-=entry.bytes;
+            if(!active.has(id))delete catalog.materials[id];
         }
     }
     const grids=new Map();
@@ -1924,7 +1925,7 @@ function districtWorker(){
                     const W=Math.min(endX,x+width)-X,H=Math.min(endZ,z+depth)-Z;
                     if(W>0&&H>0)source.push([X,y,Z,f,f<2?H:W,f===2||f===3?H:h,m,v]);
                 }
-            }else if(step>1&&!catalog.compactMobile){
+            }else if(step>1&&(!catalog.compactMobile||step>=4)){
                 const [center,detail]=await Promise.all([grid(tile,step),
                     regions.size?decode(tile,tile.files.structure?'structure':1):null,
                     ...neighbors.map(n=>grid(n,step))]);
@@ -1979,7 +1980,7 @@ function districtWorker(){
             }
             const merged=step>1?mergeGridFaces(rows):rows;
             let local=catalog;
-            if(step>1&&catalog.files&&!catalog.compactMobile)local=await gridCatalog(merged);
+            if(step>1&&catalog.files)local=await gridCatalog(merged);
             else await loadMaterials(merged);
             const packed=packMesh(step===1||tile.layered?mergeSlabs(merged,local):merged,false,local,false,!catalog.compactMobile);
             packed.rails=rails;self.postMessage(packed,[...(packed.rect?[packed.rect.buffer]:[]),...rails.map(r=>r.transforms.buffer),packed.all.buffer,packed.centers.buffer,...packed.groups.map(g=>g.offsets.buffer)]);
@@ -1993,6 +1994,7 @@ function districtWorker(){
 const meshLimit=128*1024*1024,meshFormat=step=>step===2?2:1;
 let meshWriter,meshKeys,meshReady,staticDigest;
 const sharedMeshes=new Set();
+let sharedTag,sharedBusy=false,lastSharedCheck=-Infinity;
 async function loadSharedMeshes(){
     if((!data.regions&&!data.meshes)||compactMobile||!globalThis.crypto?.subtle||captureDate||
        mapParams().get('meshCache')==='0'||mapParams().get('sharedMeshes')==='0')return;
@@ -2003,11 +2005,18 @@ async function loadSharedMeshes(){
             }
             return;
         }
-        const request=await fetch('geometry/index');
-        if(!request.ok)return;
-        const keys=await request.json();
-        if(Array.isArray(keys)&&keys.length<=4096)
-            for(const key of keys)if(/^[a-f0-9]{64}$/.test(key))sharedMeshes.add(key);
+        if(sharedBusy||performance.now()-lastSharedCheck<15000)return;
+        sharedBusy=true;lastSharedCheck=performance.now();
+        try{
+            const request=await fetch('geometry/index',{headers:sharedTag?{'If-None-Match':sharedTag}:{}});
+            if(!request.ok)return;
+            const keys=await request.json();
+            if(Array.isArray(keys)&&keys.length<=4096&&keys.every(k=>/^[a-f0-9]{64}$/.test(k))){
+                sharedTag=request.headers.get('ETag');
+                sharedMeshes.clear();
+                for(const key of keys)sharedMeshes.add(key);
+            }
+        }finally{sharedBusy=false}
     }catch{} // Optional. Ordinary meshing is always available.
 }
 let meshDB,meshCatalog,meshCatalogHash,meshPending=0;
@@ -2250,11 +2259,13 @@ function readMeshBuffer(key,member){
 let demandTimer;
 function hintGeometry(tiles,step,autoGrid){
     clearTimeout(demandTimer);
-    if(!data.autoGeometry||!globalThis.crypto?.subtle||captureDate||compactMobile||coverageStep||![1,2,4].includes(step)||
+    if(!data.regions||!globalThis.crypto?.subtle||captureDate||compactMobile||coverageStep||![1,2,4].includes(step)||
        mapParams().get('sharedMeshes')==='0'||mapParams().get('meshCache')==='0')return;
     demandTimer=setTimeout(()=>{
         if(document.hidden||tiles!==wantedTiles)return;
         if(moving){hintGeometry(tiles,step,autoGrid);return}
+        loadSharedMeshes();
+        if(!data.autoGeometry)return;
         const ids=tiles.slice(0,1024).map(t=>t.tile.ordinal).filter(Number.isInteger);
         if(ids.length)fetch('geometry/view?'+step+(autoGrid?'a.':'m.')+ids.join('.'),{cache:'no-store'}).catch(()=>{});
     },650);
@@ -2320,10 +2331,33 @@ function pixelMargin(){
     return pixelBudget?Math.min(96,Math.max(16,.18*span*Math.max(1,canvas.clientWidth/canvas.clientHeight))):0;
 }
 // The live district and imported regions have independent tile origins.
-const tileBins=new WeakMap();
+const tileBins=new WeakMap(),liveBins=new WeakMap();
+function openBin(scene,bin){
+    if(bin.tiles)return bin.tiles;
+    const {id,raw,files}=bin,values=JSON.parse('['+raw+']');
+    const group={name:data.regions[id],tiles:[]};
+    // The first row holds world coordinates. Later rows are deltas in
+    // publication order, which also determines the neighbor cache key.
+    let ordinal=0,x=0,z=0;
+    for(let i=2;i<values.length;i+=8){
+        ordinal+=values[i];x+=values[i+1];z+=values[i+2];
+        const tile={x,z,
+            width:values[i+3],depth:values[i+4],ymin:values[i+5],ymax:values[i+6],
+            liveVersion:values[i+7]||undefined,files,ordinal,regionId:id};
+        group.tiles.push(tile);scene.tiles.push(tile);regionOf.set(tile,group);
+    }
+    bin.raw=null;
+    return bin.tiles=group.tiles;
+}
+function allTiles(scene){
+    const bins=liveBins.get(scene);
+    if(bins)for(const bin of bins.values())openBin(scene,bin);
+    return scene.tiles;
+}
 function tilesNear(scene,x,z,rx,rz){
-    if(scene.tiles.length<2000)return scene.tiles;
-    let bins=tileBins.get(scene);
+    const live=liveBins.get(scene);
+    if(!live&&scene.tiles.length<2000)return scene.tiles;
+    let bins=live??tileBins.get(scene);
     if(!bins){
         bins=new Map();
         for(const t of scene.tiles){
@@ -2337,7 +2371,7 @@ function tilesNear(scene,x,z,rx,rz){
     for(let i=Math.floor((x-rx-128)/512);i<=Math.floor((x+rx)/512);i++){
         for(let j=Math.floor((z-rz-128)/512);j<=Math.floor((z+rz)/512);j++){
             const group=bins.get(i+','+j);
-            if(group)nearby.push(...group);
+            if(group)nearby.push(...(live?openBin(scene,group):group));
         }
     }
     return nearby;
@@ -2362,7 +2396,7 @@ function selectDistrictTiles(scene,step,margin=compactMobile?0:Math.max(24,pixel
     // Add a margin so a short drag can use already resident full-detail geometry.
     const projection=matrix(az,pitch,target,sx+margin,sy+margin,scene.size*2);
     const radius=sx+margin+(sy+margin+Math.max(Math.abs(target[1]-(scene.minY??0)),Math.abs(target[1]-(scene.maxY??256))))/Math.sin(pitch)+16;
-    const candidates=scene.wide?.[step]??(radius>scene.size?scene.tiles:tilesNear(scene,target[0]+scene.x,target[2]+scene.z,radius,radius));
+    const candidates=scene.wide?.[step]??(radius>scene.size?allTiles(scene):tilesNear(scene,target[0]+scene.x,target[2]+scene.z,radius,radius));
     let visible=candidates.filter(t=>inView(tileBounds(t,scene),projection));
     if(compactMobile&&step===1)visible=visible.flatMap(detailSections).filter(t=>inView(tileBounds(t,scene),projection));
     return visible.map(tile=>({
@@ -2423,7 +2457,7 @@ async function loadDistrictTiles(scene,step){
     const selected=coverageStep?selectDistrictTiles(scene,step,0):selectDistrictTiles(scene,step);
     const key=step+':'+selected.map(t=>t.key).sort().join('/');
     if(key!==loadingKey && (loadingKey||key!==loadedKey)){
-        if(data.regions&&!compactMobile&&!moving)streamRegions(selected);
+        if(data.regions&&!moving)streamRegions(selected);
         hintGeometry(selected,step,autoGrid);
         planMeshes(selected,step,autoGrid,data.catalogFiles);
         wantedTiles=selected;wantedKeys=new Set(selected.map(t=>t.key));loadingKey=key;activeStep=step;showDistrictTiles();
@@ -2452,7 +2486,7 @@ async function loadDistrictTiles(scene,step){
                 catch(error){reply.postMessage({error:String(error)})}
                 finally{reply.close()}
             };
-            worker.postMessage({port:channel?.port2,catalog:{materials:data.materials??[],images:{length:data.images.length},compactMobile,budget:(compactMobile?3:20)*1024*1024/count,
+            worker.postMessage({port:channel?.port2,catalog:{materials:data.materials??[],images:{length:data.images.length},compactMobile,budget:(compactMobile?1.5:20)*1024*1024/count,
                 files:data.catalogFiles?{billboards:data.catalogFiles.billboards,pageSize:data.catalogFiles.pageSize,pages:data.catalogFiles.pages.map(name=>new URL(name,document.baseURI).href)}:null}},channel?[channel.port2]:[]);
             districtWorkers.push(worker);
         }
@@ -2468,7 +2502,7 @@ async function loadDistrictTiles(scene,step){
             // Finish a nearby region while its decoded neighbors are still hot.
             // Keep the display list in its original camera and transparency order.
             const candidate=t=>missing(t)&&!displayedTiles.has(t.tile);
-            const follow=test=>region!=null&&!compactMobile&&!moving&&step>1&&wantedTiles.find(t=>t.tile.regionId===region&&test(t));
+            const follow=test=>region!=null&&!moving&&step>1&&wantedTiles.find(t=>t.tile.regionId===region&&test(t));
             const next=(coverageStep&&(follow(candidate)||wantedTiles.find(candidate)))||follow(missing)||wantedTiles.find(missing);
             if(!next)return;
             const {tile,scene,key}=next;
@@ -3005,7 +3039,7 @@ async function checkLiveTiles(){
         const {revision}=await res.json();
         if(!revision||revision===liveRevision||!/^live-[0-9a-f]{64}\.json\.gz$/.test(revision))return;
         const patch=JSON.parse(new TextDecoder().decode(await catalogBuffer(revision)));
-        const known=active.savedOnly && new Set(active.tiles.map(t=>t.x+','+t.z));
+        const known=active.savedOnly && new Set(allTiles(active).map(t=>t.x+','+t.z));
         const old=data.catalogFiles,next=data.regions&&patch.catalogFiles?batchCatalog(patch.catalogFiles):patch.catalogFiles;
         const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
         // Model indices are append-only. Workers can reopen changed model pages
@@ -3022,6 +3056,12 @@ async function checkLiveTiles(){
             if(!buildingTile)for(const worker of districtWorkers.splice(0))worker.terminate();
         }
         const changed=[];
+        // A patch can precede the first visit to its region.
+        const bins=liveBins.get(active);
+        if(bins)for(const t of Object.values(patch.tiles)){
+            const bin=bins.get(Math.floor(t.x/512)+','+Math.floor(t.z/512));
+            if(bin&&!bin.tiles)openBin(active,bin);
+        }
         for(const t of active.tiles){
             const update=patch.tiles[t.x+','+t.z];
             if(!update||t.liveVersion===update.liveVersion)continue;
@@ -3035,8 +3075,9 @@ async function checkLiveTiles(){
             mobileDetailTiles.delete(t);
             changed.push(t);
         }
-        for(const t of active.tiles){
-            if(changed.some(u=>Math.abs(u.x-t.x)+Math.abs(u.z-t.z)<=128))t.neighborKey=revision;
+        for(const u of changed){
+            for(const t of tilesNear(active,u.x,u.z,128,128))
+                if(Math.abs(u.x-t.x)+Math.abs(u.z-t.z)<=128)t.neighborKey=revision;
         }
         if(patch.wide)active.wide=data.regions?batchWide(patch.wide):patch.wide;
         liveRevision=revision;
@@ -3116,7 +3157,7 @@ async function init(){
         const openingSpan=Number(mapParams().get('span')??scene.focusSpan);
         if(openingSpan>=128&&scene.tiles.every(tile=>tile.files[8])){
             const params=mapParams(),x=Number(params.get("x")??scene.x+scene.size/2),z=Number(params.get("z")??scene.z+scene.size/2);
-            const center=scene.tiles.find(t=>x>=t.x&&x<t.x+t.width&&z>=t.z&&z<t.z+t.depth)??scene.tiles[0];
+            const center=tilesNear(scene,x,z,0,0).find(t=>x>=t.x&&x<t.x+t.width&&z>=t.z&&z<t.z+t.depth)??scene.tiles[0];
             if(data.regions)loadRegion(center)?.then(()=>{
                 if(typeof center.files[8]==='string')
                     readPack(new URL(center.files[8],document.baseURI).href).catch(()=>{});

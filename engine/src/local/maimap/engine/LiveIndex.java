@@ -110,6 +110,11 @@ final class LiveIndex {
             geometry=new GeometryScene(scene,data.getAsJsonObject("catalogFiles"),bounds,names,next);
             data.addProperty("autoGeometry",true);
         }
+        // Keep the persisted scene and server geometry ordinals intact. The
+        // live viewer opens each 512-block bin only as it approaches the camera.
+        scene.remove("predictedChunks");
+        scene.add("tiles",new JsonArray());
+        data.add("tileBins",tileBins(bounds,groups.size()));
         byte[] result=gzip(bytes(Engine.template().replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
         // Allow tabs that opened before an edit to finish fetching the old regions.
         regions.forEach((key,value)->{
@@ -119,6 +124,29 @@ final class LiveIndex {
         while(retiredBytes>8*1024*1024){retiredBytes-=it.next().length;it.remove();}
         regions=next;html=result;stamp=current;
         return html;
+    }
+    static JsonArray tileBins(JsonArray bounds,int count){
+        StringBuilder[] rows=new StringBuilder[count];
+        int[] previous=new int[count];
+        for(int ordinal=0;ordinal<bounds.size();ordinal++){
+            JsonArray row=bounds.get(ordinal).getAsJsonArray();
+            int id=row.get(6).getAsInt();
+            int x=row.get(0).getAsInt(),z=row.get(1).getAsInt();
+            if(rows[id]==null)rows[id]=new StringBuilder().append(x>>9).append(',').append(z>>9);
+            else{
+                JsonArray last=bounds.get(previous[id]).getAsJsonArray();
+                x-=last.get(0).getAsInt();z-=last.get(1).getAsInt();
+            }
+            StringBuilder out=rows[id];
+            out.append(',').append(ordinal-previous[id]).append(',').append(x).append(',').append(z);
+            previous[id]=ordinal;
+            for(int j=2;j<6;j++)out.append(',').append(row.get(j).getAsInt());
+            out.append(',');
+            if(row.size()>7)out.append(JSON.toJson(row.get(7)));else out.append('0');
+        }
+        JsonArray bins=new JsonArray();
+        for(StringBuilder row:rows)bins.add(row.toString());
+        return bins;
     }
     private static int find(byte[] src,int start,String token){
         outer:for(int i=start;i<=src.length-token.length();i++){

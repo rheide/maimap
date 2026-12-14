@@ -14,7 +14,7 @@ public final class LiveIndexTest {
             "files",obj("8",file),"palette",new int[]{1,2,3});
     }
     static JsonObject publish(LiveIndex live,Path dir,String first,String second)throws Exception{
-        JsonObject scene=obj("tiles",Arrays.asList(tile(-1,first),tile(0,second),tile(128,second)));
+        JsonObject scene=obj("predictedChunks",new int[]{42},"tiles",Arrays.asList(tile(-1,first),tile(0,second),tile(128,second)));
         JsonObject data=obj("scenes",Collections.singletonList(scene),"catalogFiles",obj());
         atomic(dir.resolve("index.html"),bytes(Engine.template().replace("/*DATASET*/",JSON.toJson(data))));
         byte[] page=live.page();
@@ -85,6 +85,12 @@ public final class LiveIndexTest {
         JsonObject page=publish(live,dir,a,b);
         check(page.get("packed").getAsBoolean());
         check(!JSON.toJson(page).contains("palette"));
+        JsonObject scene=page.getAsJsonArray("scenes").get(0).getAsJsonObject();
+        check(!scene.has("predictedChunks")&&scene.getAsJsonArray("tiles").size()==0);
+        JsonArray bins=page.getAsJsonArray("tileBins");
+        check(bins.size()==2);
+        check(bins.get(0).getAsString().equals("-1,-1,0,-1,-1,128,128,0,80,0"));
+        check(bins.get(1).getAsString().equals("0,-1,1,0,-1,128,128,0,80,0,1,128,0,128,128,0,80,0"));
         JsonArray names=page.getAsJsonArray("regions");
         check(names.size()==2);
         String previous=names.get(0).getAsString();

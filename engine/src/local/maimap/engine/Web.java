@@ -197,7 +197,15 @@ final class Web implements AutoCloseable {
             else if(route.equals("geometry/index")){
                 file=geometry("index.gz");
                 if(file==null)body=bytes("[]");
-                else headers.set("Content-Encoding","gzip");
+                else{
+                    body=Files.readAllBytes(file);file=null;
+                    String tag="\""+hex(hash(body))+"\"";
+                    headers.set("ETag",tag);
+                    if(tag.equals(req.getRequestHeaders().getFirst("If-None-Match"))){
+                        req.sendResponseHeaders(304,-1);return;
+                    }
+                    headers.set("Content-Encoding","gzip");
+                }
             }
             else if(route.startsWith("batch/geometry/")){
                 batch=geometryBatch(route.substring(15));

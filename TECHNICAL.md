@@ -150,11 +150,15 @@ The writer no longer reparses the complete HTML and builds another complete JSON
 
 Forge tile entity capture temporarily requests the non-VBO path during the synchronous renderer call so that tessellator submissions remain observable. The original setting is restored in a finally block. An empty result gets a second attempt with the original VBO setting. MaiMap never combines the two passes. Direct GPU draws with no CPU path still require separate support.
 
-### Desktop model delivery
+### Model delivery
 
-The live desktop viewer requests immutable model groups through `batch/mesh1`. A derived page uses little-endian offsets for individual material records, a Float64 dictionary and Uint16 geometry indices. A single lower-priority writer builds missing gzip pages in `browser-models-v1` as requests arrive. Requests can use the original encoding while the cache warms up. Read-only servers reuse existing pages. The cache is disposable and has a default disk budget of 128 MiB. The authoritative model pages, snapshot references and static exports keep their existing formats.
+The live viewer requests immutable model groups through `batch/mesh1`. A derived page uses little-endian offsets for individual material records, a Float64 dictionary and Uint16 geometry indices. A single lower-priority writer builds missing gzip pages in `browser-models-v1` as requests arrive. Requests can use the original encoding while the cache warms up. Read-only servers reuse existing pages. The cache is disposable and has a default disk budget of 128 MiB. The authoritative model pages, snapshot references and static exports keep their existing formats.
+
+The mobile viewer decodes up to two model pages at once in one worker. It budgets 1.5 MiB for raw pages and another 1.5 MiB for decoded materials, apart from the current job. During movement the upload lanes share a 1 MiB mobile or 4 MiB desktop target per animation frame. An indivisible instance buffer can exceed this target.
 
 ## Web transport
+
+The live HTML stores tile bounds in 512-block groups. Each group starts with its signed grid coordinates. Tile records contain publication ordinal, X, Z, width, depth, minimum and maximum Y, and version or zero. Ordinal and position use deltas from the preceding record, starting at zero. The viewer expands groups on demand, including for edits outside the current view. Prediction metadata stays in the archive.
 
 The map process shares routes and caches between the JDK HTTP listener and the optional HTTP/2 listener. TLS uses JDK ALPN with h2 only. The build resolves Netty modules from Maven Central, verifies forge/netty.sha256 and packages them inside the isolated engine. Set NETTY_CACHE to a populated directory for offline builds.
 
@@ -178,7 +182,7 @@ The live viewer sends a GET for a settled selection after 650 ms. This carries a
 
 The writable map host owns one low-priority Java worker, using its own JVM and a 320 MiB heap limit. It runs the packaged renderer functions in GraalJS. File access is limited to the host adapter for published asset names. The worker has a 60-second job and idle timeout. Errors leave ordinary browser meshing available. The cache is derived from public map data and can retain old meshes until eviction. Remove `browser-geometry-v1` with the writer stopped to clear it. The configured limit covers compressed payloads, with at most 4,096 entries. Metadata, filesystem allocation and an in-progress file add overhead. Entries are evicted in access order, initially seeded by file modification time. Static exports and history are independent.
 
-The desktop viewer checks its own cache first. On a miss it groups up to 12 matching shared keys in camera order. The read-only server routes stream a little-endian offset table followed by individual gzip members, with a maximum of 16 members and 16 MiB per request. Missing members invalidate that batch and the viewer rebuilds locally. Existing tabs retain their shared index until reloaded.
+The desktop viewer checks its own cache first. On a miss it groups up to 12 matching shared keys in camera order. The read-only server routes stream a little-endian offset table followed by individual gzip members, with a maximum of 16 members and 16 MiB per request. Missing members invalidate that batch and the viewer rebuilds locally. After a new view settles, eligible desktop tabs revalidate the index at most once every 15 seconds. Unchanged indexes return HTTP 304. Refreshing the index does not evict displayed geometry.
 
 `forge/package.sh` downloads the pinned Java renderer libraries from Maven Central and verifies `forge/renderer.sha256`. Override the local build cache with `RENDERER_CACHE`. The two loader builds use the same private runtime. `engine/geometry-source.sh` assembles the server renderer from complete functions in `viewer.js`. The browser accelerates large coplanar face merges with WebAssembly. The Java worker and browsers without WebAssembly use the equivalent JavaScript implementation. After changing `engine/merge-grid.wat`, install wabt 1.0.37 in a development environment and run `node engine/build-grid.cjs` to update the embedded kernel.
 
