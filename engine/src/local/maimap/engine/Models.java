@@ -56,7 +56,7 @@ final class Models implements Closeable {
             }
         }
         Path pack=server.resolve("maimap-models.zip");
-        if(legacy&&Files.isRegularFile(pack))try{registry=new ForgeModels(this,pack);}
+        if(legacy)try{registry=ForgeModels.open(this,pack);}
         catch(IOException e){System.err.println("[MaiMap] Cannot load "+pack+": "+e);}
     }
     void add(Path path)throws IOException{

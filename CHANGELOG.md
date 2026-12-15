@@ -8,6 +8,8 @@
 
 ### Forge model checks
 
+- Export and load one standalone model ZIP per registry namespace on Forge 1.12.2. Position captures stay private and take priority.
+
 - Check linked tile entities across the save during full offline repairs, including assemblies with valid-looking cube textures. Accept empty supports beyond the current mesh bounds when matching renderer observations and sibling links corroborate the controller.
 
 - Detect substituted cubes without requiring a previous client capture. Check installed multipart blockstates against visible faces and include windows in area replays.

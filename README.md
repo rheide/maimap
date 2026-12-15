@@ -97,6 +97,20 @@ This optional export lets a dedicated or standalone map use the shapes and textu
 
 Repeat after changing mods or resource packs. Keep the ZIP private because it contains mod assets. The export cannot capture every connection, animation or configured machine. See [model sources and limitations](TECHNICAL.md#modded-block-appearance) for how to check coverage.
 
+### Export a model pack for one mod
+
+From the server root, use the registry ZIP made above and a new output directory. Replace `examplemod` with the namespace before the colon in a block ID.
+
+```sh
+java -jar mods/maimap.jar --export-models maimap-models.zip packs examplemod
+```
+
+Omit the last argument for one ZIP per namespace. Each ZIP includes the registry models, referenced sprites and a version manifest. Use only trusted packs that match the client setup. Check redistribution permissions for included assets before sharing.
+
+To use a pack, place it at `maimap-models/examplemod.zip` next to the server's `mods/` directory and restart MaiMap. Keep the ZIP filename unchanged. It supplies that namespace, overriding the combined catalog for that namespace only. A combined catalog is optional.
+
+These packs contain no placement coordinates. A machine's configured appearance, connected parts or a multiblock drawn by a tile renderer may still need a client visit. Keep `maimap-bridge/rendered/` private. It contains world-specific captures and can include visible screen contents.
+
 ### Refresh configured blocks on Forge 1.12.2
 
 A registry export cannot show which texture you chose on a particular machine. In singleplayer, MaiMap automatically samples nearby loaded overworld chunks. On a dedicated server, you can opt in with **one trusted Forge client**. Other players need no extra software.

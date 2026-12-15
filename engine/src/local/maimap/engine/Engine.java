@@ -371,6 +371,7 @@ public final class Engine {
             for(JsonElement v:data.getAsJsonObject("catalogFiles").getAsJsonArray(key))keep.add(v.getAsString());
     }
     public static void main(String[] args)throws Exception{
+        if(args.length>0&&args[0].equals("--export-models")){ModelPacks.main(args);return;}
         if(args.length>0&&args[0].equals("pregen")){
             Pregen.main(Arrays.copyOfRange(args,1,args.length));
             return;

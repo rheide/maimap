@@ -18,6 +18,9 @@ public class RendererTest {
         try(ZipOutputStream zip=new ZipOutputStream(Files.newOutputStream(root.resolve("maimap-models.zip")))){
             zip.putNextEntry(new ZipEntry("format"));zip.write(bytes("maimap-forge-1.12.2-v1"));zip.closeEntry();
             zip.putNextEntry(new ZipEntry("sprites/"+id+".png"));zip.write(bytes("sprite"));zip.closeEntry();
+            ModelPacks.put(zip,"mods.tsv",bytes("example\t1.0\texample.jar\nother\t2.0\tother.jar\n"));
+            ModelPacks.put(zip,"sprites/unused.png",bytes("unused"));
+            ModelPacks.put(zip,"models/other/block/1.json",bytes(JSON.toJson(obj("name","other:block","meta",1,"solid",false,"quads",new Object[]{quad}))));
             zip.putNextEntry(new ZipEntry("models/example/frame/5.json"));
             zip.write(bytes(JSON.toJson(obj("name","example:frame","meta",5,"solid",false,"quads",new Object[]{quad}))));
             zip.closeEntry();
@@ -33,6 +36,22 @@ public class RendererTest {
                 throw new AssertionError("Sprite and tint mapping");
             if(m.registry.find("example:frame",6)!=null||m.registry.find("example:other",5)!=null)
                 throw new AssertionError("Unrelated state matched");
+        }
+        Path base=root.resolve("maimap-models.zip"),packs=root.resolve("maimap-models");
+        ModelPacks.export(base,packs,"example");
+        try(ZipFile zip=new ZipFile(packs.resolve("example.zip").toFile())){
+            if(zip.size()!=4||zip.getEntry("models/example/frame/5.json")==null||
+               zip.getEntry("sprites/"+id+".png")==null||!text(ModelPacks.read(zip,"pack.json",4096)).contains("1.0"))
+                throw new AssertionError("Unexpected registry pack contents");
+        }
+        try(Models m=new Models(root,jar.toString(),"1.12.2")){
+            if(m.registry.find("other:block",1)==null||m.registry.find("example:frame",5)==null)
+                throw new AssertionError("Base and namespace packs did not coexist");
+        }
+        Files.delete(base);
+        try(Models m=new Models(root,jar.toString(),"1.12.2")){
+            if(m.registry.find("other:block",1)!=null||m.registry.find("example:frame",5)==null)
+                throw new AssertionError("Namespace pack did not stand alone");
         }
         List<int[]> faces=new ArrayList<>();
         faces.add(new int[]{4,70,4,2,3,1,0,0});
