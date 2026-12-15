@@ -53,6 +53,21 @@ public final class PlacesTest {
         index.publish();
         Structures restored=new Structures(dir);restored.restore();
         check(restored.points.size()==1&&!restored.points.get(p.key()).predicted&&restored.points.get(p.key()).y==65);
+        String[] pieces={"TeDP","TeJP","TeSH","Iglu"},labels={"desert_pyramid","jungle_temple","witch_hut","igloo"};
+        for(int i=0;i<pieces.length;i++){
+            a.put("id",pieces[i]);Structures.Point site=Structures.point("Temple",start);
+            check(labels[i].equals(site.subtype)&&!site.verified);
+        }
+        a.put("id","SHPR");Structures.Point hold=Structures.point("Stronghold",start);
+        check(hold.sampleX==-6&&hold.sampleY==35&&hold.sampleZ==37);
+        Set<Long> frames=new HashSet<>();
+        for(int i=-1;i<=1;i++)for(int sign:new int[]{-2,2}){
+            frames.add(ArchiveUpdates.key(-16+i,32+sign));
+            frames.add(ArchiveUpdates.key(-16+sign,32+i));
+        }
+        check(StructureEvidence.ring(frames,-16,32));
+        frames.remove(ArchiveUpdates.key(-14,32));frames.add(ArchiveUpdates.key(-16,32));
+        check(!StructureEvidence.ring(frames,-16,32));
         start.put("id","INVALID");check(Structures.point("Village",start)==null);
         System.out.println("Placemark and structure tests passed");
     }

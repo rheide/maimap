@@ -4,9 +4,14 @@
 
 ### Forge model checks
 
+- Check linked tile entities across the save during full offline repairs, including assemblies with valid-looking cube textures. Accept empty supports beyond the current mesh bounds when matching renderer observations and sibling links corroborate the controller.
+
 - Detect substituted cubes without requiring a previous client capture. Check installed multipart blockstates against visible faces and include windows in area replays.
 
 ### Viewer and web server
+
+- Separate temple types and verify structure pins against saved blocks. Locate strongholds at End portal rings and offer an optional layer for unverified records and predictions.
+- Preserve recessed tower walls under wide balconies in two- and four-block views. Invalidate old cached meshes for those levels.
 
 - Keep both openings above and below raised bridge decks in two- and four-block grid views. Keep thin arches above the roadway when the coarse grid samples the deck.
 

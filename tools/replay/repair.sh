@@ -27,7 +27,8 @@ elif (( $# == 7 )); then
     [[ -d "$7" ]]
     run_tool RepairPlan "$db" "$world" "$work/queue" "$7" | tee "$work/report"
 else
-    run_tool RepairPlan "$db" "$world" "$work/queue" | tee "$work/report"
+    run_tool RepairPlan "$db" "$world" "$work/visible" | tee "$work/report"
+    run_tool AssemblyPlan "$world" "$dest" "$work/queue" "$work/visible" > "$work/assembly-report"
 fi
 [[ -s "$work/queue" ]] || exit 0
 start=0

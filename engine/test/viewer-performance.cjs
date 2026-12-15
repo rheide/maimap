@@ -125,3 +125,19 @@ for(const [width,height] of [[390,844],[1920,1080]])for(const tilt of [12,30,85]
     }
 }
 console.log('Projected north matches the logo arrow in portrait and landscape');
+const structureLayer=extract('structureLayer');
+assert.equal(structureLayer({type:'Stronghold'},false),null);
+assert.equal(structureLayer({type:'Stronghold',predicted:true,verified:true},false),null);
+assert.equal(structureLayer({type:'Temple',subtype:'igloo',verified:true},false),'igloo');
+assert.equal(structureLayer({type:'Temple',subtype:'witch_hut'},true),'witch_hut');
+const underDeck=extract('underDeck','    ');
+for(const step of [2,4]){
+    // The outer balcony has air under it. The inset solid tower has no
+    // opening hint of its own. Keep the source wall, never extrude the rim.
+    const k=16*4096+32;
+    const spans=new Map([[k,[[16,73,32,2,step,step,23,0,122]]]]);
+    const tops=new Map([[k,[16,124]],[k+step*4096,[16+step,140]]]);
+    const faces=[[step,68,0,1,step,64,1,0],[0,124,0,2,step,step,0,0]];
+    assert.deepEqual(underDeck(faces,spans,tops,16,32,palette,step),[[16+step,73,32,1,step,49,41,0]]);
+    assert.deepEqual(underDeck([],spans,tops,16,32,palette,step),[]);
+}

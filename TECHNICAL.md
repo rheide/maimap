@@ -97,6 +97,8 @@ To check the shared engine against the official 1.21.1 assets, run the following
 JAVA8=/path/to/java8/bin/java bash engine/test/check.sh "$deps/client"
 ```
 
+Set `MAIMAP_TEST_ARCHIVE` to the reference archive directory containing `index.html` for the location-specific regressions, including the cross-chunk dish and smaller antenna. The standard suite exercises synthetic links, empty supports, stale owners and portal rings without that private archive. Run `node engine/test/viewer-performance.cjs` to check the viewer mesher and layer filters separately.
+
 ## Saved dimensions
 
 The engine discovers Forge `DIM*/region` folders and NeoForge `dimensions/<namespace>/<path>/region` folders alongside the save's `DIM1` End. It excludes `DIM-1` and `minecraft:the_nether`. The root supplies the data version and registries. Each dimension supplies its own region files and biome palettes. Discovery runs every 15 seconds when idle. One coordinator rotates through maps and submits one tile at a time to the existing worker pool. It compares region file times and fingerprints Anvil slot locations and timestamps per 128-block tile, including the chunk border used for neighbor joins. A completed cell is recorded even when its saved chunks contain only air. With `liveUpdates=false`, existing dimensions get an initial pass only.

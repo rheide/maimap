@@ -159,7 +159,7 @@ header{z-index:4}
 </div>
 <small id="place-status" role="status"></small>
 
-<section id="place-structures"><h3>Structures</h3><div id="structure-types"></div><small id="structure-note">Loading locations…</small></section>
+<section id="place-structures"><h3>Structures</h3><label class="place-toggle"><input type="checkbox" id="unverified-structures">Include unverified</label><div id="structure-types"></div><small id="structure-note">Loading locations…</small></section>
 </div></details>
 <div id="map-help">
 <button id="help-button" aria-label="MaiMap help and server commands" aria-controls="help-panel" aria-expanded="false" title="Help and server commands">?</button>
@@ -2255,6 +2255,36 @@ function districtWorker(){
         }
         return spans;
     }
+    // A roof can hide a narrower support several cells inside its perimeter.
+    // Retain exposed source walls below broad overhangs, even in solid cells
+    // where there is no floor/ceiling pair to flag the support itself.
+    function underDeck(detail,spans,tops,dx,dz,palette,step){
+        const bands=new Map(),output=[];
+        for(const [key,gaps] of spans)for(const g of gaps){
+            if(g[8]-g[1]<20||!(tops.get(key)?.[1]>=g[8]))continue;
+            for(let a=-2*step;a<=2*step;a+=step)for(let b=-2*step;b<=2*step;b+=step){
+                const k=key+a*4096+b;
+                if(!(tops.get(k)?.[1]>=g[8]-step))continue;
+                const range=bands.get(k);
+                if(range){range[0]=Math.min(range[0],g[1]);range[1]=Math.max(range[1],g[8])}
+                else bands.set(k,[g[1],g[8]]);
+            }
+        }
+        if(!bands.size)return output;
+        for(const [x,y,z,f,w,h,m,a] of detail){
+            if(f===2||f===3||f===6)continue;
+            for(let j=0;j<w;){
+                const X=x+(f<2?0:j),Z=z+(f<2?j:0);
+                const range=bands.get((dx+(X&-step))*4096+dz+(Z&-step));
+                const len=Math.min(w-j,step-((f<2?Z:X)&(step-1)));
+                j+=len;
+                if(!range)continue;
+                const start=Math.max(y,range[0]),end=Math.min(y+h,range[1]);
+                if(end>start)output.push([dx+X,start,dz+Z,f,len,end-start,palette[m],a]);
+            }
+        }
+        return output;
+    }
     // A broad deck can win the four-block height vote even when a thin
     // arch rises above it. Clip the original exposed rectangles to cells
     // that sampled the deck, without instancing every model on the deck.
@@ -2662,6 +2692,7 @@ function districtWorker(){
                 backing=openingsOnly?null:walls;
                 if(backing)wallStrips(rows,begin,walls,dx,dz,tile.palette,step);
                 if(spans){
+                    for(const face of underDeck(walls,spans,lookup,dx,dz,tile.palette,step))rows.push(face);
                     if(step===4)for(const face of aboveDeck(walls,spans,lookup,dx,dz,tile.palette,step))rows.push(face);
                     for(const [k,gaps] of spans)for(const r of gaps)if(lookup.get(k)?.[1]>=r[8])rows.push(r.slice(0,8));
                 }else if(regions.size){
@@ -2692,7 +2723,7 @@ function districtWorker(){
 // The persistent cache is optional. Both GPU programs and the original
 // tile inputs must agree before a mesh can be reused after a reload.
 // Bump meshFormat whenever the vertex layout or meshing semantics change.
-const meshLimit=128*1024*1024,meshFormat=step=>step===4?7:step===2?6:staticDigest?1:3;
+const meshLimit=128*1024*1024,meshFormat=step=>step===4?8:step===2?7:staticDigest?1:3;
 let meshWriter,meshKeys,meshReady,staticDigest;
 const sharedMeshes=new Set();
 let sharedTag,sharedBusy=false,lastSharedCheck=-Infinity;
@@ -3716,9 +3747,14 @@ try{
 function saveGroups(){
     try{localStorage.setItem(preferenceKey,JSON.stringify([...hiddenGroups]))}catch{}
 }
+const includeUnverified=el('unverified-structures');
+includeUnverified.onchange=()=>{showLayers();refreshPins()};
+function structureLayer(p,include){
+    return (p.verified&&!p.predicted)||include ? p.subtype||p.type : null;
+}
 function refreshPins(){
     shownPlaces=showMarks.checked?marks.filter(p=>!hiddenGroups.has(categoryKey(p))):[];
-    for(const p of structures)if(placeLayers.has(p.type))shownPlaces.push(p);
+    for(const p of structures)if(placeLayers.has(structureLayer(p,includeUnverified.checked)))shownPlaces.push(p);
     if(active&&target){
         const sy=span/2;
         positionPlaces(matrix(az,pitch,target,sy*canvas.clientWidth/canvas.clientHeight,sy,Math.max(600,active.size*1.5)));
@@ -3743,8 +3779,8 @@ function positionPlaces(m){
         const pin=pinPool[used++];
         if(pin.place!==p){
             pin.place=p;
-            pin.className='place-pin'+(p.type?' structure':'')+(p.predicted?' predicted':'')+(!p.type&&localPin(p)?' local':'');
-            pin.firstChild.textContent=p.type?structureName(p.type)+(p.predicted?' · Seed':''):p.name;
+            pin.className='place-pin'+(p.type?' structure':'')+(p.type&&(!p.verified||p.predicted)?' predicted':'')+(!p.type&&localPin(p)?' local':'');
+            pin.firstChild.textContent=p.type?structureName(p.subtype||p.type)+(p.predicted?' · Seed':p.verified?'':' · ?'):p.name;
         }
         pin.hidden=false;pin.style.left=px+'px';pin.style.top=py+'px';
         if(used>=120)break;
@@ -3847,12 +3883,17 @@ function showResults(){
     }
 }
 function structureName(type){
-    return type.replace(/^minecraft:/,'').replaceAll('_',' ').replace(/\b[a-z]/g,c=>c.toUpperCase());
+    const key=type.replace(/^minecraft:/,'');
+    const icon={desert_pyramid:'▲ ',jungle_temple:'▟ ',jungle_pyramid:'▟ ',igloo:'◓ ',witch_hut:'⌂ ',swamp_hut:'⌂ ',stronghold:'◎ ',Stronghold:'◎ '}[key]||'';
+    return icon+key.replaceAll('_',' ').replace(/\b[a-z]/g,c=>c.toUpperCase());
 }
 function showLayers(){
     const list=el('structure-types'),counts=new Map();
     list.replaceChildren();
-    for(const p of structures)counts.set(p.type,(counts.get(p.type)||0)+1);
+    for(const p of structures){
+        const type=structureLayer(p,includeUnverified.checked);
+        if(type)counts.set(type,(counts.get(type)||0)+1);
+    }
     for(const type of [...counts.keys()].sort()){
         const label=document.createElement('label'),input=document.createElement('input'),n=document.createElement('small');
         label.className='place-toggle';input.type='checkbox';input.checked=placeLayers.has(type);
@@ -3860,8 +3901,9 @@ function showLayers(){
         n.textContent=counts.get(type).toLocaleString();
         label.append(input,document.createTextNode(structureName(type)),n);list.append(label);
     }
-    el('structure-note').textContent=!counts.size?'No structure locations indexed.':
-        structures.some(p=>p.predicted)?'Dashed pins show seed predictions.':'Pins show structure centers.';
+    el('structure-note').textContent=!structures.length?'No structure locations indexed.':
+        includeUnverified.checked?'Dashed pins are unverified records or seed predictions.':
+        'Only sites with supporting blocks are shown. Strongholds mark portal rooms.';
 }
 // The only source of local pins is this browser. Never trust source flags
 // in an imported file or the server response.

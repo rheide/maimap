@@ -200,7 +200,9 @@ Search by pin or category name, then select a result or press Enter to fly there
 
 **Server pins.** Each pin belongs to one category. Pins without one appear under **Uncategorized**. Reusing a pin name moves it and keeps its category unless you specify a new one. Names ignore case and can include spaces. Anyone with map access can see server pin names, categories and coordinates. The viewer checks for changes every five seconds.
 
-Select individual structure layers in **Places**. They start hidden. Forge 1.12.2 reads saved village, stronghold, temple, monument, mansion and mineshaft records. New standalone pregen runs also record seed predictions where available. Dashed pins distinguish predictions until saved records take precedence. NeoForge indexes saved structure starts as it reads chunks. Pins mark structure centers, which can differ from entrances. Coverage depends on available records. Opening a layer never generates chunks.
+Choose structure layers in **Places**. Layers start off. MaiMap checks existing saved chunks for characteristic blocks and hides unconfirmed locations by default. Stronghold pins mark complete End portal rings. Desert pyramids, jungle temples, witch huts and igloos have separate layers. Surface pins use the saved height at the marked column.
+
+Turn on **Include unverified** for dashed pins from incomplete saves, unsupported structures and standalone seed predictions. Checks run incrementally and never generate terrain. Modified or partially explored structures may be missed. Forge 1.12.2 uses saved structure records. NeoForge indexes starts as it reads chunks.
 
 The current map stores server pins and structures in `places.json` and `structures.json.gz` in the map directory. Timeline views and static exports omit them.
 

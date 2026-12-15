@@ -12,17 +12,22 @@ import static local.maimap.engine.Anvil.Tag;
 final class SupportProof {
     final WorldSource.Legacy world;
     final Path stage;
-    final Set<String> invisible=new HashSet<>();
+    final Set<String> invisible=new HashSet<>(),observedEmpty=new HashSet<>();
     // Require a positive renderer observation for this exact staged row.
     // A failed renderer or an ordinary empty model is insufficient.
     void observations(Path log)throws IOException{
         try(BufferedReader in=Files.newBufferedReader(log)){
             for(String line;(line=in.readLine())!=null;){
-                if(!line.startsWith("empty ")||!line.endsWith(" INVISIBLE false"))continue;
-                String key=line.substring(6,line.length()-" INVISIBLE false".length());
+                if(!line.startsWith("empty "))continue;
+                String[] parts=line.split(" ");
+                if(parts.length!=6)continue;
+                String key=parts[1]+" "+parts[2]+" "+parts[3];
                 String row=in.readLine();
-                if(row!=null&&row.startsWith(key+" ")&&row.endsWith(" 0"))
-                    invisible.add(row.substring(0,row.length()-2));
+                if(row!=null&&row.startsWith(key+" ")&&row.endsWith(" 0")){
+                    String id=row.substring(0,row.length()-2);
+                    if(line.endsWith(" INVISIBLE false"))invisible.add(id);
+                    else observedEmpty.add(id);
+                }
             }
         }
     }
@@ -54,27 +59,69 @@ final class SupportProof {
         Tag t=tiles.get(p);
         if(t==null)return false;
         int x=cx*16+(p&15),y=p>>8,z=cz*16+((p>>4)&15);
-        for(Object value:t.values())if(value instanceof Long){
+        for(Map.Entry<String,Object> field:t.entrySet())if(field.getValue() instanceof Long){
+            Object value=field.getValue();
             // 1.12 BlockPos packs signed X/Y/Z into 26/12/26 bits.
             long packed=(Long)value;
             int a=(int)(packed>>38),b=(int)(packed<<26>>52),c=(int)(packed<<38>>38);
             if(covers(x,y,z,x+a,y+b,z+c,null)||covers(x,y,z,a,b,c,null))return true;
+            // A rotating or retracting renderer need not fill its reserved
+            // volume. Require another independently linked, empty tile and
+            // a matching, multi-block owner before extending beyond the mesh.
+            if(packed!=0&&(assembly(cx,cz,p,field.getKey(),x+a,y+b,z+c,true)||
+                assembly(cx,cz,p,field.getKey(),a,b,c,false)))return true;
         }
         // Paired blocks can use a single renderer without storing a partner position.
         for(int axis=0;axis<3;axis++)for(int dir=-1;dir<=1;dir+=2)
             if(covers(x,y,z,x+(axis==0?dir:0),y+(axis==1?dir:0),z+(axis==2?dir:0),name))return true;
         return false;
     }
+    boolean observed(int cx,int cz,int p,JsonArray row){
+        return row!=null&&row.get(3).getAsJsonArray().size()==0&&
+            observedEmpty.contains(cx+" "+cz+" "+p+" "+row.get(1).getAsString()+" "+row.get(2).getAsInt());
+    }
+    boolean assembly(int cx,int cz,int p,String field,int a,int b,int c,boolean relative)throws IOException{
+        JsonArray row=current.get(p);
+        if(!observed(cx,cz,p,row)||b<0||b>255)return false;
+        int x=cx*16+(p&15),y=p>>8,z=cz*16+((p>>4)&15);
+        int distance=Math.max(Math.abs(x-a),Math.max(Math.abs(y-b),Math.abs(z-c)));
+        if(distance==0||distance>64)return false;
+        Bounds owner=owner(a,b,c,null);
+        if(owner==null||!owner.reserves(distance))return false;
+        WorldSource.Chunk chunk=chunks.get(ArchiveUpdates.key(cx,cz));
+        if(chunk==null){chunk=world.read(cx,cz);chunks.put(ArchiveUpdates.key(cx,cz),chunk);}
+        for(Map.Entry<Integer,Tag> e:tiles.entrySet()){
+            int q=e.getKey();
+            if(q==p)continue;
+            Object v=e.getValue().get(field);
+            if(!(v instanceof Long)||(Long)v==0)continue;
+            long packed=(Long)v;
+            if((int)(packed>>38)+(relative?cx*16+(q&15):0)!=a||
+               (int)(packed<<26>>52)+(relative?q>>8:0)!=b||
+               (int)(packed<<38>>38)+(relative?cz*16+((q>>4)&15):0)!=c)continue;
+            JsonArray sibling=current.get(q);
+            if(observed(cx,cz,q,sibling)&&row.get(1).equals(sibling.get(1))&&
+                PublishReplay.matches(world,chunk,q,sibling))return true;
+        }
+        return false;
+    }
     boolean covers(int x,int y,int z,int a,int b,int c,String required)throws IOException{
         if(b<0||b>255||x==a&&y==b&&z==c||Math.max(Math.abs(x-a),Math.max(Math.abs(y-b),Math.abs(z-c)))>64)return false;
+        Bounds model=owner(a,b,c,required);
+        if(model==null)return false;
+        double[] offset={x-a+.5,y-b+.5,z-c+.5};
+        for(int i=0;i<3;i++)if(!(offset[i]>=model.low[i]&&offset[i]<=model.high[i]))return false;
+        return true;
+    }
+    Bounds owner(int a,int b,int c,String required)throws IOException{
         long key=ArchiveUpdates.key(a>>4,c>>4);
         int p=b<<8|(c&15)<<4|(a&15);
         if(!chunks.containsKey(key))chunks.put(key,world.read(a>>4,c>>4));
         WorldSource.Chunk chunk=chunks.get(key);
-        if(chunk==null)return false;
+        if(chunk==null)return null;
         WorldSource.Section section=chunk.sections.get(p>>12);
-        if(section==null||section.blocks[p&4095]==null)return false;
-        if(required!=null&&!required.equals(world.registryNames.get(section.blocks[p&4095])))return false;
+        if(section==null||section.blocks[p&4095]==null)return null;
+        if(required!=null&&!required.equals(world.registryNames.get(section.blocks[p&4095])))return null;
         Bounds model;
         if(key==last)model=bounds(current.get(p),chunk,p);
         else{
@@ -96,12 +143,14 @@ final class SupportProof {
             }
             model=page.get(p);
         }
-        if(model==null)return false;
-        double[] offset={x-a+.5,y-b+.5,z-c+.5};
-        for(int i=0;i<3;i++)if(!(offset[i]>=model.low[i]&&offset[i]<=model.high[i]))return false;
-        return true;
+        return model;
     }
     static final class Bounds{
+        boolean reserves(int distance){
+            double extent=0;
+            for(int i=0;i<3;i++)extent=Math.max(extent,high[i]-low[i]);
+            return extent>=1.5&&distance<=Math.ceil(extent);
+        }
         final double[] low={0,0,0},high={1,1,1};
     }
     Bounds bounds(JsonArray owner,WorldSource.Chunk chunk,int p){

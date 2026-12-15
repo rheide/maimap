@@ -6,13 +6,19 @@ import java.util.*;
 import static local.maimap.engine.IO.*;
 import static local.maimap.engine.Anvil.Tag;
 
-/** Index structure starts only. Neither terrain generation nor a seed is needed by the viewer. */
+/** Verify structure starts incrementally against existing chunks. Neither terrain generation nor a seed is needed by the viewer. */
 final class Structures {
     static final List<String> LEGACY=Arrays.asList("Village","Stronghold","Temple","Mansion","Monument","Mineshaft");
     static final class Point {
         String type;
         int x,y,z,cx,cz;
-        boolean predicted;
+        boolean predicted,verified;
+        String subtype;
+        transient int sampleX,sampleY,sampleZ;
+        transient int centerX,centerY,centerZ;
+        long evidence;
+        transient long revision;
+        transient boolean initialized;
         String key(){return type+"/"+cx+"/"+cz;}
         boolean valid(){
             return type!=null&&type.matches("[a-zA-Z0-9_./:-]{1,128}")&&Math.abs((long)x)<=30000000&&
@@ -48,12 +54,40 @@ final class Structures {
         Point p=new Point();p.type=type;
         p.cx=tag.number("ChunkX",Integer.MAX_VALUE);p.cz=tag.number("ChunkZ",Integer.MAX_VALUE);
         p.x=(int)(((long)box[0]+box[3])>>1);p.y=(int)(((long)box[1]+box[4])>>1);p.z=(int)(((long)box[2]+box[5])>>1);
+        p.initialized=true;
+        p.centerX=p.sampleX=p.x;p.centerY=p.sampleY=p.y;p.centerZ=p.sampleZ=p.z;
+        for(Tag part:tag.<Tag>list("Children")){
+            String id=part.str("id");
+            if(type.equals("Temple"))switch(id){
+                case "TeDP":p.subtype="desert_pyramid";break;
+                case "TeJP":p.subtype="jungle_temple";break;
+                case "TeSH":p.subtype="witch_hut";break;
+                case "Iglu":p.subtype="igloo";break;
+            }
+            if(id.equals("SHPR")||id.equals("minecraft:shpr")||id.equals("MSCorridor")||id.equals("minecraft:mscorridor")){
+                if(!(part.get("BB") instanceof int[]))continue;
+                int[] b=(int[])part.get("BB");if(b.length!=6)continue;
+                p.sampleX=(int)(((long)b[0]+b[3])>>1);p.sampleY=(int)(((long)b[1]+b[4])>>1);
+                p.sampleZ=(int)(((long)b[2]+b[5])>>1);
+                break;
+            }
+        }
         return p.valid()?p:null;
     }
     synchronized void add(Point p){
         if(p==null)return;
         Point old=points.get(p.key());
-        if(old!=null&&(!old.predicted&&p.predicted||old.predicted==p.predicted&&old.x==p.x&&old.y==p.y&&old.z==p.z))return;
+        if(p.predicted){
+            p.verified=false;p.evidence=0;
+            if(old!=null&&(!old.predicted||old.x==p.x&&old.y==p.y&&old.z==p.z))return;
+        }else{
+            if(old!=null&&old.initialized&&!old.predicted&&old.centerX==p.centerX&&old.centerZ==p.centerZ&&old.centerY==p.centerY&&
+                old.sampleX==p.sampleX&&old.sampleY==p.sampleY&&old.sampleZ==p.sampleZ&&Objects.equals(old.subtype,p.subtype))return;
+            if(old!=null&&!old.initialized&&!old.predicted&&old.evidence!=0&&Objects.equals(old.subtype,p.subtype)){
+                p.evidence=old.evidence;p.verified=old.verified;p.x=old.x;p.y=old.y;p.z=old.z;
+            }else pending.add(p.key());
+            nextRevision=0;
+        }
         points.put(p.key(),p);dirty=true;
     }
     void chunk(Tag chunk){
@@ -68,18 +102,70 @@ final class Structures {
         });
         return result;
     }
-    void scan(Path save){
+    final Set<String> pending=new LinkedHashSet<>();
+    WorldSource source;
+    long nextRevision;
+    // Region mtimes also catch terrain saves that leave the structure index unchanged.
+    void verifyBatch(){
+        if(source==null)return;
+        long now=System.currentTimeMillis();
+        synchronized(this){
+            if(now>=nextRevision){
+                nextRevision=now+60000;
+                Map<Path,Long> stamps=new HashMap<>();
+                for(Point p:points.values())if(!p.predicted&&p.initialized){
+                    long rev=Objects.hash(1,p.sampleX,p.sampleY,p.sampleZ,p.centerX,p.centerY,p.centerZ);
+                    for(int dx:new int[]{-12,12})for(int dz:new int[]{-12,12}){
+                        Path region=Anvil.region(source.path,(p.sampleX+dx)>>4,(p.sampleZ+dz)>>4);
+                        rev=31*rev+stamps.computeIfAbsent(region,f->f.toFile().lastModified());
+                    }
+                    p.revision=rev;
+                    if(rev!=p.evidence)pending.add(p.key());
+                }
+            }
+        }
+        long deadline=System.nanoTime()+25000000;
+        do{
+            Point p;
+            synchronized(this){
+                Iterator<String> it=pending.iterator();
+                if(!it.hasNext())return;
+                p=points.get(it.next());it.remove();
+            }
+            if(p==null||p.predicted)continue;
+            Point result=new Point();result.type=p.type;result.subtype=p.subtype;
+            result.sampleX=p.sampleX;result.sampleY=p.sampleY;result.sampleZ=p.sampleZ;
+            result.x=p.centerX;result.y=p.centerY;result.z=p.centerZ;
+            try{result.verified=StructureEvidence.check(source,result);}
+            catch(IOException|RuntimeException ex){
+                System.err.println("[MaiMap] Will retry structure "+p.key()+": "+ex);
+                continue;
+            }
+            synchronized(this){
+                if(p.evidence!=p.revision){p.evidence=p.revision;dirty=true;}
+                if(p.verified!=result.verified||p.x!=result.x||p.y!=result.y||p.z!=result.z){
+                    p.verified=result.verified;p.x=result.x;p.y=result.y;p.z=result.z;dirty=true;
+                }
+            }
+        }while(System.nanoTime()<deadline);
+    }
+    synchronized void scan(Path save){
         if(System.currentTimeMillis()<next)return;
         next=System.currentTimeMillis()+60000;
-        for(String type:LEGACY){
+        for(String type:Arrays.asList("Stronghold","Temple","Monument","Mansion","Village","Mineshaft")){
             Path path=save.resolve("data/"+type+".dat");
-            if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))continue;
+            if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)){
+                if(Files.notExists(path)&&points.values().removeIf(p->!p.predicted&&type.equals(p.type)))dirty=true;
+                stamps.remove(type);continue;
+            }
             try{
                 long stamp=Files.getLastModifiedTime(path).toMillis();
                 if(Objects.equals(stamps.get(type),stamp))continue;
                 List<Point> rows=legacy(path,type);
                 if(stamp!=Files.getLastModifiedTime(path).toMillis())continue;
-                if(points.values().removeIf(p->!p.predicted&&type.equals(p.type)))dirty=true;
+                Set<String> keys=new HashSet<>();
+                for(Point p:rows)keys.add(p.key());
+                if(points.values().removeIf(p->!p.predicted&&type.equals(p.type)&&!keys.contains(p.key())))dirty=true;
                 for(Point p:rows)add(p);
                 stamps.put(type,stamp);
             }catch(IOException|RuntimeException e){System.err.println("[MaiMap] Skipping "+type+" index: "+e);}

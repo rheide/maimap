@@ -35,6 +35,16 @@ public final class ProofTest {
     }
     public static void main(String[] args)throws Exception{
         unobservedCube();
+        AssemblyPlan plan=new AssemblyPlan();
+        for(int dx=0;dx<15;dx++)for(int dy=0;dy<15;dy++)for(int dz=0;dz<15;dz++){
+            Tag t=new Tag();
+            t.put("x",160+dx);t.put("y",88+dy);t.put("z",-33+dz);
+            t.put("arbitrary",AssemblyPlan.pack(-dx,-dy,-dz));
+            plan.visit(t);
+        }
+        long core=AssemblyPlan.pack(160,88,-33);
+        if(plan.groups.size()!=1||plan.groups.get(core).size()!=3374)
+            throw new AssertionError("Lost cross-chunk supports");
         if(!RepairPlan.inset(JsonParser.parseString("{\"0\":[[0,0,[[0.25,0.25,0.25],[0.75,0.75,0.75]]]]}").getAsJsonObject())||
             RepairPlan.inset(JsonParser.parseString("{\"0\":[[0,0,[[0.25,0.25,0],[0.75,0.75,1]]]]}").getAsJsonObject()))
             throw new AssertionError("Connection bounds");
@@ -58,7 +68,19 @@ public final class ProofTest {
         if(!proof.linked(2,-1,p,"test:part"))throw new AssertionError("Relative link");
         support.put("arbitrary",(39L<<38)|(64L<<26)|(-11L&0x3ffffffL));
         if(!proof.linked(2,-1,p,"test:part"))throw new AssertionError("Signed absolute link");
+        // Two tiles reserved above the animated geometry. Without an
+        // independently observed sibling the empty capture is insufficient.
+        int upper=p+512;
+        for(int i=0;i<2;i++){
+            int q=upper+i;
+            Tag t=new Tag();t.put("offset",AssemblyPlan.pack(2-i,-2,0));proof.tiles.put(q,t);
+            section.blocks[q&4095]=world.resolve(16);
+            proof.current.put(q,JsonParser.parseString("["+q+",\"test:owner\",0,[]]").getAsJsonArray());
+            proof.observedEmpty.add("2 -1 "+q+" test:owner 0");
+            if(proof.linked(2,-1,upper,"test:owner")!=(i==1))throw new AssertionError("Assembly corroboration");
+        }
         row.set(2,new JsonPrimitive(1));
+        if(proof.linked(2,-1,upper,"test:owner"))throw new AssertionError("Stale assembly");
         if(proof.linked(2,-1,p,"test:part"))throw new AssertionError("Stale metadata");
         row.set(2,new JsonPrimitive(0));
         support.clear();proof.tiles.put(p+1,support);

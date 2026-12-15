@@ -14,7 +14,7 @@ cmp maimap.jar.test/maimap-engine.jar maimap-neoforge-1.21.1.jar.test/maimap-eng
 engine=maimap.jar.test/maimap-engine.jar
 javac --release 8 -proc:none -cp "$engine" -d . "$root"/engine/test/*.java
 javac --release 8 -proc:none -cp "$engine" -d . "$root"/forge/src/local/maimap/{SaveJournal,CapturePage,CapturePolicy,CaptureInbox}.java "$root"/forge/CaptureTest.java
-javac --release 8 -proc:none -cp "$engine" -d . "$root"/tools/replay/{RepairPlan,AreaPlan,ProofTest,SupportProof,PublishReplay,VerifyReplay}.java
+javac --release 8 -proc:none -cp "$engine" -d . "$root"/tools/replay/{RepairPlan,AreaPlan,AssemblyPlan,ProofTest,SupportProof,PublishReplay,VerifyReplay}.java
 for jvm in "${JAVA8:-java}" java; do
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.ProofTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.CaptureTest
@@ -24,6 +24,7 @@ for jvm in "${JAVA8:-java}" java; do
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.LiveIndexTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.GeometryTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.PlacesTest
+    "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.StructureEvidenceTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.PregenTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.RendererTest
 done
@@ -45,7 +46,7 @@ java -Xmx256m -cp ".:$engine" local.maimap.engine.StructureTest tower
 java -Xmx384m -cp ".:$engine" local.maimap.engine.StreetTest "$root/demo"
 "${JAVA8:-java}" -Xmx96m -cp ".:$engine" local.maimap.engine.CatalogTest
 if [[ -n "${MAIMAP_TEST_ARCHIVE:-}" ]]; then
-    for check in StructureTest StreetTest AssemblyTest ConnectionTest WindowTest; do
+    for check in StructureTest StreetTest AssemblyTest DishTest ConnectionTest WindowTest; do
         java -Xmx768m -cp ".:$engine" "local.maimap.engine.$check" "$MAIMAP_TEST_ARCHIVE"
     done
 fi

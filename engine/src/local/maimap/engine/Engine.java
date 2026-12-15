@@ -130,6 +130,8 @@ public final class Engine {
             try{
                 structures=new Structures(site);
                 structures.restore();
+                // Independent decoder so verification never queues more structure starts.
+                structures.source=WorldSource.open(save);
                 if(world instanceof WorldSource.Legacy)structures.scan(save);
                 else{world.structures=structures;structures.next=Long.MAX_VALUE;}
                 structures.publish();
@@ -322,6 +324,7 @@ public final class Engine {
         places.flush();
         if(structures!=null)try{
             structures.scan(save);
+            structures.verifyBatch();
             structures.publish();
         }catch(IOException e){System.err.println("[MaiMap] Structure index: "+e);}
     }
