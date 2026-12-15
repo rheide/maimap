@@ -1,6 +1,8 @@
 # MaiMap technical guide
 
 For installation, your first map, and the web server, start with the [user guide](README.md).
+Planned integrations are documented separately in the [JourneyMap proposal](docs/journeymap.md).
+
 
 Run the examples from this repository. Set `MC_SERVER` to the installation that holds the world, mods and configuration. For example, use `export MC_SERVER="$HOME/minecraft-server"`.
 
