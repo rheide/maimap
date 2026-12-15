@@ -20,6 +20,8 @@
 
 ### Viewer and web server
 
+- Consolidate shared geometry, model groups and texture cells in one disposable SQLite cache beside the map. Existing cache files migrate automatically when their cache is enabled.
+
 - Preserve the clearance below a bridge when a higher cable and a lower deck share the same grid cell over water.
 
 - Separate temple types and verify structure pins against saved blocks. Locate strongholds at End portal rings and offer an optional layer for unverified records and predictions.

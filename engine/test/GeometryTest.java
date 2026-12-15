@@ -16,11 +16,11 @@ public final class GeometryTest {
         JsonObject scene=obj("x",0,"z",-100,"tiles",Collections.singletonList(tile));
         publishIndex(site.resolve("index.html"),Engine.template(),obj("scenes",Collections.singletonList(scene),"catalogFiles",catalog));
     }
-    static JsonArray waitFor(Path site,int count)throws Exception{
-        Path index=site.resolve("browser-geometry-v1/index.gz");
+    static JsonArray waitFor(BrowserCache store,int count)throws Exception{
         for(int i=0;i<200;i++){
-            if(Files.isRegularFile(index)){
-                JsonArray keys=JSON.fromJson(text(unzip(Files.readAllBytes(index))),JsonArray.class);
+            byte[] index=store.geometryIndex();
+            if(index!=null){
+                JsonArray keys=JSON.fromJson(text(unzip(index)),JsonArray.class);
                 if(keys.size()==count)return keys;
             }
             Thread.sleep(100);
@@ -65,23 +65,22 @@ public final class GeometryTest {
         p.setProperty("geometryCacheMiB","1");
         publish(dir,12);
         LiveIndex index=new LiveIndex(dir);
-        try(GeometryCache cache=new GeometryCache(dir,p,index)){
-            cache.start();index.page();
+        try(BrowserCache store=new BrowserCache(dir,p);GeometryCache cache=new GeometryCache(store,p,index)){
+            store.start();cache.start();index.page();
             cache.demand("2a.../foo");cache.demand("9m.0");cache.demand("1a.0");cache.demand("2a.999999999999");
-            check(waitFor(dir,0).size()==0);
+            check(waitFor(store,0).size()==0);
             cache.demand("2a.0.0");
-            String first=waitFor(dir,1).get(0).getAsString();
-            Path folder=dir.resolve("browser-geometry-v1");
-            check(unzip(Files.readAllBytes(folder.resolve(first+".gz"))).length>32);
+            String first=waitFor(store,1).get(0).getAsString();
+            check(unzip(store.get(first,-1,8388608)).length>32);
             publish(dir,23);cache.changed();
-            String second=waitFor(dir,2).get(1).getAsString();
+            String second=waitFor(store,2).get(1).getAsString();
             check(!first.equals(second));
-            check(!Arrays.equals(Files.readAllBytes(folder.resolve(first+".gz")),Files.readAllBytes(folder.resolve(second+".gz"))));
+            check(!Arrays.equals(store.get(first,-1,8388608),store.get(second,-1,8388608)));
         }
         for(String setting:new String[]{"readOnly","geometryCacheMiB"}){
             Properties o=new Properties();
             o.setProperty(setting,setting.equals("readOnly")?"true":"0");
-            try(GeometryCache cache=new GeometryCache(dir,o,new LiveIndex(dir))){check(!cache.enabled());}
+            try(BrowserCache store=new BrowserCache(dir,o);GeometryCache cache=new GeometryCache(store,o,new LiveIndex(dir))){check(!cache.enabled());}
         }
         System.out.println("Automatic geometry, live invalidation and read-only checks passed");
     }

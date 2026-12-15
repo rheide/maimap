@@ -15,28 +15,19 @@ final class Web implements AutoCloseable {
     static final String ASSET="(?:(?:lod-\\d+|models|sprites|structure)-[0-9a-f]{64}\\.bin|(?:catalog|live)-[0-9a-f]{64}\\.json)\\.gz";
     final Path site,bridge,history;
     final Biomes biomes;
-    // Only the local map host publishes these files. No HTTP uploads.
-    private Path geometry(String name)throws IOException{
-        Path dir=site.resolve("browser-geometry-v1");
-        if(!Files.isDirectory(dir,LinkOption.NOFOLLOW_LINKS))return null;
-        Path entry=dir.resolve(name);
-        if(!Files.isRegularFile(entry,LinkOption.NOFOLLOW_LINKS)||Files.size(entry)>8388608)return null;
-        return entry;
-    }
+    final BrowserCache browserCache;
     LiveIndex.Batch geometryBatch(String names)throws IOException{
         if(names.length()>1040||!names.matches("[a-f0-9]{64}(-[a-f0-9]{64}){0,15}"))return null;
         String[] keys=names.split("-");
-        Path[] files=new Path[keys.length];
+        byte[][] files=new byte[keys.length][];
         int[] ends=new int[keys.length];
         long length=4L*keys.length;
         for(int i=0;i<keys.length;i++){
-            Path path=geometry(keys[i]+".gz");
-            if(path==null)return null;
-            length+=Files.size(path);
-            if(length>16777216)return null;
-            files[i]=path;ends[i]=(int)length;
+            files[i]=browserCache.get(keys[i],-1,(int)Math.min(8388608,16777216-length));
+            if(files[i]==null)return null;
+            length+=files[i].length;ends[i]=(int)length;
         }
-        return new LiveIndex.Batch(files,new byte[files.length][],ends);
+        return new LiveIndex.Batch(new Path[files.length],files,ends);
     }
     final Properties config;
     Closeable secure;
@@ -51,11 +42,13 @@ final class Web implements AutoCloseable {
     Web(Path site,Path bridge,Properties config){
         this.site=site;this.bridge=bridge;this.config=config;
         biomes=new Biomes(config);
-        history=site.resolve("snapshots");liveIndex=new LiveIndex(site);meshCache=new MeshCache(site,config);liveIndex.serveParts=meshCache.limit>0;geometry=new GeometryCache(site,config,liveIndex);
+        history=site.resolve("snapshots");liveIndex=new LiveIndex(site);
+        browserCache=new BrowserCache(site,config);meshCache=new MeshCache(browserCache,config);
+        liveIndex.serveParts=meshCache.limit>0;geometry=new GeometryCache(browserCache,config,liveIndex);
     }
     void start()throws IOException{
         if(!Boolean.parseBoolean(config.getProperty("webEnabled","true")))return;
-        geometry.start();
+        browserCache.start();geometry.start();
         boolean plain=Boolean.parseBoolean(config.getProperty("httpEnabled","true"));
         if(Boolean.parseBoolean(config.getProperty("httpsEnabled","false"))){
             // Export-only tools compile the core without the optional transport.
@@ -211,10 +204,9 @@ final class Web implements AutoCloseable {
                 body=bytes("{}");
             }
             else if(route.equals("geometry/index")){
-                file=geometry("index.gz");
-                if(file==null)body=bytes("[]");
+                body=browserCache.geometryIndex();
+                if(body==null)body=bytes("[]");
                 else{
-                    body=Files.readAllBytes(file);file=null;
                     String tag="\""+hex(hash(body))+"\"";
                     headers.set("ETag",tag);
                     if(tag.equals(req.getRequestHeaders().getFirst("If-None-Match"))){
@@ -269,6 +261,6 @@ final class Web implements AutoCloseable {
     public void close(){
         if(secure!=null)try{secure.close();}catch(IOException e){System.err.println("[MaiMap] HTTPS shutdown: "+e);}
         for(HttpServer s:servers)s.stop(0);
-        pool.shutdownNow();geometry.close();meshCache.close();Published.close(site);
+        pool.shutdownNow();geometry.close();meshCache.close();browserCache.close();Published.close(site);
     }
 }

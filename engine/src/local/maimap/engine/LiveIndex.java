@@ -238,7 +238,7 @@ final class LiveIndex {
         String[] parts=route.split("/"),hashes=parts[2].split("-");
         Path[] paths=new Path[hashes.length];
         byte[][] restored=new byte[paths.length][];
-        boolean derived=binary||cells;
+        boolean derived=binary||cells,allCached=true;
         int header=4*hashes.length,length=header;
         int[] ends=new int[hashes.length];
         for(int i=0;i<hashes.length;i++){
@@ -255,8 +255,10 @@ final class LiveIndex {
                 if(restored[i]==null)return null;
                 size=restored[i].length;
             }else{
-                if(derived&&cache!=null)paths[i]=cache.lookup(path);
-                if(Files.isRegularFile(paths[i],LinkOption.NOFOLLOW_LINKS))size=Files.size(paths[i]);
+                if(derived&&cache!=null)restored[i]=cache.lookup(path);
+                if(restored[i]==null)allCached=false;
+                if(restored[i]!=null)size=restored[i].length;
+                else if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))size=Files.size(path);
                 else{
                     String name=path.getFileName().toString();
                     restored[i]=Published.find(site,name);
@@ -272,7 +274,7 @@ final class LiveIndex {
         // A cold derived route can return originals once. Let the next
         // navigation pick up the smaller encoding after the writer finishes.
         if(derived&&cache!=null&&cache.limit>0){
-            for(Path p:paths)if(!cache.dir.equals(p.getParent()))result.cacheable=false;
+            result.cacheable=allCached;
         }
         return result;
     }

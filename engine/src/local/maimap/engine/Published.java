@@ -58,7 +58,7 @@ final class Published {
         }catch(SQLException e){throw new IOException(e);}
     }
 
-    private static Connection open(Path file)throws SQLException{
+    static Connection open(Path file)throws SQLException{
         try{Class.forName("org.sqlite.JDBC");}
         catch(ClassNotFoundException e){throw new SQLException("SQLite JDBC unavailable",e);}
         return DriverManager.getConnection("jdbc:sqlite:"+file.toAbsolutePath().toUri()+"?mode=ro&busy_timeout=10000");

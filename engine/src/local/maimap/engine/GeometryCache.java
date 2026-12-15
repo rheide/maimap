@@ -10,11 +10,11 @@ import static local.maimap.engine.IO.*;
 /** Demand is a list of ordinals into our own current manifest. No remote
  * hashes, paths, asset data, programs, world reads or chunk generation. */
 final class GeometryCache implements AutoCloseable {
-    private static final int MAX=4096, QUEUE=2048;
-    private final Path site,dir;
+    private static final int QUEUE=2048;
+    private final Path site;
+    private final BrowserCache cache;
     private final long limit;
     private final LiveIndex index;
-    private final LinkedHashMap<String,Long> sizes=new LinkedHashMap<>(128,.75f,true);
     private final LinkedHashMap<String,Task> recent=new LinkedHashMap<>(256,.75f,true);
     private final Map<byte[],JsonArray> decoded=new LinkedHashMap<byte[],JsonArray>(16,.75f,true){
         protected boolean removeEldestEntry(Map.Entry<byte[],JsonArray> e){return size()>8;}
@@ -24,11 +24,10 @@ final class GeometryCache implements AutoCloseable {
     private DataInputStream in;
     private DataOutputStream out;
     private volatile long deadline;
-    private long used,lastSave,refresh,lastVisit,lastRefresh,retry;
+    private long refresh,lastVisit,lastRefresh,retry;
     private int failures;
     private int credits;
     private long refill;
-    private boolean dirty;
     private String catalog,catalogHash;
     private final ScheduledExecutorService runner;
     private final ScheduledExecutorService watchdog;
@@ -45,9 +44,9 @@ final class GeometryCache implements AutoCloseable {
         boolean pending=true;
         Task(int x,int z,int step,boolean auto){this.x=x;this.z=z;this.step=step;this.auto=auto;}
     }
-    GeometryCache(Path site,Properties p,LiveIndex index){
-        this.site=site;dir=site.resolve("browser-geometry-v1");this.index=index;
-        limit=1048576L*Math.max(0,Math.min(4096,Integer.parseInt(p.getProperty("geometryCacheMiB","128").trim())));
+    GeometryCache(BrowserCache cache,Properties p,LiveIndex index){
+        this.site=cache.site;this.cache=cache;this.index=index;
+        limit=cache.geometry;
         boolean enabled=limit>0&&!Boolean.parseBoolean(p.getProperty("readOnly","false"))&&Boolean.parseBoolean(p.getProperty("webEnabled","true"));
         runner=enabled?thread("MaiMap geometry"):null;
         watchdog=enabled?thread("MaiMap geometry timeout"):null;
@@ -56,23 +55,7 @@ final class GeometryCache implements AutoCloseable {
     boolean enabled(){return runner!=null;}
     void start(){
         if(!enabled())return;
-        runner.execute(()->{
-            try{
-                if(Files.isSymbolicLink(dir))throw new IOException("Invalid geometry directory");
-                Files.createDirectories(dir);
-                List<Path> files=new ArrayList<>();
-                try(DirectoryStream<Path> ds=Files.newDirectoryStream(dir,"*.gz")){
-                    for(Path f:ds)if(f.getFileName().toString().matches("[a-f0-9]{64}\\.gz")&&Files.isRegularFile(f,LinkOption.NOFOLLOW_LINKS))files.add(f);
-                }
-                files.sort(Comparator.comparingLong(f->f.toFile().lastModified()));
-                for(Path f:files){
-                    long n=Files.size(f);
-                    used+=n;sizes.put(f.getFileName().toString().substring(0,64),n);
-                }
-                trim();dirty=true;save();
-                runner.scheduleWithFixedDelay(this::pump,100,40,TimeUnit.MILLISECONDS);
-            }catch(Exception e){System.err.println("[MaiMap] Shared geometry disabled: "+e);}
-        });
+        runner.scheduleWithFixedDelay(this::pump,100,40,TimeUnit.MILLISECONDS);
         watchdog.scheduleWithFixedDelay(()->{
             Process p=process;
             if(p!=null&&p.isAlive()&&System.nanoTime()-deadline>0)p.destroyForcibly();
@@ -118,31 +101,19 @@ final class GeometryCache implements AutoCloseable {
         if(best!=null){best.pending=false;best.score=1;}
         return best;
     }
-    private void trim()throws IOException{
-        while(used>limit||sizes.size()>MAX){
-            String key=sizes.keySet().iterator().next();
-            Files.deleteIfExists(dir.resolve(key+".gz"));used-=sizes.remove(key);dirty=true;
-        }
-    }
-    private void save()throws IOException{
-        if(!dirty)return;
-        atomic(dir.resolve("index.gz"),gzip(bytes(JSON.toJson(sizes.keySet()))));
-        dirty=false;lastSave=System.nanoTime();
-    }
     private void pump(){
-        if(stopped||System.nanoTime()<retry)return;
+        if(stopped||!cache.available()||System.nanoTime()<retry)return;
         try{
             if(refreshDue()){
                 index.page();
                 synchronized(this){for(Task t:recent.values())t.pending=true;}
             }
-            if(dirty&&System.nanoTime()-lastSave>1500000000L)save();
             GeometryScene scene=index.geometry;
             if(scene==null)return;
             // Hits are cheap. Yield after at most one generated tile per pass.
             for(int i=0;i<64;i++){
                 Task t=next();
-                if(t==null){save();return;}
+                if(t==null)return;
                 int id=scene.find(t.x,t.z);
                 if(id<0)continue;
                 if(!scene.catalog.equals(catalog)){
@@ -152,16 +123,12 @@ final class GeometryCache implements AutoCloseable {
                 }
                 List<Integer> ids=scene.inputs(id,t.step);
                 String key=scene.key(catalogHash,ids,t.step,t.auto);
-                Path file=dir.resolve(key+".gz");
-                if(sizes.get(key)!=null&&Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))continue;
+                if(cache.contains(key,true))continue;
                 byte[] job=scene.job(ids,t.step,t.auto,decoded);
                 byte[] result=call(1,job);
                 failures=0;
                 if(stopped||result.length==0||result.length>limit||scene!=index.geometry)return;
-                atomic(file,result);
-                Long previous=sizes.put(key,(long)result.length);
-                used+=result.length-(previous==null?0:previous);dirty=true;
-                trim();return;
+                cache.put(key,result,true);return;
             }
         }catch(Exception error){
             if(!stopped){
@@ -200,9 +167,7 @@ final class GeometryCache implements AutoCloseable {
     public void close(){
         if(!enabled())return;
         stopped=true;watchdog.shutdownNow();runner.shutdownNow();terminate();
-        try{
-            if(runner.awaitTermination(2,TimeUnit.SECONDS))save();
-        }catch(InterruptedException e){Thread.currentThread().interrupt();}
-        catch(IOException e){System.err.println("[MaiMap] Geometry index will be rebuilt on startup");}
+        try{runner.awaitTermination(2,TimeUnit.SECONDS);}
+        catch(InterruptedException e){Thread.currentThread().interrupt();}
     }
 }

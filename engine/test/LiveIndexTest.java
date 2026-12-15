@@ -9,6 +9,14 @@ import static local.maimap.engine.IO.*;
 
 public final class LiveIndexTest {
     static void check(boolean ok){if(!ok)throw new AssertionError();}
+    static byte[] waitFor(BrowserCache store,String key,int part)throws Exception{
+        for(int i=0;i<300;i++){
+            byte[] data=store.get(key,part,8388608);
+            if(data!=null)return data;
+            Thread.sleep(10);
+        }
+        throw new AssertionError(key+" not in cache");
+    }
     static JsonObject tile(int x,String file){
         return obj("note","} \" ü ],{","nested",new Object[]{obj("key","[{}]")},"x",x,"z",-1,"width",128,"depth",128,"ymin",0,"ymax",80,
             "files",obj("8",file),"palette",new int[]{1,2,3});
@@ -42,17 +50,17 @@ public final class LiveIndexTest {
         byte[] meta=bytes(JSON.toJson(rows));
         byte[] pageData=gzip(buffer(4+meta.length+1).putInt(meta.length).put(meta).put((byte)91).array());
         Path source=dir.resolve(blob(dir,"models",pageData));
-        try(MeshCache cache=new MeshCache(dir,new Properties())){
+        try(BrowserCache store=new BrowserCache(dir,new Properties());MeshCache cache=new MeshCache(store,new Properties())){
+            store.start();
             cache.generate(source);
-            Path cached=cache.lookup(source);
-            check(!source.equals(cached));
-            ByteBuffer binary=ByteBuffer.wrap(unzip(Files.readAllBytes(cached))).order(ByteOrder.LITTLE_ENDIAN);
+            byte[] cached=waitFor(store,source.getFileName().toString(),0);
+            ByteBuffer binary=ByteBuffer.wrap(unzip(cached)).order(ByteOrder.LITTLE_ENDIAN);
             check(binary.getInt()==MeshPage.MAGIC&&binary.getInt()==1);
             check(binary.getShort(binary.getInt(12))==2&&binary.getShort(binary.getInt(12)+2)==8);
             check(binary.get(binary.getInt(16))==91);
             String hash=source.getFileName().toString().substring(7,71);
             byte[] mesh=LiveIndex.batch(dir,"batch/mesh1/"+hash+"-"+hash,cache);
-            check(mesh!=null&&mesh.length==8+2*Files.size(cached));
+            check(mesh!=null&&mesh.length==8+2*cached.length);
             // A range crossing a 16-record boundary must rebase its light
             // bytes, retain global model references and exclude unused data.
             JsonArray split=new JsonArray();
@@ -74,6 +82,7 @@ public final class LiveIndexTest {
             check(LiveIndex.plan(dir,prefix+"../",cache,parts)==null);
             check(!LiveIndex.plan(dir,"batch/parts1/"+hash+"00",cache,parts).cacheable);
             cache.generate(file,true);
+            waitFor(store,"parts1-"+file.getFileName().toString().substring(7),1);
             LiveIndex.Batch batch=LiveIndex.plan(dir,prefix+"01",cache,parts);
             check(batch.cacheable);
             ByteBuffer group=ByteBuffer.wrap(unzip(batch.memory[0])).order(ByteOrder.LITTLE_ENDIAN);
@@ -112,9 +121,10 @@ public final class LiveIndexTest {
         Path sprite=dir.resolve(blob(dir,"sprites",pngs));
         String id=sprite.getFileName().toString().substring(8,72);
         String atlas="batch/atlas1/"+id+"-"+id;
-        try(MeshCache cache=new MeshCache(dir,new Properties())){
+        try(BrowserCache store=new BrowserCache(dir,new Properties());MeshCache cache=new MeshCache(store,new Properties())){
+            store.start();
             cache.generate(sprite);
-            ByteBuffer raw=ByteBuffer.wrap(unzip(Files.readAllBytes(cache.lookup(sprite)))).order(ByteOrder.LITTLE_ENDIAN);
+            ByteBuffer raw=ByteBuffer.wrap(unzip(waitFor(store,sprite.getFileName().toString(),0))).order(ByteOrder.LITTLE_ENDIAN);
             check(raw.getInt()==-4096&&raw.getInt()==0xff563412&&raw.getInt()==0xff563412);
             check(raw.getInt(4096)==0&&raw.getInt(4100)==gray.length);
             check(Arrays.equals(gray,Arrays.copyOfRange(raw.array(),4104,raw.capacity())));
@@ -122,7 +132,7 @@ public final class LiveIndexTest {
             check(Arrays.equals(pngs,Files.readAllBytes(sprite)));
         }
         Properties disabled=new Properties();disabled.setProperty("modelCacheMiB","0");
-        try(MeshCache off=new MeshCache(dir,disabled)){check(off.lookup(source).equals(source));
+        try(BrowserCache store=new BrowserCache(dir,disabled);MeshCache off=new MeshCache(store,disabled)){check(off.lookup(source)==null);
             check(LiveIndex.batch(dir,atlas,off).length==8+2*pngs.length);}
         LiveIndex live=new LiveIndex(dir);
         JsonObject page=publish(live,dir,a,b);
@@ -161,6 +171,12 @@ public final class LiveIndexTest {
             check(web.geometryBatch(key)==null);
             Path cache=Files.createDirectory(dir.resolve("browser-geometry-v1"));
             Files.write(cache.resolve(key+".gz"),original);
+            try(BrowserCache writer=new BrowserCache(dir,new Properties())){
+                writer.start();
+                check(Arrays.equals(original,waitFor(web.browserCache,key,-1)));
+                check(!web.browserCache.put(key,original,true));
+            }
+            check(!Files.exists(cache));
             check(web.geometryBatch("../"+key)==null);
             check(web.geometryBatch(key+"-"+b.substring(6,70))==null);
             check(web.geometryBatch(String.join("-",Collections.nCopies(17,key)))==null);

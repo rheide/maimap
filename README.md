@@ -147,7 +147,7 @@ MaiMap creates `config/maimap.properties` if absent. Restart Minecraft or reopen
 | `playerRadius` | `8` | With live updates, fill missing saved terrain within eight chunks of each overworld player, including outside the initial square. Set to 0 to disable or choose 1–32. |
 | `liveUpdates`, `bridgeDir` | `true`, `maimap-bridge` | Follows saved changes. Unexplored chunks stay blank unless you run pregen. |
 | `workers`, `processMemoryMiB` | `1`, `768` | One extraction worker. Up to two workers share this Java heap limit. |
-| `geometryCacheMiB` | `128` | Disk budget for automatically generated geometry. Set to zero to stop generation. Existing files can still be served. |
+| `geometryCacheMiB` | `128` | Disk budget for automatically generated geometry. Set to zero to stop generation. Existing meshes can still be served. |
 | `modelCacheMiB` | `128` | Shared disk limit for compressed browser models and 32×32 texture cells. Set to zero to serve original assets only. |
 | `structureLayers` | `true` | Publish indexed structure locations to anyone with viewer access. Set to `false` to hide them. |
 | `playersUrl` | empty | Player markers are off. |
@@ -163,6 +163,8 @@ In singleplayer, open the viewer at the address in the log (default `http://127.
 Open a live map on desktop over HTTPS or localhost. Once the view settles, MaiMap queues the visible tiles on the host. The first visitor can browse immediately while the host prepares geometry for future visits. Recent views refresh after edits. **No setup, manual warming or browser installation on the server is required.** Visitors cannot upload geometry.
 
 The host runs one background Java worker on demand with a 320 MiB heap limit, separate from the map process. It exits after about a minute of inactivity. A read-only mirror can serve the cache without starting a worker. To bypass shared geometry on one visit, append `&sharedMeshes=0` to a map URL with coordinates.
+
+MaiMap stores shared geometry, models and texture cells in one disposable database beside the map, usually `overworld-cache.sqlite`. The host automatically imports older cache files for enabled caches. You can skip the cache and its `-wal` and `-shm` files in backups. MaiMap rebuilds missing entries as people browse.
 
 ## Server commands
 
@@ -200,7 +202,7 @@ The Overworld keeps its original URL and database. Additional maps live in the a
 
 Area commands, placemark commands, the player feed, position-specific Forge captures and standalone pregen currently target the Overworld.
 
-Keep `overworld.sqlite` and the adjacent `overworld/` folder together. SQLite stores the compressed terrain, detail levels, models and textures. The folder holds the viewer index, history, overlays and rebuildable browser caches. Stop the writer before moving these files and include any SQLite sidecars. Use [Export a standalone map](#export-a-standalone-map) to make a self-contained website.
+Keep `overworld.sqlite` and the adjacent `overworld/` folder together. SQLite stores the compressed terrain, detail levels, models and textures. The folder holds the viewer index, history and overlays. Stop the writer before moving these files and include any SQLite sidecars. Use [Export a standalone map](#export-a-standalone-map) to make a self-contained website.
 
 ## Places and coordinates
 

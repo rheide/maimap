@@ -14,11 +14,14 @@ import static local.maimap.engine.IO.*;
 public final class GeometryWorker {
     private final Path site;
     private final Context context;
+    private final BrowserCache cache;
     private Value result;
     private String error;
 
     GeometryWorker(Path site)throws IOException{
         this.site=site;
+        Properties config=new Properties();config.setProperty("readOnly","true");
+        cache=new BrowserCache(site,config);
         context=Context.newBuilder("js").option("engine.WarnInterpreterOnly","false")
             .option("js.intl-402","false").option("js.ecmascript-version","2022")
             .allowHostAccess(HostAccess.newBuilder(HostAccess.NONE).allowBufferAccess(true).build()).build();
@@ -31,9 +34,8 @@ public final class GeometryWorker {
     private ByteBuffer asset(String name){
         if(!name.matches("(models|lod-[124]|structure)-[0-9a-f]{64}\\.bin\\.gz"))throw new IllegalArgumentException("Unknown published asset");
         Path path=site.resolve(name);
-        Path derived=site.resolve("browser-models-v1").resolve(name);
-        if(name.startsWith("models-")&&!Files.isSymbolicLink(derived.getParent())&&Files.isRegularFile(derived,LinkOption.NOFOLLOW_LINKS))path=derived;
-        try(InputStream in=new GZIPInputStream(new ByteArrayInputStream(Published.read(path)))){
+        byte[] derived=name.startsWith("models-")?cache.get(name,0,4194304):null;
+        try(InputStream in=new GZIPInputStream(new ByteArrayInputStream(derived!=null?derived:Published.read(path)))){
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             byte[] bytes=new byte[32768];
             int n;

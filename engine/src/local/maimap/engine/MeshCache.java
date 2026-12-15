@@ -11,60 +11,44 @@ import java.util.*;
 import java.util.concurrent.*;
 import static local.maimap.engine.IO.*;
 
-/** A single low-priority writer owns the disposable cache. Read-only mirrors
+/** A low-priority encoder submits derived pages to the shared cache. Read-only mirrors
  * may consume it. Every miss can be served immediately from the original. */
 final class MeshCache implements AutoCloseable {
-    final Path dir;
+    final BrowserCache cache;
     final long limit;
     private final ExecutorService writer;
-    private final Set<Path> pending=ConcurrentHashMap.newKeySet();
-    private final LinkedHashMap<Path,Long> sizes=new LinkedHashMap<>();
-    private long total;
-    private boolean initialized;
-
-    MeshCache(Path site,Properties config){
-        dir=site.resolve("browser-models-v1");
-        limit=Long.parseLong(config.getProperty("modelCacheMiB","128").trim())*1048576L;
+    private final Set<String> pending=ConcurrentHashMap.newKeySet();
+    MeshCache(BrowserCache cache,Properties config){
+        this.cache=cache;limit=cache.models;
         writer=limit<=0||!Boolean.parseBoolean(config.getProperty("webEnabled","true"))||Boolean.parseBoolean(config.getProperty("readOnly","false"))?null:
             Executors.newSingleThreadExecutor(job->{
                 Thread t=new Thread(job,"MaiMap browser models");
                 t.setDaemon(true);t.setPriority(Thread.MIN_PRIORITY);return t;
             });
     }
-    Path lookup(Path original){return lookup(original,false);}
-    private Path target(Path original,boolean parts){
+    byte[] lookup(Path original){return lookup(original,false,0,4194304);}
+    private String target(Path original,boolean parts){
         String name=original.getFileName().toString();
-        return dir.resolve(parts?"parts1-"+name.substring(7):name);
+        return parts?"parts1-"+name.substring(7):name;
     }
-    private Path lookup(Path original,boolean parts){
-        if(limit<=0||Files.isSymbolicLink(dir))return original;
-        Path cached=target(original,parts);
-        if(Files.isRegularFile(cached,LinkOption.NOFOLLOW_LINKS))return cached;
-        if(writer!=null&&pending.size()<512&&pending.add(cached)){
+    private byte[] lookup(Path original,boolean parts,int group,int budget){
+        if(limit<=0)return null;
+        String cached=target(original,parts);
+        byte[] bytes=cache.get(cached,group,budget);
+        if(bytes!=null)return bytes;
+        if(writer!=null&&cache.available()&&pending.size()<512&&pending.add(cached)){
             try{writer.execute(()->{
                 try{generate(original,parts);}
                 catch(IOException|RuntimeException ex){System.err.println("[MaiMap] Using original catalog page: "+ex);}
                 finally{pending.remove(cached);}
             });}catch(RejectedExecutionException ex){pending.remove(cached);}
         }
-        return original;
+        return null;
     }
     void generate(Path original)throws IOException{generate(original,false);}
     void generate(Path original,boolean parts)throws IOException{
-        if(Files.isSymbolicLink(dir))return;
-        if(!initialized){
-            Files.createDirectories(dir);
-            try(DirectoryStream<Path> entries=Files.newDirectoryStream(dir)){
-                for(Path p:entries)if(p.getFileName().toString().matches("(models|sprites|parts1)-[0-9a-f]{64}\\.bin\\.gz")&&Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)){
-                    long size=Files.size(p);
-                    if(sizes.put(p,size)==null)total+=size;
-                }
-            }
-            initialized=true;
-            trim(0);
-        }
-        Path cached=target(original,parts);
-        if(sizes.containsKey(cached)&&Files.isRegularFile(cached,LinkOption.NOFOLLOW_LINKS))return;
+        String cached=target(original,parts);
+        if(cache.contains(cached,false))return;
         boolean sprite=original.getFileName().toString().startsWith("sprites-");
         byte[] source=Published.read(original);
         if(source.length>(sprite?16777216:4194304))return;
@@ -75,32 +59,16 @@ final class MeshCache implements AutoCloseable {
         if(expanded>24L*1024*1024||free<expanded*(sprite?4:18)+Math.min(96L*1024*1024,vm.maxMemory()/4))return;
         byte[] page=sprite?cells(source):parts?MeshPage.parts(source):MeshPage.encode(source);
         if(page.length>limit||page.length>4194304||Thread.currentThread().isInterrupted())return;
-        Long prior=sizes.remove(cached);
-        if(prior!=null)total-=prior;
-        trim(page.length);
-        atomic(cached,page);
-        sizes.put(cached,(long)page.length);total+=page.length;
+        cache.put(cached,page,false);
     }
-    byte[] part(Path original,int group,int budget)throws IOException{
-        Path file=lookup(original,true);
-        if(file.equals(original))return null;
-        try(java.nio.channels.FileChannel channel=java.nio.channels.FileChannel.open(file,StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS)){
-            ByteBuffer offsets=buffer(8);
-            channel.position(4L*group);
-            while(offsets.hasRemaining())if(channel.read(offsets)<0)return null;
-            int start=offsets.getInt(0),end=offsets.getInt(4);
-            if(start<MeshPage.HEADER||end<=start||end-start>budget||end>channel.size())return null;
-            ByteBuffer body=buffer(end-start);
-            channel.position(start);
-            while(body.hasRemaining())if(channel.read(body)<0)return null;
-            return body.array();
-        }catch(NoSuchFileException evicted){return null;}
+    byte[] part(Path original,int group,int budget){
+        return lookup(original,true,group,budget);
     }
     void warmSprites(JsonObject files){
         if(writer==null||files==null||!files.has("sprites")||files.has("rgba")&&files.get("rgba").getAsBoolean())return;
         for(JsonElement e:files.getAsJsonArray("sprites")){
             String name=e.getAsString();
-            if(name.matches("sprites-[a-f0-9]{64}[.]bin[.]gz"))lookup(dir.resolveSibling(name));
+            if(name.matches("sprites-[a-f0-9]{64}[.]bin[.]gz")&&!cache.contains(name,false))lookup(cache.site.resolve(name));
         }
     }
     // Match the viewer's nearest-neighbour 32px crop of the first frame.
@@ -159,13 +127,6 @@ final class MeshCache implements AutoCloseable {
     }
     private static int bufferSize(byte[] bytes){
         return java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(bytes.length-4);
-    }
-    private void trim(long incoming)throws IOException{
-        Iterator<Map.Entry<Path,Long>> it=sizes.entrySet().iterator();
-        while(total+incoming>limit&&it.hasNext()){
-            Map.Entry<Path,Long> e=it.next();
-            Files.deleteIfExists(e.getKey());total-=e.getValue();it.remove();
-        }
     }
     public void close(){if(writer!=null)writer.shutdownNow();}
 }
