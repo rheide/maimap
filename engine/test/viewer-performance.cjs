@@ -172,3 +172,21 @@ for(const step of [2,4]){
     assert.deepEqual(underDeck(faces,spans,tops,16,32,palette,step),[[16+step,73,32,1,step,49,41,0]]);
     assert.deepEqual(underDeck([],spans,tops,16,32,palette,step),[]);
 }
+
+// Snapshot URLs must survive region selection even when multiple regions are visible.
+{
+    const regionOf=new WeakMap();
+    const stream=Function('regionOf','return '+extract('streamRegions').toString())(regionOf);
+    const hashes=['a'.repeat(64),'b'.repeat(64)];
+    const groups=['47244640229','42949672933','47244640228','42949672932','-1']
+        .map(id=>({name:'history-region/2026-12-14T23-00-00Z/'+id}));
+    const selected=groups.map(tile=>{regionOf.set(tile,tile);return {tile};});
+    stream(selected);
+    for(const group of groups)assert.equal(group.batch,undefined);
+    const live=hashes.map(hash=>({name:'region-'+hash+'.json.gz'}));
+    for(const group of live){regionOf.set(group,group);selected.push({tile:group});}
+    stream(selected);
+    for(const group of groups)assert.equal(group.batch,undefined);
+    live.forEach((group,i)=>assert.equal(group.batch,'batch/regions/'+hashes.join('-')+'#'+i));
+    console.log('Historical region routing and live region batching passed');
+}

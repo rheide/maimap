@@ -342,7 +342,9 @@ function streamRegions(selected){
     const groups=new Set();
     for(const {tile} of selected){
         const group=regionOf.get(tile);
-        if(group&&!group.loading&&!group.batch)groups.add(group);
+        // Only live region files have hashes. Historical regions use a
+        // timestamp and signed region ID and load directly via loadRegion.
+        if(group&&!group.loading&&!group.batch&&/^region-[a-f0-9]{64}\.json\.gz$/.test(group.name))groups.add(group);
     }
     const list=[...groups];
     for(let i=0;i<list.length;i+=12){
