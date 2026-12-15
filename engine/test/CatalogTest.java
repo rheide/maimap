@@ -1,6 +1,7 @@
 package local.maimap.engine;
 import java.io.*;
 import java.nio.*;
+import java.nio.file.*;
 import java.util.*;
 import com.google.gson.*;
 import static local.maimap.engine.IO.*;
@@ -11,7 +12,37 @@ public final class CatalogTest {
         return ByteBuffer.allocate(8+json.length+light.length).order(ByteOrder.LITTLE_ENDIAN)
                 .put(bytes("MC01")).putInt(json.length).put(json).put(light).array();
     }
+    static void startupIndex()throws Exception{
+        Path dir=Files.createTempDirectory("maimap-index"),file=dir.resolve("model-index-v1.bin");
+        try{
+            String a="models-"+hex(hash(bytes("a")))+".bin.gz",b="models-"+hex(hash(bytes("b")))+".bin.gz";
+            JsonArray keys=new JsonArray();keys.add(a);keys.add(b);
+            JsonObject model=obj("name","example:panel","source","forge","kind","captured","meta",3,
+                "variants",obj("0",new int[][]{{1},{2}}));
+            JsonArray full=new JsonArray();full.add(model);
+            JsonArray rows=ArchiveCatalog.lookupRows(full);
+            JsonObject row=rows.get(0).getAsJsonObject();
+            if(row.has("variants")||!hex(hash(bytes(JSON.toJson(model)))).equals(str(row,"digest","")))
+                throw new AssertionError("Geometry must be hashed before projection");
+            byte[] projection=gzip(bytes("grid"));
+            GridMaterials grid=new GridMaterials();
+            ArchiveIndex index=new ArchiveIndex(dir,keys);
+            index.put(a,rows,projection);index.save();
+            index=new ArchiveIndex(dir,keys);
+            if(!rows.equals(index.get(a,grid))||!Arrays.equals(projection,grid.get(a))||index.get(b,grid)!=null)
+                throw new AssertionError("Wrong projection after restart or page change");
+            index.put(b,rows,projection);index.save();
+            byte[] data=Files.readAllBytes(file);data[0]^=1;Files.write(file,data);
+            index=new ArchiveIndex(dir,keys);
+            if(index.get(a,grid)!=null||!rows.equals(index.get(b,grid)))throw new AssertionError("Corruption isolation");
+            index.put(a,rows,projection);index.save();
+            keys.remove(1);
+            index=new ArchiveIndex(dir,keys);
+            if(!rows.equals(index.get(a,grid))||index.get(b,grid)!=null)throw new AssertionError("Repair or pruning");
+        }finally{Files.deleteIfExists(file);Files.delete(dir);}
+    }
     public static void main(String[] args)throws Exception{
+        startupIndex();
         Anvil.Tag root=new Anvil.Tag(),fml=new Anvil.Tag(),registries=new Anvil.Tag(),registry=new Anvil.Tag();
         root.put("FML",fml);fml.put("Registries",registries);registries.put("minecraft:blocks",registry);
         Anvil.Tag valid=new Anvil.Tag(),removed=new Anvil.Tag();

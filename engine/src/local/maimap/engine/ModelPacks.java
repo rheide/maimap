@@ -13,7 +13,11 @@ final class ModelPacks {
     static final String NS="[a-z0-9_][a-z0-9_.-]{0,127}";
     static byte[] read(ZipFile zip,String path,int limit)throws IOException{
         ZipEntry e=zip.getEntry(path);
-        if(e==null||e.getSize()<0||e.getSize()>limit)throw new IOException("Missing or invalid Forge asset "+path);
+        if(e==null)throw new IOException("Missing Forge asset "+path);
+        return read(zip,e,limit);
+    }
+    static byte[] read(ZipFile zip,ZipEntry e,int limit)throws IOException{
+        if(e.getSize()<0||e.getSize()>limit)throw new IOException("Invalid Forge asset "+e.getName());
         try(DataInputStream in=new DataInputStream(zip.getInputStream(e))){
             byte[] b=new byte[(int)e.getSize()];in.readFully(b);return b;
         }

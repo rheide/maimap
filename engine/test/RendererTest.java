@@ -46,9 +46,13 @@ public class RendererTest {
         }
         try(Models m=new Models(root,jar.toString(),"1.12.2")){
             if(m.registry.find("other:block",1)==null||m.registry.find("example:frame",5)==null)
-                throw new AssertionError("Base and namespace packs did not coexist");
+                throw new AssertionError("Exporting changed the active registry");
         }
         Files.delete(base);
+        try(Models m=new Models(root,jar.toString(),"1.12.2")){
+            if(m.registry!=null)throw new AssertionError("An offline export was loaded automatically");
+        }
+        Files.copy(packs.resolve("example.zip"),base);
         try(Models m=new Models(root,jar.toString(),"1.12.2")){
             if(m.registry.find("other:block",1)!=null||m.registry.find("example:frame",5)==null)
                 throw new AssertionError("Namespace pack did not stand alone");

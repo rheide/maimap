@@ -9,49 +9,19 @@ import static local.maimap.engine.IO.*;
 
 /** Lazy, registry-name-based lookup. No numeric IDs or client classes cross this boundary. */
 final class ForgeModels {
-    final ZipFile base;
-    final Map<String,ZipFile> packs=new TreeMap<>();
+    private static final java.util.regex.Pattern SPRITE=java.util.regex.Pattern.compile("[a-f0-9-]{36}");
+    final ZipFile zip;
     final Models models;
     final String version;
     final Map<String,Models.Material> cache=new HashMap<>();
-    static ForgeModels open(Models models,Path path)throws IOException{
-        if(!Files.isRegularFile(path)&&!Files.isDirectory(path.resolveSibling("maimap-models")))return null;
-        ForgeModels result=new ForgeModels(models,path);
-        return result.base==null&&result.packs.isEmpty()?null:result;
-    }
-    private ForgeModels(Models models,Path path)throws IOException{
+    ForgeModels(Models models,Path path)throws IOException{
         this.models=models;
-        base=Files.isRegularFile(path)?openZip(path,null):null;
-        Path folder=path.resolveSibling("maimap-models");
-        if(Files.isDirectory(folder))try(DirectoryStream<Path> stream=Files.newDirectoryStream(folder,"*.zip")){
-            for(Path file:stream){
-                String name=file.getFileName().toString();
-                String namespace=name.substring(0,name.length()-4);
-                if(!namespace.matches(ModelPacks.NS)||!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))continue;
-                try{packs.put(namespace,openZip(file,namespace));}
-                catch(IOException|RuntimeException e){System.err.println("[MaiMap] Skipping pack "+file+": "+e);}
-            }
-        }
-        String digest=base==null?"":digest(base);
-        // Keep the original identifier when no overrides are installed.
-        for(Map.Entry<String,ZipFile> p:packs.entrySet())
-            digest=hex(hash(bytes(digest+"\n"+p.getKey()+":"+digest(p.getValue()))));
-        version=digest;
-    }
-    private String digest(ZipFile zip){
-        return hex(hash(bytes(zip.stream().map(e->e.getName()+":"+e.getCrc()).sorted().collect(java.util.stream.Collectors.joining("\n")))));
-    }
-    private ZipFile openZip(Path path,String namespace)throws IOException{
-        ZipFile zip=new ZipFile(path.toFile());
+        zip=new ZipFile(path.toFile());
         try{
             if(!ModelPacks.FORMAT.equals(text(ModelPacks.read(zip,"format",64))))throw new IOException("Unsupported model export");
-            if(namespace!=null){
-                JsonObject info=parse(text(ModelPacks.read(zip,"pack.json",4096)));
-                if(!namespace.equals(str(info,"namespace",""))||!"registry".equals(str(info,"kind",""))||
-                    !"1.12.2".equals(str(info,"minecraft","")))throw new IOException("Wrong pack type, namespace or Minecraft version");
-            }
+            version=hex(hash(bytes(zip.stream().map(e->e.getName()+":"+e.getCrc()).sorted().collect(java.util.stream.Collectors.joining("\n")))));
         }catch(IOException|RuntimeException e){zip.close();throw e;}
-        models.archives.add(zip);return zip;
+        models.archives.add(zip);
     }
     // Full faces with default UVs can use MaiMap's greedy terrain path.
     static boolean full(int f,JsonArray points,JsonArray uv){
@@ -91,10 +61,9 @@ final class ForgeModels {
     }
     private Models.Material load(String name,int meta)throws IOException{
         String path="models/"+name.replace(':','/')+"/"+meta+".json";
-        int colon=name.indexOf(':');
-        ZipFile zip=colon>0?packs.getOrDefault(name.substring(0,colon),base):base;
-        if(zip==null||zip.getEntry(path)==null)return null;
-        JsonObject model=parse(text(ModelPacks.read(zip,path,4*1024*1024)));
+        ZipEntry entry=zip.getEntry(path);
+        if(entry==null)return null;
+        JsonObject model=parse(text(ModelPacks.read(zip,entry,4*1024*1024)));
         if(!name.equals(str(model,"name",""))||meta!=num(model,"meta"))throw new IOException("Wrong block at "+path);
         JsonArray quads=model.getAsJsonArray("quads");
         if(quads.size()==0||quads.size()>4096)return null;
@@ -104,7 +73,7 @@ final class ForgeModels {
             JsonArray q=item.getAsJsonArray();
             int side=q.get(0).getAsInt();String file=q.get(1).getAsString();
             if(side==-1){side=normal(q.get(2).getAsJsonArray());q.set(0,new JsonPrimitive(side));}
-            if(side<0||side>5||!file.matches("[a-f0-9-]{36}")||q.get(2).getAsJsonArray().size()!=4||q.get(3).getAsJsonArray().size()!=4)
+            if(side<0||side>5||!SPRITE.matcher(file).matches()||q.get(2).getAsJsonArray().size()!=4||q.get(3).getAsJsonArray().size()!=4)
                 throw new IOException("Bad Forge quad in "+path);
             String sprite="sprites/"+file+".png";
             Integer tex=models.textures.get(sprite);

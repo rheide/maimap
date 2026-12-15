@@ -34,11 +34,18 @@ final class ArchiveCatalog {
         Set<String> conflicts=new HashSet<>();
         Map<String,JsonArray> sprites=new HashMap<>(),fixed=new HashMap<>();
         Map<String,Integer> fixedIds=new HashMap<>();
+        ArchiveIndex index=grid==null?null:new ArchiveIndex(site,catalog.getAsJsonArray("pages"));
         for(JsonElement page:catalog.getAsJsonArray("pages")){
-            byte[] raw=unzip(Published.read(db,site,page.getAsString()));
-            int n=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).getInt();
-            JsonArray entries=JsonParser.parseString(new String(raw,4,n,"UTF-8")).getAsJsonArray();
-            project(page.getAsString(),entries,raw,4+n);
+            String id=page.getAsString();
+            JsonArray entries=index==null?null:index.get(id,grid);
+            if(entries==null){
+                byte[] raw=unzip(Published.read(db,site,id));
+                int n=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).getInt();
+                JsonArray full=JsonParser.parseString(new String(raw,4,n,"UTF-8")).getAsJsonArray();
+                project(id,full,raw,4+n);
+                entries=lookupRows(full);
+                if(index!=null)index.put(id,entries,grid.get(id));
+            }
             for(JsonElement e:entries){
                 JsonObject r=e.getAsJsonObject();
                 String name=str(r,"name",""),kind=str(r,"kind","cube");
@@ -60,12 +67,12 @@ final class ArchiveCatalog {
                         else fixedIds.put(key,i);
                     }
                     if("forge".equals(str(r,"source","")))
-                        m.materialIds.put(hex(hash(bytes(JSON.toJson(r)))),i);
+                        m.materialIds.put(r.get("digest").getAsString(),i);
                 }
                 if("forge-registry".equals(str(r,"source",""))){
                     registryIds.add(i);
                     known.put(name+"#"+str(r,"meta","0"),new Models.Material(i,kind,r.get("solid").getAsBoolean()));
-                    m.materialIds.put(hex(hash(bytes(JSON.toJson(r)))),i);
+                    m.materialIds.put(r.get("digest").getAsString(),i);
                     surfaces.put(i,summary(r));
                 }else if(!kind.equals("captured")&&!kind.equals("rail")){
                     known.putIfAbsent(name+"#"+str(r,"meta","0"),new Models.Material(i,kind));
@@ -94,7 +101,23 @@ final class ArchiveCatalog {
             }
             if(images!=m.images.size())throw new IOException("Published sprite count differs from archive");
         }
+        if(index!=null)index.save();
         m.published=this;
+    }
+    static JsonArray lookupRows(JsonArray full){
+        JsonArray entries=new JsonArray();
+        for(JsonElement e:full){
+            JsonObject r=e.getAsJsonObject();
+            String kind=str(r,"kind","cube"),source=str(r,"source","");
+            boolean registry=source.equals("forge-registry"),capture=kind.equals("captured");
+            JsonObject row=registry||(!capture&&!kind.equals("rail"))?summary(r):obj();
+            for(String key:new String[]{"name","kind","meta","source","solid"})
+                if(r.has(key))row.add(key,r.get(key));
+            if(capture&&!registry&&singleQuad(r)!=null)row.add("variants",r.get("variants"));
+            if(registry||(capture&&source.equals("forge")))row.addProperty("digest",hex(hash(bytes(JSON.toJson(r)))));
+            entries.add(row);
+        }
+        return entries;
     }
     static JsonArray singleQuad(JsonObject row){
         if(!row.has("variants"))return null;

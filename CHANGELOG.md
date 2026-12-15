@@ -2,13 +2,17 @@
 
 ## 1.1.0 (unreleased)
 
+### Startup
+
+- Reuse lookup tables for unchanged model pages across restarts. MaiMap automatically rebuilds missing or damaged entries from the map.
+
 ### Live updates
 
 - Rotate the save journal automatically after 4 MiB of committed updates. Preserve unread records and detect a replaced journal after a restart.
 
 ### Forge model checks
 
-- Export and load one standalone model ZIP per registry namespace on Forge 1.12.2. Position captures stay private and take priority.
+- Use a single optional Forge 1.12.2 registry ZIP. Export individual mods for sharing on request. Position captures stay private and take priority.
 
 - Check linked tile entities across the save during full offline repairs, including assemblies with valid-looking cube textures. Accept empty supports beyond the current mesh bounds when matching renderer observations and sibling links corroborate the controller.
 

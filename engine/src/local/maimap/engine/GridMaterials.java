@@ -30,6 +30,9 @@ final class GridMaterials {
             result.add(r);
         }
         byte[] bytes=bytes(JSON.toJson(result)),body=gzip(buffer(bytes.length+4).putInt(bytes.length).put(bytes).array());
+        remember(name,body);
+    }
+    void remember(String name,byte[] body){
         synchronized(this){
             if(cache.containsKey(name)||body.length>1048576)return;
             cache.put(name,body);size+=body.length;
