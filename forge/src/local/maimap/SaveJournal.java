@@ -2,6 +2,7 @@ package local.maimap;
 
 import com.google.gson.JsonObject;
 import java.io.IOException;
+import java.nio.channels.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.Map;
@@ -69,6 +70,15 @@ final class SaveJournal {
         Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
     }
 
+    static void append(Path path,byte[] batch)throws IOException{
+        // Lock before opening updates.tsv so a rename cannot strand an append.
+        try(FileChannel guard=FileChannel.open(path.resolveSibling("updates.lock"),
+                StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+            FileLock held=guard.lock()){
+            Files.write(path,batch,StandardOpenOption.CREATE,StandardOpenOption.APPEND);
+        }
+    }
+
     private void flush(){
         try{
             long now=System.currentTimeMillis();
@@ -86,8 +96,7 @@ final class SaveJournal {
                 batch.forEach((key,time)->lines.append(time).append('\t').append(key).append('\n'));
                 // Keep the save timestamp and the explicit cache invalidation, even on a collision.
                 for(String key:publishing)lines.append("0\t").append(key).append('\n');
-                Files.write(directory.resolve("updates.tsv"),lines.toString().getBytes(StandardCharsets.UTF_8),
-                    StandardOpenOption.CREATE,StandardOpenOption.APPEND);
+                append(directory.resolve("updates.tsv"),lines.toString().getBytes(StandardCharsets.UTF_8));
                 publishing.clear();
                 batch.forEach((key,time)->chunks.remove(key,time));
             }

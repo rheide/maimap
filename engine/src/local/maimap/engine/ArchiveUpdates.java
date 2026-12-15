@@ -290,12 +290,11 @@ final class ArchiveUpdates implements AutoCloseable {
     }
     // Use the previous writer's cursor on first attachment so only outstanding saves replay.
     void seek()throws Exception{
-        Object fileKey=Files.readAttributes(journal,java.nio.file.attribute.BasicFileAttributes.class).fileKey();
-        String id=Objects.toString(fileKey,journal.toString());
+        String id=JournalRotation.identity(journal);
         if(id.equals(identity)&&Files.size(journal)>=cursor)return;
         Path offsets=site.resolveSibling(site.getFileName()+".live.sqlite");
         cursor=0;
-        if(identity==null&&Files.exists(offsets)&&journal.getFileSystem().supportedFileAttributeViews().contains("unix")){
+        if(identity==null&&!id.startsWith(JournalRotation.HEADER)&&Files.exists(offsets)&&journal.getFileSystem().supportedFileAttributeViews().contains("unix")){
             try(Connection old=DriverManager.getConnection("jdbc:sqlite:file:"+offsets+"?mode=ro");
                 PreparedStatement s=old.prepareStatement("SELECT offset FROM journal_offsets WHERE inode=?")){
                 s.setLong(1,(Long)Files.getAttribute(journal,"unix:ino"));
@@ -307,6 +306,7 @@ final class ArchiveUpdates implements AutoCloseable {
     void poll()throws Exception{
         if(!Files.isRegularFile(journal))return;
         seek();
+        if(app.rotation.retire(journal,identity,cursor))return;
         Map<Long,Long> pending=new LinkedHashMap<>();
         long end=cursor,now=System.currentTimeMillis();
         try(RandomAccessFile f=new RandomAccessFile(journal.toFile(),"r")){

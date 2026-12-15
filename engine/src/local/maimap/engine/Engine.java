@@ -21,6 +21,7 @@ public final class Engine {
     final ExecutorService pool;
     final Places places;
     Structures structures;
+    final JournalRotation rotation=new JournalRotation();
     final AreaRender areas=new AreaRender();
     final CountDownLatch stop;
     Dimensions dimensions;
@@ -182,7 +183,10 @@ public final class Engine {
             if(!db.settings.has("built")){
                 // A full render supersedes older journal entries. Retain concurrent saves.
                 Path journal=bridge.resolve("updates.tsv");
-                if(Files.exists(journal))db.settings.addProperty("cursor",Files.size(journal));
+                if(Files.exists(journal)){
+                    db.settings.addProperty("journalSource",JournalRotation.identity(journal));
+                    db.settings.addProperty("cursor",Files.size(journal));
+                }
                 Set<Integer> all=new LinkedHashSet<>();
                 for(int i=0;i<cols*cols;i++)all.add(i);
                 render(all);
@@ -236,7 +240,10 @@ public final class Engine {
         Path journal=bridge.resolve("updates.tsv");
         if(!Files.isRegularFile(journal))return;
         Set<Integer> dirty=new LinkedHashSet<>();
-        long start=store.settings.has("cursor")?store.settings.get("cursor").getAsLong():0,end;
+        String source=JournalRotation.identity(journal),previous=str(store.settings,"journalSource",null);
+        long offset=store.settings.has("cursor")?store.settings.get("cursor").getAsLong():0,end;
+        long start=JournalRotation.resume(previous,source,offset,Files.size(journal));
+        if(rotation.retire(journal,source,start))return;
         try(RandomAccessFile f=new RandomAccessFile(journal.toFile(),"r")){
             if(f.length()==start)return;
             if(f.length()<start)start=0;
@@ -268,6 +275,7 @@ public final class Engine {
         if(start==end)return;
         render(dirty);
         if(stop.getCount()==0)return;
+        store.settings.addProperty("journalSource",source);
         store.settings.addProperty("cursor",end);
         if(!dirty.isEmpty()){
             try{publish();}

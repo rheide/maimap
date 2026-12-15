@@ -2,6 +2,10 @@
 
 ## 1.1.0 (unreleased)
 
+### Live updates
+
+- Rotate the save journal automatically after 4 MiB of committed updates. Preserve unread records and detect a replaced journal after a restart.
+
 ### Forge model checks
 
 - Check linked tile entities across the save during full offline repairs, including assemblies with valid-looking cube textures. Accept empty supports beyond the current mesh bounds when matching renderer observations and sibling links corroborate the controller.

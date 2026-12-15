@@ -60,6 +60,7 @@ public class CaptureTest {
         SaveJournal journal=new SaveJournal(dir);
         journal.saved(0,-5,6,1234);
         journal.stop();
+        check(Files.isRegularFile(dir.resolve("updates.lock")));
         check(Files.readAllLines(dir.resolve("updates.tsv")).equals(Arrays.asList("1234\t0\t-5\t6","0\t0\t-5\t6")));
         System.out.println("Capture batching, retries, scheduling and bridge checks passed");
     }

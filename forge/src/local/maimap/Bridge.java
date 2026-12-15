@@ -257,8 +257,7 @@ public final class Bridge implements IWorldEventListener {
                 batch.append(entry.getValue()).append('\t').append(entry.getKey()).append('\n');
             try {
                 Files.createDirectories(events.getParent());
-                Files.write(events,batch.toString().getBytes(StandardCharsets.UTF_8),
-                            StandardOpenOption.CREATE,StandardOpenOption.APPEND);
+                SaveJournal.append(events,batch.toString().getBytes(StandardCharsets.UTF_8));
                 StringBuilder states = new StringBuilder();
                 for (Change change : changes.values()) {
                     JsonObject update = change.describe();
