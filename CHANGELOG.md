@@ -8,6 +8,10 @@
 
 ### Viewer and web server
 
+- Keep nearby floors, glass and partitions visible behind tall glazed facades at intermediate zoom.
+- Share opaque model geometry across tiles, release unused mobile tiles and pack instance positions into one buffer per tile.
+- Add keyboard navigation, collapsible mobile controls, paired zoom and rotation buttons and a combined Shadows menu.
+
 - Stream only the model groups needed by visible terrain. Keep original model precision, lighting and textures.
 
 - Group repeated models by the flags that affect their appearance. Size mesh buffers for captured geometry and skip unused vertex allocations for rectangular terrain.

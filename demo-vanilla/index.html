@@ -34,8 +34,25 @@ header,footer,.tools,#status{position:fixed;display:flex;align-items:center;gap:
 #coords{font-variant-numeric:tabular-nums;white-space:pre;background:#14211edb;padding:5px 9px;border-radius:6px}
 @media(max-width:960px){.mouse{display:none}}@media(max-width:650px){#places{top:60px;left:10px}#compass{display:none}.place-panel{width:min(280px,calc(100vw - 30px))}}
 
+#dimension{max-width:min(32vw,280px);text-overflow:ellipsis}
+@media(max-width:650px){header:has(#dimension:not([hidden])){padding:10px;gap:6px}header:has(#dimension:not([hidden])) b{display:none}#dimension,#detail{padding:7px 3px;max-width:39vw}}
+#map-menu{display:none}
+.tools{width:124px}
+.tool-pair{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.tool-pair button{padding:7px 2px}
+#plus,#minus{font-size:19px;line-height:1}
+#shadow{width:100%;margin-bottom:12px}
+#shadow[aria-pressed=true]::before{content:"✓ "}
+@media(max-width:700px),(max-height:510px),(pointer:coarse){
+ #map-menu{display:grid;place-items:center;position:fixed;z-index:3;top:60px;right:10px;width:44px;height:44px;padding:0}
+ #map-menu[aria-expanded=false]+.tools{display:none}
+ .tools{top:110px;right:10px;width:146px;max-height:calc(100dvh - 122px);overflow-y:auto;padding:7px;border-radius:11px;background:#16231ff2;box-shadow:0 6px 16px #0004}
+ .tools button,.tools summary{min-height:40px;line-height:24px}
+ .tools .sun-panel{position:fixed;top:110px;right:162px;margin:0;width:min(226px,calc(100vw - 172px));max-height:calc(100dvh - 122px);overflow:auto;box-sizing:border-box}
+ .tools .sun-panel select{max-width:100%}
+}
 </style></head><body><canvas id="view" tabindex="0" aria-label="Interactive 3D overworld terrain"></canvas>
-<header><img class="mark" src="data:image/png;base64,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" alt="" width="36" height="36"><b>MaiMap</b><small id="dimension-name">Overworld</small><select hidden id="area" aria-label="Map area"></select><select id="detail" aria-label="Level of detail"><option value="0">Auto detail</option><option value="1">Full detail</option><option value="2">2-block grid</option><option value="4">4-block grid</option><option value="8">8-block grid</option></select></header>
+<header><img class="mark" src="data:image/png;base64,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" alt="" width="36" height="36"><b>MaiMap</b><select id="dimension" hidden aria-label="Dimension"></select><small id="dimension-name">Overworld</small><select hidden id="area" aria-label="Map area"></select><select id="detail" aria-label="Level of detail"><option value="0">Auto detail</option><option value="1">Full detail</option><option value="2">2-block grid</option><option value="4">4-block grid</option><option value="8">8-block grid</option></select></header>
 <div id="map-pins" aria-hidden="true"></div>
 <details id="places" hidden>
 <summary><svg width="15" height="17" viewBox="0 0 18 21" aria-hidden="true"><path fill-rule="evenodd" fill="#ffc073" d="M9 21Q1 12 1 8a8 8 0 1 1 16 0q0 4-8 13M9 5a3 3 0 1 0 0 6a3 3 0 0 0 0-6"/></svg> Places</summary>
@@ -53,8 +70,8 @@ header,footer,.tools,#status{position:fixed;display:flex;align-items:center;gap:
 <div id="place-list"></div>
 <h3>Structures</h3><div id="structure-types"></div><small id="structure-note">Loading locations…</small>
 </div></details>
-<div id="player-markers" aria-hidden="true"></div><div class="tools"><details id="timeline" class="sun" hidden><summary>Timeline</summary><div class="sun-panel"><label>Map capture <select id="capture-date"><option value="">Latest</option></select></label><button id="play-captures">Play timeline</button></div></details><details id="players-panel" class="sun" hidden><summary>Players</summary><div class="sun-panel"><label><input id="player-visible" type="checkbox" checked> Show locations</label><label>Follow player <select id="player-follow"><option value="">Free camera</option></select></label><small id="player-status"></small></div></details><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button><button id="render-chunk" hidden>Render chunk</button><button id="overview" hidden>Fit district</button><button id="iso">Isometric</button><button id="left" aria-label="Rotate left 90 degrees">↶ 90°</button><button id="right" aria-label="Rotate right 90 degrees">90° ↷</button><button id="reset">Reset view</button><button id="shadow" aria-pressed="true">Shadows</button><details class="sun"><summary>Sun position</summary><div class="sun-panel"><label>Sun azimuth <output id="sun-bearing-value">225°</output><input id="sun-bearing" type="range" min="0" max="359" value="225" aria-label="Sun azimuth clockwise from north"></label><label>Elevation <output id="sun-alt-value">49°</output><input id="sun-alt" type="range" min="1" max="90" value="49" aria-label="Sun elevation above the horizon"></label><label id="sun-follow-label"><input type="checkbox" id="sun-follow"> Follow server sun</label><small id="sun-status"></small></div></details></div>
-<footer><span id="coords"></span><span class="mouse">Drag to pan · Right-drag a point to orbit it · Scroll to zoom</span><span id="compass"></span></footer>
+<div id="player-markers" aria-hidden="true"></div><button id="map-menu" aria-label="Map controls" aria-controls="map-tools" aria-expanded="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/><path fill="#25322e" d="M6 2h4v6H6zM14 9h4v6h-4zM7 16h4v6H7z"/></svg></button><div class="tools" id="map-tools"><details id="timeline" class="sun" hidden><summary>Timeline</summary><div class="sun-panel"><label>Map capture <select id="capture-date"><option value="">Latest</option></select></label><button id="play-captures">Play timeline</button></div></details><details id="players-panel" class="sun" hidden><summary>Players</summary><div class="sun-panel"><label><input id="player-visible" type="checkbox" checked> Show locations</label><label>Follow player <select id="player-follow"><option value="">Free camera</option></select></label><small id="player-status"></small></div></details><div class="tool-pair"><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button></div><button id="render-chunk" hidden>Render chunk</button><button id="iso">Isometric</button><div class="tool-pair"><button id="left" aria-label="Rotate left 90 degrees">↶ 90°</button><button id="right" aria-label="Rotate right 90 degrees">90° ↷</button></div><details class="sun"><summary>Shadows</summary><div class="sun-panel"><button id="shadow" aria-pressed="true">Show shadows</button><label>Sun azimuth <output id="sun-bearing-value">225°</output><input id="sun-bearing" type="range" min="0" max="359" value="225" aria-label="Sun azimuth clockwise from north"></label><label>Elevation <output id="sun-alt-value">49°</output><input id="sun-alt" type="range" min="1" max="90" value="49" aria-label="Sun elevation above the horizon"></label><label id="sun-follow-label"><input type="checkbox" id="sun-follow"> Follow server sun</label><small id="sun-status"></small></div></details></div>
+<footer><span id="coords"></span><span class="mouse">Drag to pan · Right-drag a point to orbit it · Scroll or ± to zoom · Arrows to pan · Q/E to turn</span><span id="compass"></span></footer>
 <div id="status" role="status">Opening terrain…</div><script id="data" type="application/json">{"staticDemo":true,"packed":true,"scenes":[{"name":"Surface","dimension":0,"x":400,"z":-560,"size":512,"tiles":[{"x":400,"z":-560,"width":128,"depth":128,"columns":16384,"ymin":5,"ymax":78,"files":{"1":"pack-44869c7d8597c8c96114e78739828dcdf2159589149533670d31075e67e0b11a.bin#0-41069","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#0-730","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#0-272","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#0-125","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#0-66"}},{"x":528,"z":-560,"width":128,"depth":128,"columns":16384,"ymin":25,"ymax":92,"openSpans":[[48,0,5],[64,0,10],[96,32,4],[48,16,6],[64,16,10]],"files":{"1":"pack-44869c7d8597c8c96114e78739828dcdf2159589149533670d31075e67e0b11a.bin#41069-84843","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#730-2318","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#272-790","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#125-338","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#66-163"}},{"x":656,"z":-560,"width":128,"depth":128,"columns":16384,"ymin":21,"ymax":92,"openSpans":[[0,96,5],[0,0,9],[16,0,7],[80,96,15],[96,96,11],[112,0,4],[80,80,11],[96,80,11]],"files":{"1":"pack-6ef230f5c17cf9f782a2bccef34cf3ab9ca42cda556a42e667555088c991fd75.bin#0-48961","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#2318-4560","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#790-1577","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#338-631","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#163-300"}},{"x":784,"z":-560,"width":128,"depth":128,"columns":16384,"ymin":30,"ymax":92,"openSpans":[[32,0,6],[80,64,4],[96,64,7],[112,64,5],[80,48,9],[96,48,5],[96,80,16],[112,80,16]],"files":{"1":"pack-6ef230f5c17cf9f782a2bccef34cf3ab9ca42cda556a42e667555088c991fd75.bin#48961-92880","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#4560-6245","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#1577-2190","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#631-868","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#300-416"}},{"x":400,"z":-432,"width":128,"depth":128,"columns":16384,"ymin":4,"ymax":103,"openSpans":[[0,96,11],[16,0,5],[32,0,5],[80,96,4],[0,112,11],[64,48,11],[80,112,4],[80,16,8]],"files":{"1":"pack-596adbf062a7962efa8dab47839e97591092f8effef5f83dd389acb5d95e71a0.bin#0-49871","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#6245-9449","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#2190-3175","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#868-1224","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#416-561"}},{"x":528,"z":-432,"width":128,"depth":128,"columns":16384,"ymin":30,"ymax":102,"openSpans":[[16,64,16],[32,64,22],[48,64,25],[64,64,15],[96,64,9],[16,80,15],[32,80,18],[48,80,25],[64,80,25],[16,96,7],[32,96,6],[48,96,5],[64,96,9],[80,96,18],[96,96,10],[112,96,8],[16,48,16],[32,48,13],[48,112,5],[64,112,5],[96,112,5],[112,112,14]],"files":{"1":"pack-27a2122b822a8efa47707a6248de1b20f14f0ca8aefbe2764c0bb3e7506baf53.bin#48995-115547","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#13513-15880","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#4445-5193","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#1675-1922","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#750-852"}},{"x":656,"z":-432,"width":128,"depth":128,"columns":16384,"ymin":34,"ymax":97,"openSpans":[[0,96,5],[16,96,4],[32,96,8],[64,32,5],[96,0,5],[0,112,11],[0,16,9],[16,80,4],[16,112,5],[32,112,4],[64,16,8],[80,16,10]],"files":{"1":"pack-14f84e5461495137cb017feb1243d92b50707bb96e0f89a9436a599dfe8ad941.bin#0-58290","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#15880-18588","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#5193-6054","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#1922-2204","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#852-983"}},{"x":784,"z":-432,"width":128,"depth":128,"columns":16384,"ymin":11,"ymax":63,"files":{"1":"pack-14f84e5461495137cb017feb1243d92b50707bb96e0f89a9436a599dfe8ad941.bin#58290-95075","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#18588-18714","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#6054-6121","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#2204-2254","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#983-1019"}},{"x":400,"z":-304,"width":128,"depth":128,"columns":16384,"ymin":15,"ymax":95,"openSpans":[[80,0,41],[96,0,41],[112,0,11],[0,16,18],[80,16,42],[96,16,46],[112,16,52],[0,32,7],[80,32,9],[96,32,20],[112,32,52],[0,48,11],[32,48,7],[48,48,16],[64,48,20],[80,48,14],[96,48,37],[112,48,39],[32,64,11],[48,64,20],[64,64,22],[80,64,18],[64,80,9],[0,96,8],[32,112,5],[48,112,5]],"files":{"1":"pack-8fe70373a5b926ef01b65164538fe01e319667b74b173ec58682d0a16f5d56b0.bin#0-90857","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#9449-13109","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#3175-4283","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#1224-1599","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#561-702"}},{"x":528,"z":-304,"width":128,"depth":128,"columns":16384,"ymin":22,"ymax":87,"openSpans":[[96,0,5],[112,0,4],[0,16,10],[80,16,5],[96,16,5],[112,16,6]],"files":{"1":"pack-db69b1d86edc38853a18fcce2311e3a4d93ea2cd345180a81ce5a629301d9c57.bin#0-42778","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#18714-20544","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#6121-6705","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#2254-2477","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#1019-1120"}},{"x":656,"z":-304,"width":128,"depth":128,"columns":16384,"ymin":23,"ymax":87,"openSpans":[[0,0,7],[16,0,6],[0,48,9]],"files":{"1":"pack-db69b1d86edc38853a18fcce2311e3a4d93ea2cd345180a81ce5a629301d9c57.bin#42778-96973","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#20544-21354","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#6705-7004","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#2477-2585","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#1120-1182"}},{"x":784,"z":-304,"width":128,"depth":128,"columns":16384,"ymin":17,"ymax":63,"files":{"1":"pack-60288a77776c75b850019987e02cfbe1710632bd2a1b9db610bb58425c733fc7.bin#0-34611","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#21354-21480","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#7004-7071","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#2585-2635","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#1182-1218"}},{"x":400,"z":-176,"width":128,"depth":128,"columns":16384,"ymin":-8,"ymax":71,"files":{"1":"pack-27a2122b822a8efa47707a6248de1b20f14f0ca8aefbe2764c0bb3e7506baf53.bin#0-48995","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#13109-13513","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#4283-4445","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#1599-1675","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#702-750"}},{"x":528,"z":-176,"width":128,"depth":128,"columns":16384,"ymin":21,"ymax":63,"files":{"1":"pack-60288a77776c75b850019987e02cfbe1710632bd2a1b9db610bb58425c733fc7.bin#34611-77583","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#21480-21606","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#7071-7138","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#2635-2685","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#1218-1254"}},{"x":656,"z":-176,"width":128,"depth":128,"columns":16384,"ymin":20,"ymax":63,"files":{"1":"pack-60288a77776c75b850019987e02cfbe1710632bd2a1b9db610bb58425c733fc7.bin#77583-111620","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#21606-21732","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#7138-7205","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#2685-2735","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#1254-1290"}},{"x":784,"z":-176,"width":128,"depth":128,"columns":16384,"ymin":9,"ymax":63,"files":{"1":"pack-6da3b3c9cf896c9ec239dafa30431699868ce59efb25ac5b1a7d9d264befd554.bin#0-33913","2":"pack-a4e7bd43630d4403bab01e520e0ac7a1a4ab9c091d237a77bfee378486269646.bin#21732-21858","4":"pack-14820fa4b95cd24a64c22948623e9bc3085207e49c443ab0beef04fd99ab8e55.bin#7205-7272","8":"pack-966090c9f4a914cfd5f53b0126f3f01fb28f2cb10d25f0d1846837aae24ea76c.bin#2735-2785","16":"pack-1afd5792005630684e6e81f27176d4332b207d5e7fc359ebac6f88ea14e5c5d8.bin#1290-1326"}}],"ymin":-8,"ymax":103,"minY":-8,"maxY":256,"height":80,"focusSpan":165}],"catalogFiles":{"billboards":{},"pages":["pack-bd902e0211289bba74647d766dee912a216458b34a661ba0d10be4450e0de1f3.bin#0-21770"],"pageSize":512,"sprites":["pack-661c51de97d112fa518b7ad9a4f1c5d13a20ed1bf2a26ac4fbbf7f825ed7162a.bin#0-19848","pack-661c51de97d112fa518b7ad9a4f1c5d13a20ed1bf2a26ac4fbbf7f825ed7162a.bin#19848-30661"],"imageCount":117,"rgba":false,"pngPages":[]},"palettesGzip":"H4sIAAAAAAAA/1WW2XEkMQxDE+KHqFuxuJx/GotHSjPeKo+vbpEgCKD758eXufmxNq1YdxtWu/VutVktVt3qsbptNpvWq01d1/dls9ucVk23LWv+az8jCzinVU2HVFbnspLuV6X5ilCB6s1ao4pObRtuUwiq9WF92mg2lo1ho5suTjvmxVx3bLVzC3gjYDZ6ARMEat6zW4tuHZC2nKYBlvpz06LV6KtGTKDiVGsBUjVHwHdqquB36B0TRMsDHbCgqipJPXUotk6ivdADL+Ssy07AVoESzK6o2aPshJgWlT1wZHFgVuhJbvaErb3AvsV0hSr6BVsHtsZWa39zqQ1LKbHBEy3fbIPWguXnTRd9K2TRXZgvaaxDNxXbh2lHsCc0ruLLTrHjdqodndG2hGPY0S+6pKLVdv9sEZAHaoY1oSySjlAWMVSqPtpnUVNh0lcZ+qjJgN5x1wXPYmPplM4LievfrrJN9QXcKyd0Uh0d5jWB64AjIbhSIWdoLlNBx5z2utRVSYy6xnIx4Y2PjoGnqSSgnJ86i3+QeuU8fNOee8XBssUV3clwIttFqiNWeWzpi8GY/hgtG0TSngMqI54dcjWpQxKTDdB7rpXNtVB86l/TlNBNGAPp7hBteu7qS/hV+/pWEO5mc4+hm49qPTQFCQzJYG9oBkREArL5aKrdkvbdg2qWoQ3AKsbT/dq/C5NDCROyy4FItAgpxHHMQVi+y5255Ur+bKilGqi+UhXSl2tCl+BGDVKSktQzIi6YbWZa1CAloyE8PJMXCT3O1rAwudSvCQFy0q7CE2rrz01Y2Ua5sfBcA+UDWsOT4ueP5veNuTRxLURjJyw0sxgUkXuEh1HSDcPRElp7yy5vuIjAnTHFCIfoqN8gYdcVgNX6C2r8gY2/mPq2hwlzQGhP5hGf8IRy90z1hkVP6PaEAmLTw1ZYJ9PBN0K4ex5X6cQBXK7Qeuw3PD9JidB7aP276xJMoHjYIAAQx+GxQnTy1BKe09IQB0rI5JF6QPInFSdqXGnlE7dzGVGWr99A3M41VHm7DQl9HORpKyGpzJgZqus6W0VCSouN7lBBIV71KQiHpeicLFzFXG3Yr4qAGkblo9PaSdUcNXJfhcVCdR7G/I0ktT/RVTupzRMCNPo/2wWog4xrqoNIQKHlVlFY0WKnls4N0PjTw7rPLb/P2rRryy3OPwkaz/FvfC8CB0pK0Htij2zzT7rClRRI+oN3Xrvvm/2sITb/v7WxNVFRvjLcEY81lOfW7jb/Bo9Cp/Lc0FZHKJKiHe2RC2m2CDKCK0Ls3OQ+md5kzKIAwdIlBRI1tTC+rxQfY6X5sFx570cRNYwcP0mejvN8oQTeJjQBiaLvvEJx/0ptsG10wgYjskpsKLfsKbGFOlc8wcPt941kEEwgnS+DtNKIPBqcjAdc+32ZIATiTSXS/b5WDZ6yYYAZofcJmnKfK/eVZ928HPflISPvHXxMRT4lM99XinXZeweflZ6DbqE3TcvW9b6dzGfIESN93mRYwSt0a/3+/gN5sIHI1QoAAA==","meshes":{"977b93b5f8e6db777e60510e1d970d2ece2b52b2b16d858e4f4657d412aec5c6":"pack-87e436fe0ed2e46aa3af9bfab6eaedb79664ff8513df1bccf986c704f2bb8b9f.bin#0-133405","52865bb852240a6c6d0ad264ccca08fcdfd86f48c4a45341d824ee0f907f2472":"pack-87e436fe0ed2e46aa3af9bfab6eaedb79664ff8513df1bccf986c704f2bb8b9f.bin#133405-301911","9d1100a44b744178d1f30512b52cfe8bae4975458c9f4996f447bb93d3c65e09":"pack-87e436fe0ed2e46aa3af9bfab6eaedb79664ff8513df1bccf986c704f2bb8b9f.bin#301911-472976","25dc1ace4bbde28ef18a7d6a0ece9480ff5255fb30c45db8b90a6b052505e03f":"pack-87e436fe0ed2e46aa3af9bfab6eaedb79664ff8513df1bccf986c704f2bb8b9f.bin#472976-670831","f0719987c28a250980f4bd3e823af7036254ed80d522afd0939cdd01ea5fda2a":"pack-87e436fe0ed2e46aa3af9bfab6eaedb79664ff8513df1bccf986c704f2bb8b9f.bin#670831-783797","1f7e60823e448c5eb3445196a3e2840ce36093ffb009d67919efe8478503a675":"pack-87e436fe0ed2e46aa3af9bfab6eaedb79664ff8513df1bccf986c704f2bb8b9f.bin#783797-925994","0212fe05d46d01961cb06f0a2257a8d1ef5b8caf38704217803d8ed8d2dfb851":"pack-9cc7adb29e2bd6f4dad9b3008b24c7f0c5cdff561f42b4dc8365226382b12c8e.bin#0-124039","0371b30bd54ab8ee86bd1f01c04abbee273bef31bda1137d72cf4311512b5f0c":"pack-9cc7adb29e2bd6f4dad9b3008b24c7f0c5cdff561f42b4dc8365226382b12c8e.bin#124039-256656","5645164b049fb1fe4870d83c070eee7f0e5e1c4637bf6ef5c7840a5045d32eb3":"pack-9cc7adb29e2bd6f4dad9b3008b24c7f0c5cdff561f42b4dc8365226382b12c8e.bin#256656-365542","48109981606ea081b78a27af57acf362f4230f0f21d165ccf9ec68e0479a8a73":"pack-9cc7adb29e2bd6f4dad9b3008b24c7f0c5cdff561f42b4dc8365226382b12c8e.bin#365542-491072","89ceed70d0f98635013936903e377b3de24d0533ed043a6a39a2bb72411207df":"pack-9cc7adb29e2bd6f4dad9b3008b24c7f0c5cdff561f42b4dc8365226382b12c8e.bin#491072-597325","b70d39c9058ec97b5c0cd6e4274d8565266e56e4dff1ec010c0a5b2c3e3fbe4a":"pack-9cc7adb29e2bd6f4dad9b3008b24c7f0c5cdff561f42b4dc8365226382b12c8e.bin#597325-709142","ac08f61940e634f4d048313a76424e5226ebd3f15e931458a515ee4ac83f995f":"pack-9cc7adb29e2bd6f4dad9b3008b24c7f0c5cdff561f42b4dc8365226382b12c8e.bin#709142-852295","6b6931ac7848dbface0b80951c2d023e843ba794759993ddf3a72e3f351c285f":"pack-9cc7adb29e2bd6f4dad9b3008b24c7f0c5cdff561f42b4dc8365226382b12c8e.bin#852295-968947","e5fa1b1d6f850e3905779cdd8f26e9a8fb22891cd0baa1efe3c5ef7e3faaa5e7":"pack-af31cca599a97e3e16f1b73e983ce2771cbfc1a1143afe35339c0c52541519c0.bin#0-102936","87c53f191182d14c09c9840ffb6fb312d76e7d30da441b2eecd5c7039997044f":"pack-af31cca599a97e3e16f1b73e983ce2771cbfc1a1143afe35339c0c52541519c0.bin#102936-340025"}}</script><script>'use strict';
 let data=JSON.parse(document.querySelector('#data').textContent);
 document.querySelector('#data').remove();
@@ -214,7 +231,7 @@ float shade=side<0.?1.:side<1.5?.6:side<2.5?1.:side<3.5?.5:.8;
 color*=shade;}`;
 const fragSource=`#version 300 es
 precision highp float;precision highp sampler2DArray;
-flat in ivec2 joinInfo;uniform sampler2DArray atlas;uniform sampler2D depth,oldDepth;uniform float shadowMix;uniform float pointPixels;uniform float atlasGrid;uniform bool shadowPass, shadows, pickPass;
+flat in ivec2 joinInfo;uniform sampler2DArray atlas;uniform sampler2D depth,oldDepth;uniform float shadowMix,shadowStrength;uniform float pointPixels;uniform float atlasGrid;uniform bool shadowPass, shadows, pickPass;
 in vec3 tex;in vec3 color;in vec4 lightPos, oldLightPos;in float alpha;out vec4 outputColor;
 float occlusion(sampler2D texDepth,vec4 pos){
 vec3 p=pos.xyz*.5+.5;
@@ -263,7 +280,7 @@ if(pickPass){
 if(shadowPass){outputColor=vec4(1.);return;}
 float shade=shadows?occlusion(depth,lightPos):0.;
 if(shadows && shadowMix<1.)shade=mix(occlusion(oldDepth,oldLightPos),shade,shadowMix);
-outputColor=vec4(c.rgb*color*(1.-shade*.039),alpha<1.?c.a*alpha:1.);}`;
+outputColor=vec4(c.rgb*color*(1.-shade*.039*shadowStrength),alpha<1.?c.a*alpha:1.);}`;
 function program(vertex=vertexSource,fragment=fragSource){
     const prog=gl.createProgram();
     for(const [type,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
@@ -478,7 +495,7 @@ function packReader(fetchBlob,limit,budget=0,wholeKey=false){
 // are cumulative offsets; release each gzip member as soon as it arrives.
 async function streamedBatch(response,count){
     const size=Number(response.headers.get('Content-Length'));
-    if(!response.body||!Number.isInteger(size)||size<=4*count||size>(/\/batch\/(atlas1|geometry)\//.test(response.url)?16777216:4194304))
+    if(!response.body||!Number.isInteger(size)||size<=4*count||size>(/\/batch\/(atlas1|mesh1|parts1|geometry)\//.test(response.url)?16777216:4194304))
         throw Error('Invalid batch length');
     const reader=response.body.getReader(),pending=[];
     const members=Array.from({length:count},()=>{
@@ -525,13 +542,35 @@ const sharedGrid=packReader(async url=>{
     const buffer=await catalogBuffer(url);
     return {buffer,size:buffer.byteLength};
 },192,8*1024*1024,true);
-const readPack=packReader(async url=>{
+const fetchPack=async url=>{
     const res=await fetch(url,typeof url==='string'&&url.startsWith('batch/geometry/')?{signal:AbortSignal.timeout(3500)}:{cache:'force-cache'});
     if(!res.ok)throw Error('Map download failed ('+res.status+') '+url);
     if(/(?:^|\/)batch\//.test(url)&&res.body&&res.headers.has('Content-Length'))
         return streamedBatch(res,url.slice(url.lastIndexOf('/')+1).split('-').length);
     return res.blob();
-},compactMobile?12:512,compactMobile?0:32*1024*1024);
+};
+// Share compressed model groups across workers. A cold group falls back
+// to its single parent page while the host prepares smaller responses.
+const queuedParts=[];
+const modelPart=packReader(key=>new Promise((resolve,reject)=>{
+    queuedParts.push({key,resolve,reject});
+    if(queuedParts.length===1)setTimeout(flushParts,2);
+}),compactMobile?256:2048,(compactMobile?4:32)*1024*1024);
+function flushParts(){
+    while(queuedParts.length){
+        const batch=queuedParts.splice(0,16);
+        const url='batch/parts1/'+batch.map(r=>r.key).join('-');
+        fetchPack(url).then(pack=>{
+            batch.forEach(({resolve,reject},i)=>{
+                if(!pack.members){reject(Error('No model stream'));return}
+                pack.members[i].then(blob=>blob.size>1?resolve(blob):reject(Error('Cold group')),reject);
+            });
+        },error=>batch.forEach(r=>r.reject(error)));
+    }
+}
+const terrainPacks=packReader(fetchPack,compactMobile?12:512,(compactMobile?4:32)*1024*1024);
+const modelPacks=packReader(fetchPack,256,(data.modelParts?32:64)*1024*1024);
+const readPack=url=>(!compactMobile&&url.includes('batch/mesh1/')?modelPacks:terrainPacks)(url);
 readPack.member=async url=>{
     const pack=await readPack(url);
     const index=Number(url.slice(url.lastIndexOf('#')+1));
@@ -751,7 +790,42 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
         }
         used(){return this.bytes.subarray(0,this.length/13*stride)}
     }
-    const opaque=new Vertices(template?16:Math.min(rectangles?8192:65536,Math.max(256,rows.length*4))),transparent=new Vertices(template?4:64),centers=[],instances=new Map();
+    // A grid quad can use one rectangle. A single captured placement can
+    // expand into hundreds of quads. Count those during spatial bucketing.
+    // A 24-block bucket index fits in 22 bits across the world border.
+    const buckets=new Map(),counts=new Map();
+    let solid=0,blend=0,placements=false;
+    for(const row of rows){
+        const key=catalog.wide?0:Math.floor(row[0]/24)*4194304+Math.floor(row[2]/24);
+        let bucket=buckets.get(key);
+        if(!bucket)buckets.set(key,bucket=[]);
+        bucket.push(row);
+        if(row[3]!==6||template)continue;
+        placements=true;
+        const id=row[6],variant=row[7],model=catalog.materials[id];
+        if(model.kind!=='captured'&&model.kind!=='space glass')continue;
+        const code=id*65536+variant;
+        let count=counts.get(code);
+        if(!count){
+            const faces=(model.variants??catalog.materials[model.geometryRef]?.variants)?.[variant];
+            if(!faces)continue;
+            let transparent=0;
+            for(const q of faces)if(q[4]||q[7])transparent++;
+            // Only instance opaque, block-sized captures with explicit UVs.
+            // Keep translucent ordering and camera-facing sprites untouched.
+            const eligible=compact&&model.kind==='captured'&&!transparent&&faces.length>=4&&
+                faces.every(q=>q[3]&&q[2].every(p=>p.every(v=>v>=-1&&v<=2&&Math.fround(v)===v)));
+            count=[4*(faces.length-transparent),4*transparent,eligible,0];
+            counts.set(code,count);
+        }
+        count[3]++;
+        if(!count[2]||count[3]===1)solid+=count[0];
+        blend+=count[1];
+    }
+    const initial=compact&&rectangles?(placements?Math.min(8192,rows.length*4):0):Math.min(65536,Math.max(256,rows.length*4));
+    const opaque=new Vertices(template?16:solid?solid+Math.min(8192,rows.length):initial);
+    const transparent=new Vertices(template?4:blend?blend+rows.length:64);
+    const centers=[],instances=new Map();
     const rect=compact&&rectangles?new Vertices(Math.min(32768,rows.length)):null,rectRanges=[];
     let mat,aux,m,faceTextures, appearanceCache=new Map();
     function quad(points,f,uv,layerOpacity,vertexTint,lit,ox=0,oy=0,oz=0,sx=1,sy=1,sz=1,light=null,offset=0){
@@ -815,12 +889,26 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
         opaque.length=end*13;
         return true;
     }
-    const buckets=new Map(),ranges=[];
-    for(const row of rows){
-        const key=catalog.wide?0:Math.floor(row[0]/24)+','+Math.floor(row[2]/24);
-        if(!buckets.has(key))buckets.set(key,[]);
-        buckets.get(key).push(row);
+    function emitCapture(faces,x,y,z){
+        if(m.packedColors&&!m.decodedColors)m.decodedColors=Uint8Array.from(atob(m.packedColors),c=>c.charCodeAt(0));
+        let offset=0;
+        for(const [side,tex,points,uv,translucent,tint,sourceLight,billboard] of faces){
+            if(billboard){
+                const [center,offsets]=billboard,world=[x+center[0],y+center[1],z+center[2]];
+                centers.push(...world);
+                for(let j=0;j<4;j++){
+                    const light=m.decodedColors,a=light?light[offset+j*4+3]/255:1;
+                    transparent.vertex(...world,...uv[j],tex,sourceLight?.[j]??tint??[1,1,1],-3,.999*a,
+                        Math.round(offsets[j][0]*1024),32768+Math.round(offsets[j][1]*1024),light,offset+j*4);
+                }
+                offset+=16;continue;
+            }
+            faceTextures??=[];faceTextures[side]=tex<0?catalog.images.length:tex;
+            quad(points,side,uv,translucent?(m.kind==='captured'?.999:.93):1,tint,sourceLight,x,y,z,1,1,1,m.decodedColors,offset);
+            offset+=16;
+        }
     }
+    const ranges=[];
     for(const batch of buckets.values()){
         const start=opaque.length/13,firstRect=rect?rect.length/13:0;
         let xmin=Infinity,ymin=Infinity,zmin=Infinity,xmax=-Infinity,ymax=-Infinity,zmax=-Infinity;
@@ -830,28 +918,23 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
         mat=material;aux=extra;m=catalog.materials[mat];faceTextures=null;
         if(f===6&&(m.variants||m.geometryRef!==undefined)&&(m.kind==='space glass'||m.kind==='captured')){
             const variants=m.variants??catalog.materials[m.geometryRef].variants;
-            if(compact&&m.kind==='captured'&&variants[aux].length>=4&&repeatOpaque(variants[aux],x,y,z))continue;
-            if(m.packedColors&&!m.decodedColors)m.decodedColors=Uint8Array.from(atob(m.packedColors),c=>c.charCodeAt(0));
-            let offset=0;
-            for(const [side,tex,points,uv,translucent,tint,sourceLight,billboard] of variants[aux]){
-                if(billboard){
-                    const [center,offsets]=billboard,world=[x+center[0],y+center[1],z+center[2]];
-                    centers.push(...world);
-                    for(let j=0;j<4;j++){
-                        const light=m.decodedColors,a=light?light[offset+j*4+3]/255:1;
-                        transparent.vertex(...world,...uv[j],tex,sourceLight?.[j]??tint??[1,1,1],-3,.999*a,
-                            Math.round(offsets[j][0]*1024),32768+Math.round(offsets[j][1]*1024),light,offset+j*4);
-                    }
-                    offset+=16;continue;
-                }
-                faceTextures=[];faceTextures[side]=tex<0?catalog.images.length:tex;
-                quad(points,side,uv,translucent?(m.kind==='captured'?.999:.93):1,tint,sourceLight,x,y,z,1,1,1,m.decodedColors,offset);
-                offset+=16;
+            const id=mat*65536+aux,entry=counts.get(id);
+            if(entry?.[2]&&entry[3]>1){
+                if(!instances.has(id))instances.set(id,[]);
+                instances.get(id).push(x,y,z);
+                continue;
             }
+            if(compact&&m.kind==='captured'&&variants[aux].length>=4&&repeatOpaque(variants[aux],x,y,z))continue;
+            emitCapture(variants[aux],x,y,z);
             continue;
         }
         if(m.kind==='native'&&f===6){
-            const key=mat*256+aux;
+            // Only masks affecting a connected part, biome tint or CTM
+            // change a native model. Other placements share a draw call.
+            let mask=0;
+            if(m.ctm!=null||m.biomeColors||m.textureVariants)mask=aux;
+            else if(m.parts)for(const part of m.parts)mask|=aux&(1<<part[0]);
+            const key=mat*65536+mask;
             if(!instances.has(key))instances.set(key,[]);
             instances.get(key).push(x,y,z);continue;
         }
@@ -911,10 +994,23 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
         if(rectCount)rectRanges.push({start:firstRect,count:rectCount,...bounds});
     }
     const countOpaque=opaque.length/13, groups=[];
+    let capacity=countOpaque;
+    for(const key of instances.keys()){
+        const model=catalog.materials[Math.floor(key/65536)];
+        if(model.kind==='captured'){capacity+=counts.get(key)[0];continue}
+        capacity+=4*model.quads.length;
+        if(model.parts)for(const [f,on,quads] of model.parts)if(!!((key%65536)&(1<<f))===on)capacity+=4*quads.length;
+    }
+    if(capacity*stride>opaque.bytes.length)opaque.allocate(capacity);
     for(const [key,offsets] of instances){
-        mat=Math.floor(key/256);aux=key%256;m=catalog.materials[mat];const start=opaque.length/13;
-        const selected=[m.quads,...(m.parts||[]).filter(([f,on])=>!!(aux&(1<<f))===on).map(p=>p[2])];
-        for(const set of selected)for(const [side,tex,points,uv] of set){faceTextures=[];faceTextures[side]=tex;quad(points,side,uv)}
+        mat=Math.floor(key/65536);aux=key%65536;m=catalog.materials[mat];const start=opaque.length/13;
+        if(m.kind==='captured'){
+            faceTextures=null;
+            emitCapture((m.variants??catalog.materials[m.geometryRef].variants)[aux],0,0,0);
+        }else{
+            const selected=[m.quads,...(m.parts||[]).filter(([f,on])=>!!(aux&(1<<f))===on).map(p=>p[2])];
+            for(const set of selected)for(const [side,tex,points,uv] of set){faceTextures=[];faceTextures[side]=tex;quad(points,side,uv)}
+        }
         // Instances arrive in spatial bucket order. Keep contiguous runs for frustum culling.
         const runs=[];
         for(let first=0;first<offsets.length;){
@@ -926,12 +1022,19 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
             runs.push({start:first/3,count:(end-first)/3,center:[bx*24+12,(low+high+1)/2,bz*24+12],
                 radius:[14,(high-low+1)/2+2,14]});first=end;
         }
-        groups.push({start,count:opaque.length/13-start,offsets:new Float32Array(offsets),copies:offsets.length/3,runs});
+        groups.push({modelKey:key,start,count:opaque.length/13-start,offsets:new Float32Array(offsets),copies:offsets.length/3,runs});
     }
-    const solids=opaque.used(),blends=transparent.used(),bytes=new Uint8Array(solids.length+blends.length);
-    bytes.set(solids);bytes.set(blends,solids.length);
+    const solids=opaque.used(),blends=transparent.used();
+    let bytes;
+    if(!blends.length&&solids.length===solids.buffer.byteLength)bytes=solids;
+    else if(!solids.length&&blends.length===blends.buffer.byteLength)bytes=blends;
+    else{
+        bytes=new Uint8Array(solids.length+blends.length);
+        bytes.set(solids);bytes.set(blends,solids.length);
+    }
     const all=compact?bytes:new Float32Array(bytes.buffer);
-    return {rect:rect?.used().slice(),rectRanges,groups,all,compact,centers:new Float32Array(centers),ranges,countOpaque,transparentStart:opaque.length/13};
+    const used=rect?.used();
+    return {rect:used&&used.byteLength===used.buffer.byteLength?used:used?.slice(),rectRanges,groups,all,compact,centers:new Float32Array(centers),ranges,countOpaque,transparentStart:opaque.length/13};
 }
 // All lanes share one upload allowance while dragging. Large transfers
 // yield between slices. A stopped camera immediately resumes full speed.
@@ -946,16 +1049,36 @@ async function reserveUpload(size,obsolete){
         await uploadFrame;
     }
 }
-async function uploadTile(pack,obsolete){
+// Immutable catalog IDs include state, texture, lighting and variant.
+// Keep a model resident only while one or more tiles reference it.
+const modelPools=new WeakMap();
+async function uploadTile(pack,obsolete,catalog){
+    let pool;
+    if(catalog&&pack.compact&&pack.groups.length&&pack.groups.every(g=>Number.isSafeInteger(g.modelKey))){
+        pool=modelPools.get(catalog);
+        if(!pool)modelPools.set(catalog,pool=new Map());
+    }
     if(moving){
         await reserveUpload((pack.rect?.byteLength??0)+Math.min(pack.all.byteLength,1048576),obsolete);
         if(obsolete())return null;
     }
-    const gpu=gl.createBuffer(),bytes=new Uint8Array(pack.all.buffer,pack.all.byteOffset,pack.all.byteLength);
+    // Cached meshes are self-contained. Upload only the terrain and sorted
+    // transparent faces here. Shared model vertices stay in their own buffers.
+    let bytes=new Uint8Array(pack.all.buffer,pack.all.byteOffset,pack.all.byteLength);
+    if(pool){
+        const first=pack.countOpaque*32,last=pack.transparentStart*32;
+        if(last===bytes.length)bytes=bytes.subarray(0,first);
+        else{
+            const terrain=new Uint8Array(first+bytes.length-last);
+            terrain.set(bytes.subarray(0,first));terrain.set(bytes.subarray(last),first);
+            bytes=terrain;
+        }
+    }
+    const gpu=gl.createBuffer();
     try{
         if(bytes.length<=(moving?1:4)*1024*1024){
             gl.bindBuffer(gl.ARRAY_BUFFER,gpu);gl.bufferData(gl.ARRAY_BUFFER,bytes,gl.STATIC_DRAW);
-            return uploadMesh(pack,gpu);
+            return uploadMesh(pack,gpu,pool);
         }
         gl.bindBuffer(gl.ARRAY_BUFFER,gpu);gl.bufferData(gl.ARRAY_BUFFER,bytes.length,gl.STATIC_DRAW);
         for(let offset=0;offset<bytes.length;){
@@ -968,7 +1091,7 @@ async function uploadTile(pack,obsolete){
                 else await new Promise(resolve=>setTimeout(resolve,0));
             }
         }
-        return uploadMesh(pack,gpu);
+        return uploadMesh(pack,gpu,pool);
     }catch(error){gl.deleteBuffer(gpu);throw error}
 }
 let quadElements,quadCapacity=0;
@@ -1015,14 +1138,7 @@ function uploadRectangles(rect,rectRanges){
     rectangleOffset(0);
     return {rectBuffer,rectVao,rectRanges,rectFirst:0,rectCount:rect.length/32};
 }
-function uploadMesh({rect,rectRanges,groups,all,compact,centers,ranges,countOpaque,transparentStart},readyBuffer){
-    const gpuGroups=groups.map(({offsets,...group})=>{
-        group.buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,group.buf);
-        gl.bufferData(gl.ARRAY_BUFFER,offsets,gl.STATIC_DRAW);return group;
-    });
-    const vao=gl.createVertexArray();gl.bindVertexArray(vao);reserveQuadElements(Math.max(1,transparentStart/4));
-    const vbo=readyBuffer??gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
-    if(!readyBuffer)gl.bufferData(gl.ARRAY_BUFFER,all,gl.STATIC_DRAW);
+function vertexLayout(compact){
     const layout=compact?[[0,3,gl.FLOAT,0],[1,2,gl.FLOAT,12],[2,1,gl.UNSIGNED_SHORT,20],
         [3,3,gl.UNSIGNED_BYTE,22,true],[4,1,gl.BYTE,25],[5,1,gl.UNSIGNED_SHORT,26,true],[6,1,gl.SHORT,28]]
         :[[0,3,gl.FLOAT,0],[1,2,gl.FLOAT,12],[2,1,gl.FLOAT,20],[3,3,gl.FLOAT,24],[4,1,gl.FLOAT,36],[5,1,gl.FLOAT,40],[6,2,gl.FLOAT,44]];
@@ -1032,7 +1148,44 @@ function uploadMesh({rect,rectRanges,groups,all,compact,centers,ranges,countOpaq
     if(compact){
         gl.enableVertexAttribArray(9);gl.vertexAttribPointer(9,1,gl.UNSIGNED_SHORT,false,32,30);
     }
-    return {...uploadRectangles(rect,rectRanges),vao,vbo,ranges,opaque:countOpaque,transparentStart,groups:gpuGroups,centers,ebo:gl.createBuffer(),sunDirty:true};
+}
+function uploadMesh({rect,rectRanges,groups,all,compact,centers,ranges,countOpaque,transparentStart},readyBuffer,pool){
+    const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+    const maxVertices=pool?groups.reduce((max,g)=>Math.max(max,g.count),countOpaque):transparentStart;
+    reserveQuadElements(Math.max(1,maxVertices/4));
+    const vbo=readyBuffer??gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+    if(!readyBuffer)gl.bufferData(gl.ARRAY_BUFFER,all,gl.STATIC_DRAW);
+    vertexLayout(compact);
+    let positions=null,cursor=0;
+    if(groups.length){
+        positions=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,positions);
+        const values=new Float32Array(groups.reduce((n,g)=>n+g.offsets.length,0));
+        for(const g of groups){values.set(g.offsets,cursor);cursor+=g.offsets.length}
+        gl.bufferData(gl.ARRAY_BUFFER,values,gl.STATIC_DRAW);
+        cursor=0;
+    }
+    const gpuGroups=groups.map(({offsets,...group})=>{
+        group.firstByte=cursor;cursor+=offsets.byteLength;
+        if(pool){
+            const key=group.modelKey;
+            let model=pool.get(key);
+            if(!model){
+                model={vao:gl.createVertexArray(),vbo:gl.createBuffer(),refs:0,bytes:group.count*32};
+                gl.bindVertexArray(model.vao);gl.bindBuffer(gl.ARRAY_BUFFER,model.vbo);
+                gl.bufferData(gl.ARRAY_BUFFER,all.subarray(group.start*32,(group.start+group.count)*32),gl.STATIC_DRAW);
+                vertexLayout(true);
+                gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,quadElements);
+                gl.enableVertexAttribArray(7);gl.vertexAttribDivisor(7,1);
+                tileBytes+=model.bytes;
+                pool.set(key,model);
+            }
+            model.refs++;group.model=model;group.start=0;
+        }
+        return group;
+    });
+    const shared=pool?(transparentStart-countOpaque)*32:0;
+    return {...uploadRectangles(rect,rectRanges),vao,vbo,ranges,opaque:countOpaque,transparentStart:pool?countOpaque:transparentStart,
+        positions,pool,shared,groups:gpuGroups,centers,ebo:gl.createBuffer(),sunDirty:true};
 }
 function inView(range,projection){
     for(let axis=0;axis<3;axis++){
@@ -1109,16 +1262,20 @@ function drawSolid(mesh,projection){
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,quadElements);
     gl.disableVertexAttribArray(7);gl.vertexAttrib3f(7,0,0,0);if(!projection)gl.drawElements(gl.TRIANGLES,mesh.opaque/4*6,gl.UNSIGNED_INT,0);
     else visibleRuns(mesh.ranges,projection,(first,count)=>gl.drawElements(gl.TRIANGLES,count/4*6,gl.UNSIGNED_INT,first*6));
+    if(!mesh.positions)return;
+    gl.bindBuffer(gl.ARRAY_BUFFER,mesh.positions);
+    if(!mesh.pool){gl.enableVertexAttribArray(7);gl.vertexAttribDivisor(7,1)}
     for(const g of mesh.groups){
-        gl.bindBuffer(gl.ARRAY_BUFFER,g.buf);gl.enableVertexAttribArray(7);
-        gl.vertexAttribDivisor(7,1);
         const draw=(first,count)=>{
-            gl.vertexAttribPointer(7,3,gl.FLOAT,false,0,first*12);
+            if(g.model){gl.bindVertexArray(g.model.vao);g.model.positions=mesh.positions}
+            gl.vertexAttribPointer(7,3,gl.FLOAT,false,0,g.firstByte+first*12);
             gl.drawElementsInstanced(gl.TRIANGLES,g.count/4*6,gl.UNSIGNED_INT,g.start*6,count);
         };
         if(projection)visibleRuns(g.runs,projection,draw);else draw(0,g.copies);
     }
-    gl.vertexAttribDivisor(7,0);gl.disableVertexAttribArray(7);gl.vertexAttrib3f(7,0,0,0);
+    if(mesh.pool)gl.bindVertexArray(mesh.vao);
+    else{gl.vertexAttribDivisor(7,0);gl.disableVertexAttribArray(7)}
+    gl.vertexAttrib3f(7,0,0,0);
 }
 let moving=false, settleTimer;
 let motionScale=1, samplingMotion=false, slowFrames=0, lastTileSelection=0;
@@ -1142,7 +1299,18 @@ function releaseMesh(mesh){
     for(const rail of mesh.rails??[])gl.deleteBuffer(rail.buffer);
     if(mesh.rectVao){gl.deleteVertexArray(mesh.rectVao);gl.deleteBuffer(mesh.rectBuffer)}
     gl.deleteVertexArray(mesh.vao);gl.deleteBuffer(mesh.vbo);gl.deleteBuffer(mesh.ebo);
-    mesh.groups.forEach(g=>gl.deleteBuffer(g.buf));
+    if(mesh.pool)for(const {model,modelKey} of mesh.groups){
+        if(--model.refs===0){
+            gl.deleteVertexArray(model.vao);gl.deleteBuffer(model.vbo);
+            mesh.pool.delete(modelKey);tileBytes-=model.bytes;
+        }else if(model.positions===mesh.positions){
+            // VAOs keep deleted buffers alive until their bindings change.
+            gl.bindVertexArray(model.vao);gl.bindBuffer(gl.ARRAY_BUFFER,model.vbo);
+            gl.vertexAttribPointer(7,3,gl.FLOAT,false,0,0);model.positions=null;
+        }
+    }
+    if(mesh.positions)gl.deleteBuffer(mesh.positions);
+    gl.bindVertexArray(null);
 }
 // HTMLPreview treats the entire query string as the source file URL.
 function usesPreviewFragment(url){
@@ -1207,7 +1375,7 @@ function lookupPixels(key,w,h){
         const v=pixelViews[i];
         if(v.scene!==active||v.key!==key)continue;
         const ratio=Math.abs(span-v.span)<1e-10?1:span/v.span;
-        if(v.selection!==selection && !(moving&&ratio>1&&v.revision===liveRevision))continue;
+        if(v.selection!==selection && !(moving&&v.revision===liveRevision))continue;
         if(ratio<1||ratio>=bestRatio||(!moving&&ratio!==1))continue;
         const [x,y,z]=target.map((n,j)=>n-v.target[j]);
         const a=Math.sin(az),b=Math.cos(az),s=Math.sin(pitch),c=Math.cos(pitch);
@@ -1243,12 +1411,13 @@ void main(){color=texture(image,rect.xy+uv*rect.zw);}`);
 }
 let pixelSamples,pixelLimit,visiblePixelHeight;
 function beginPixelCapture(key,w,h){
-    if(!key||coverageStep||moving||loadingKey||!wantedTiles.length||mesh.parts.length!==wantedTiles.length)return null;
+    if(!key||coverageStep||(moving&&(!pointers.size||orbitAnchor))||loadingKey||!wantedTiles.length||mesh.parts.length!==wantedTiles.length)return null;
     if(pixelSamples===undefined){
         pixelSamples=gl.getParameter(gl.SAMPLES);
         pixelLimit=gl.getParameter(gl.MAX_RENDERBUFFER_SIZE);
     }
     let pad=Math.min(384,Math.ceil(Math.max(w,h)*.18),Math.floor(pixelMargin()*h/span));
+    // Use the same overscan for blending and the finished frame.
     // Bound transient multisample color/depth storage as well as retained textures.
     if((w+2*pad)*(h+2*pad)*4>pixelBudget||Math.max(w,h)+2*pad>pixelLimit)pad=0;
     const W=w+2*pad,H=h+2*pad,bytes=W*H*4;
@@ -1279,7 +1448,7 @@ function beginPixelCapture(key,w,h){
     }
     return v;
 }
-function finishPixelCapture(v,w,h){
+function finishPixelCapture(v,w,h,keep){
     if(v.frame){
         const dest=gl.createFramebuffer();gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,dest);
         gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,v.texture,0);
@@ -1293,6 +1462,7 @@ function finishPixelCapture(v,w,h){
         gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,v.w,v.h);gl.bindTexture(gl.TEXTURE_2D,null);
         if(v.expanded){canvas.width=w;canvas.height=h;displayPixels(v,0,0,w,h)}
     }
+    if(!keep){gl.deleteTexture(v.texture);return}
     pixelViews.push(v);pixelCaptures++;trimPixelViews();
 }
 function draw(){
@@ -1316,7 +1486,7 @@ function draw(){
     const screenProjection=matrix(az,pitch,target,sx,sy,reach);
     positionPlayers(screenProjection);
     positionPlaces(screenProjection);
-    if(!loadingKey)queueCursor();
+    if(!loadingKey&&!cursorLabel)queueCursor();
     if(hit){displayPixels(...hit,width,height);updateCameraLabels();return}
 
     gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND);
@@ -1348,8 +1518,11 @@ function draw(){
     gl.uniformMatrix4fv(uniforms.sun,false,current.matrix??screenProjection);
     gl.uniformMatrix4fv(uniforms.oldSun,false,previous.matrix??screenProjection);
     gl.uniform1f(uniforms.shadowMix,blend);
+    // Attenuate grazing direct light at sunrise and sunset. Manual angles
+    // remain deterministic for still images.
+    gl.uniform1f(uniforms.shadowStrength,serverClock&&el('sun-follow').checked?clamp(sunAltitude/15,0,1):1);
     if(fullShadows && blend<1)requestDraw();
-    const capture=(!fullShadows||(!frameMesh.sunDirty&&blend>=1))?beginPixelCapture(key,width,height):null;
+    const capture=(!fullShadows||!frameMesh.sunDirty)?beginPixelCapture(width===W&&height===H?key:null,width,height):null;
     gl.viewport(0,0,capture?.w??width,capture?.h??height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniform1i(uniforms.shadowPass,0);gl.uniform1i(uniforms.shadows,fullShadows && current.scene===active);
     const projection=capture?.pad?matrix(az,pitch,target,sx*capture.w/width,sy*capture.h/height,reach):screenProjection;
@@ -1369,7 +1542,7 @@ function draw(){
         gl.bindTexture(gl.TEXTURE_2D_ARRAY,atlas);gl.uniform1f(uniforms.atlasGrid,atlasGrids.get(atlas));if(!frameMesh.parts)gl.bindVertexArray(frameMesh.vao);
     }
     drawTranslucent(frameMesh,projection);
-    if(capture)finishPixelCapture(capture,width,height);
+    if(capture)finishPixelCapture(capture,width,height,!fullShadows||blend>=1);
     updateCameraLabels();
 }
 function updateCameraLabels(){
@@ -1450,7 +1623,7 @@ function reset(fit=false){
     target=[home?home[0]-active.x:active.size/2,active.tiles?active.height:(active.ymax+active.ymin)/2,
         home?home[1]-active.z:active.size/2];
     requestDraw();
-    el('overview').hidden=!active.tiles;
+
 }
 let activeStep=0,coverageStep=0;
 function desiredStep(){
@@ -1488,7 +1661,7 @@ function targetStep(){
     }
     return Math.max(manual,pixels>=2?1:pixels>=.35?2:pixels>=.18?4:8);
 }
-function stitch(rows,step,tops,facades,originX,originZ,palette,tile){
+function stitch(rows,step,tops,facades,originX,originZ,palette,tile,spans){
     for(const [x,y,z,,w,h,mat,aux] of rows.slice()){
         for(const f of [0,1,4,5]){
             const edge=f===0?x+w===originX+tile.width:f===1?x===originX:
@@ -1502,8 +1675,14 @@ function stitch(rows,step,tops,facades,originX,originZ,palette,tile){
                 while(endAt<len&&tops.get(key+endAt*delta)===other)endAt++;
                 if(!other||other[1]>=y)continue;
                 let low=other[1]+1;
-                const push=(from,to,m,a)=>rows.push([x+(f===0?w-1:f>=4?startAt:0),from,
+                const emit=(from,to,m,a)=>rows.push([x+(f===0?w-1:f>=4?startAt:0),from,
                     z+(f===4?h-1:f<2?startAt:0),f,endAt-startAt,to-from+1,m,a]);
+                const opening=spans?.get(x*4096+z);
+                const push=(from,to,m,a)=>{
+                    if(!opening||opening[8]>y||to<=opening[1]||from>=opening[8])return emit(from,to,m,a);
+                    if(from<=opening[1])emit(from,opening[1],m,a);
+                    if(to>=opening[8])emit(opening[8],to,m,a);
+                };
                 const bands=facades?.get(((x-originX)*256+z-originZ)*8+f);
                 if(bands)for(const [start,end,local,mask] of bands){
                     if(end<low||start>y)continue;
@@ -1647,6 +1826,22 @@ function districtWorker(){
     const pages=new Map();
     let pageBytes=0;
     const surfaces=new Map();
+    const summaries=new Map();
+    async function gridMaterial(id){
+        const page=Math.floor(id/catalog.files.pageSize);
+        const name=catalog.files.pages[page];
+        if(!name.includes('batch/mesh1/'))return;
+        let ready=summaries.get(page);
+        if(!ready){
+            ready=catalogBuffer(name.replace('batch/mesh1/','batch/grid1/')).then(buffer=>{
+                const size=new DataView(buffer).getUint32(0,true);
+                return JSON.parse(decoder.decode(new Uint8Array(buffer,4,size)));
+            }).catch(()=>[]);
+            if(summaries.size>=64)summaries.delete(summaries.keys().next().value);
+            summaries.set(page,ready);
+        }
+        return (await ready)[id%catalog.files.pageSize];
+    }
     // A grid face only uses the texture, tint, alpha, CTM and liquid fields.
     // Preserve actual model placements in the regular, full catalog.
     async function gridCatalog(rows){
@@ -1656,6 +1851,17 @@ function districtWorker(){
         for(const [id,r] of ids){
             if(r[3]===6||!surfaces.has(id))needed.push(r);
             else materials[id]=surfaces.get(id);
+        }
+        if(catalog.files.grid&&needed.length){
+            await Promise.all(needed.map(async r=>{
+                if(r[3]!==6)materials[r[6]]=await gridMaterial(r[6]);
+            }));
+            for(let i=needed.length-1;i>=0;i--){
+                const id=needed[i][6],m=materials[id];
+                if(!m)continue;
+                if(surfaces.size>=4096)surfaces.delete(surfaces.keys().next().value);
+                surfaces.set(id,m);needed[i]=needed[needed.length-1];needed.pop();
+            }
         }
         if(needed.length)await loadMaterials(needed);
         for(const r of needed){
@@ -1724,6 +1930,7 @@ function districtWorker(){
             return [m,lighting,bytes];
         };
     }
+    let requestParts;
     async function loadMaterials(rows){
         if(!catalog.files)return;
 
@@ -1744,12 +1951,42 @@ function districtWorker(){
                 if(!byPage.has(page))byPage.set(page,[]);
                 byPage.get(page).push(id);
             }
-            const list=Array.from(byPage);
-            async function read([page,ids]){
+            const groups=new Map(),list=[];
+            for(const [page,ids] of byPage){
+                const hash=requestParts&&/models-([a-f0-9]{64})[.]bin[.]gz$/.exec(originalMember(catalog.files.pages[page]))?.[1];
+                if(!hash||pages.has(page)){list.push([page,ids]);continue}
+                for(const id of ids){
+                    const part=Math.floor(id%size/16);
+                    const key=hash+part.toString(16).padStart(2,'0');
+                    if(!groups.has(key))groups.set(key,[page,[]]);
+                    groups.get(key)[1].push(id);
+                }
+            }
+            const keys=Array.from(groups.keys()).filter(k=>!pages.has(k));
+            const parts=keys.length?await requestParts(keys):[];
+            const fallback=new Map();
+            let index=0;
+            for(const [key,[page,ids]] of groups){
+                const blob=pages.has(key)?null:parts[index++];
+                if(blob||pages.has(key))list.push([key,ids,blob,pages.get(key)]);
+                else{
+                    if(!fallback.has(page))fallback.set(page,[]);
+                    fallback.get(page).push(...ids);
+                }
+            }
+            list.push(...fallback);
+            async function read([page,ids,blob,held]){
                 let buf=pages.get(page);
                 if(buf)pages.delete(page);
                 else{
-                    buf=await catalogBuffer(catalog.files.pages[page]);
+                    // The LRU can evict a queued group while earlier groups inflate.
+                    if(held)buf=held;
+                    else if(blob)buf=await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+                    else{
+                        const url=catalog.files.pages[page];
+                        const single=requestParts&&originalMember(url).replace(/models-([a-f0-9]{64})[.]bin[.]gz$/,'batch/mesh1/$1#0');
+                        buf=await catalogBuffer(requestParts?single:url);
+                    }
                     pageBytes+=buf.byteLength;
                 }
                 pages.set(page,buf);
@@ -1759,7 +1996,7 @@ function districtWorker(){
                 }
                 const get=modelPage(buf);
                 for(const id of ids){
-                    const [m,lighting,cost]=get(id%size);
+                    const [m,lighting,cost]=get(id%(typeof page==='string'?16:size));
                     if(m.lightRange)m.decodedColors=new Uint8Array(buf,lighting+m.lightRange[0],m.lightRange[1]).slice();
                     const bytes=cost+256+(m.decodedColors?.length??0);
                     hot.set(id,{m,bytes});hotBytes+=bytes;bind(id,m);
@@ -1801,6 +2038,163 @@ function districtWorker(){
             }
         }
         return Array.from(groups.values(),g=>({key:g.key,faces:g.faces,transforms:new Float32Array(g.values)}));
+    }
+    // A span hint covers a whole chunk. Only remove the wall between
+    // adjacent exposed surfaces in the same column. A model placement
+    // (face 6) can be the deck or the floor of a modded bridge.
+    function openings(rows,regions,step,dx,dz,palette,tile){
+        const columns=new Array(128*128),spans=new Map(),gap=step===2?4:16;
+        for(const r of rows){
+            const [x,,z,f,w,h]=r;
+            if(f!==2&&f!==3&&f!==6)continue;
+            for(let b=z;b<z+(f===6?1:h);b++)for(let a=x;a<x+(f===6?1:w);a++){
+                if(regions.has((b>>4)*8+(a>>4)))(columns[b*128+a]??=[]).push(r);
+            }
+        }
+        const descending=(a,b)=>b[1]-a[1]||a[3]-b[3];
+        for(let i=0;i<columns.length;i++){
+            const col=columns[i];
+            if(!col||col.length<2)continue;
+            col.sort(descending);
+            for(let j=1;j<col.length;j++){
+                const roof=col[j-1],floor=col[j];
+                if(roof[3]===2||floor[3]===3||roof[1]-floor[1]<=gap)continue;
+                const x=(i%128)&-step,z=(i>>7)&-step,k=(dx+x)*4096+dz+z;
+                const prior=spans.get(k);
+                if(!prior||floor[1]>prior[1])spans.set(k,[dx+x,floor[1],dz+z,2,
+                    Math.min(step,tile.width-x),Math.min(step,tile.depth-z),palette[floor[6]],floor[7],roof[1]]);
+                break;
+            }
+        }
+        return spans;
+    }
+    // Grid walls default to the top material. A narrow rim can otherwise
+    // stretch a skylight over a whole tower. Sample the existing surface
+    // faces along steep edges, without instancing any full models.
+    function wallStrips(rows,begin,detail,dx,dz,palette,step){
+        let columns;
+        const strips=[];
+        // Bound temporary memory even on maps with extreme height differences.
+        let remaining=65536;
+        for(let i=begin;i<rows.length;i++){
+            const [x,y,z,f,w,h]=rows[i];
+            if(h<12||w*h>remaining||f===2||f===3||f===6)continue;
+            remaining-=w*h;
+            for(let j=0;j<w;j++){
+                const a=x+(f<2?0:j),b=z+(f<2?j:0),direction=f%2?-1:1;
+                const strip={i,a,b,f,y,h,cells:new Array(h),scores:new Int8Array(h).fill(127)};
+                strips.push(strip);
+                // The real face may overhang the grid by one block or be inset.
+                for(let d=-1;d<step;d++){
+                    const X=a-(f<2?direction*d:0),Z=b-(f<2?0:direction*d);
+                    if(X<dx||X>=dx+128||Z<dz||Z>=dz+128)continue;
+                    columns??=new Array(128*128);
+                    const k=(X-dx)*128+Z-dz;
+                    (columns[k]??=[]).push(strip,d);
+                }
+            }
+        }
+        if(!strips.length)return;
+        for(const r of detail){
+            const [x,y,z,f,w,h]=r;
+            if(f===2||f===3)continue;
+            for(let j=0;j<(f===6?1:w);j++){
+                const list=columns[(x+(f===4||f===5?j:0))*128+z+(f<2?j:0)];
+                if(!list)continue;
+                for(let k=0;k<list.length;k+=2){
+                    const strip=list[k],d=list[k+1];
+                    if(f!==6&&f!==strip.f)continue;
+                    const score=2*d+(f===6?1:0);
+                    const end=Math.min(strip.h,y+(f===6?1:h)-strip.y);
+                    for(let t=Math.max(0,y-strip.y);t<end;t++){
+                        if(score>=strip.scores[t])continue;
+                        strip.cells[t]=r;
+                        strip.scores[t]=score;
+                    }
+                }
+            }
+        }
+        let current=-1,fallback;
+        for(const {i,a,b,f,y,h,cells} of strips){
+            if(current!==i){current=i;fallback=rows[i];rows[i]=null}
+            let start=0;
+            for(let end=1;end<=h;end++){
+                const p=cells[start],n=cells[end];
+                if(end<h&&p?.[6]===n?.[6]&&p?.[7]===n?.[7])continue;
+                rows.push([a,y+start,b,f,1,end-start,p?palette[p[6]]:fallback[6],p?p[7]:fallback[7]]);
+                start=end;
+            }
+        }
+        let used=begin;
+        for(let i=begin;i<rows.length;i++)if(rows[i])rows[used++]=rows[i];
+        rows.length=used;
+    }
+    // The height grid keeps one outer skin. For tall glazed strips keep the
+    // actual panes, floors and partitions immediately behind them instead.
+    function interiorFaces(rows,detail,dx,dz,palette,materials,step){
+        const strips=new Map(),bounds=new Map();
+        const glazed=m=>{
+            const kind=materials[m]?.kind;
+            return kind==='glass'||kind==='pane'||kind==='space glass';
+        };
+        for(const [x,y,z,f,w,h,m] of rows){
+            if(f===2||f===3||f===6||!glazed(m))continue;
+            for(let i=0;i<w;i++){
+                const a=x-dx+(f<2?0:i),b=z-dz+(f<2?i:0),key=(a*128+b)*8+f;
+                const s=strips.get(key);
+                if(!s)strips.set(key,{a,b,f,low:y,high:y+h,total:h});
+                else{s.low=Math.min(s.low,y);s.high=Math.max(s.high,y+h);s.total+=h}
+            }
+        }
+        for(const {a,b,f,low,high,total} of strips.values()){
+            if(total<6)continue;
+            const dir=f%2?1:-1;
+            for(let d=-step;d<=5;d++){
+                const x=a+(f<2?dir*d:0),z=b+(f<2?0:dir*d);
+                if(x<0||x>=128||z<0||z>=128)continue;
+                const key=x*128+z,range=bounds.get(key);
+                if(!range)bounds.set(key,[low,high]);
+                else{range[0]=Math.min(range[0],low);range[1]=Math.max(range[1],high)}
+            }
+        }
+        if(!bounds.size)return [];
+        const result=[],replaced=new Map();
+        for(const [x,y,z,f,w,h,m,aux] of detail){
+            if(f===6)continue;
+            const floor=f===2||f===3;
+            for(let j=0;j<(floor?h:1);j++){
+                let start=-1;
+                for(let i=0;i<=w;i++){
+                    const a=x+(f<2?0:i),b=z+(f<2?i:j);
+                    const range=i<w&&bounds.get(a*128+b);
+                    if(range&&y>=range[0]&&y<range[1]){
+                        if(start<0)start=i;
+                        if(!floor&&glazed(palette[m]))replaced.set((a*128+b)*8+f,range);
+                    }else if(start>=0){
+                        result.push([dx+x+(f<2?0:start),y,dz+z+(f<2?start:j),f,i-start,floor?1:h,palette[m],aux]);
+                        start=-1;
+                    }
+                }
+            }
+        }
+        // Remove the projected skin only where the source contains a real
+        // glass face. Model-only panes may have no rectangular source face.
+        let used=0;
+        for(const r of rows){
+            const [x,y,z,f,w,h,m]=r;
+            if(f!==2&&f!==3&&f!==6&&glazed(m)){
+                let covered=true;
+                for(let i=0;i<w&&covered;i++){
+                    const a=x-dx+(f<2?0:i),b=z-dz+(f<2?i:0);
+                    const range=replaced.get((a*128+b)*8+f);
+                    covered=range&&y>=range[0]&&y+h<=range[1];
+                }
+                if(covered)continue;
+            }
+            rows[used++]=r;
+        }
+        rows.length=used;
+        return result;
     }
     function detailColumns(rows,regions,dx,dz,palette){
         const output=[];
@@ -1961,6 +2355,7 @@ function districtWorker(){
                 });
                 readPack=packReader(ask,catalog.compactMobile?3:8);
                 readPack.member=ask;
+                if(catalog.files?.parts)requestParts=keys=>ask({keys});
             }
             return;
         }
@@ -1978,7 +2373,11 @@ function districtWorker(){
                 for(const [x,z,depth] of tile.layered??[])if(depth>=step*12)regions.add((z>>4)*8+(x>>4));
                 for(const [x,z,gap] of tile.openSpans??[])if(gap>=(step===2?4:16))regions.add((z>>4)*8+(x>>4));
             }
+            // Preserve pre-clipped structure pages. A live repair can
+            // instead point 'structure' to the entire full-detail tile.
+            const project=autoGrid&&(!tile.files.structure||tile.files.structure===tile.files[1]||tile.fullStructure);
             let source,structure;
+            if(!tile.section){lastDetailURL=null;lastDetailRows=null}
             if(tile.section){
                 if(lastDetailURL!==tile.files[1]){
                     lastDetailURL=null;lastDetailRows=null;
@@ -1996,7 +2395,7 @@ function districtWorker(){
                 }
             }else if(step>1&&(!catalog.compactMobile||step>=4)){
                 const [center,detail]=await Promise.all([grid(tile,step),
-                    regions.size?decode(tile,tile.files.structure?'structure':1):null,
+                    regions.size&&!project?decode(tile,tile.files.structure?'structure':1):null,
                     ...neighbors.map(n=>grid(n,step))]);
                 structure=detail;
                 source=await decode(tile,step,center);
@@ -2005,7 +2404,7 @@ function districtWorker(){
             // facade side table, and reuse the row storage during placement.
             let rows=source;
             for(const r of rows){r[0]+=dx;r[2]+=dz;r[6]=tile.palette[r[6]]}
-            let rails=[];
+            let rails=[],backing;
             if(tile.rails && !(autoGrid&&step>=8)){
                 const placements=tile.rails.map(([x,y,z,m])=>[x+dx,y,z+dz,6,1,1,tile.palette[m],0]);
                 await loadMaterials(placements);
@@ -2039,9 +2438,16 @@ function districtWorker(){
                         for(let k=0;k<len;k++)lookup.set(x*4096+z+k*(alongZ?1:4096),sample);
                     }
                 }
-                if(regions.size)rows=rows.filter(r=>!regions.has(((r[2]-dz)>>4)*8+((r[0]-dx)>>4)));
-                stitch(rows,step,lookup,source.facades,dx,dz,tile.palette,tile);
-                if(regions.size){
+                const walls=regions.size&&project?await decode(tile,tile.files.structure?'structure':1):null;
+                const spans=walls?openings(walls,regions,step,dx,dz,tile.palette,tile):null;
+                if(regions.size&&!project)rows=rows.filter(r=>!regions.has(((r[2]-dz)>>4)*8+((r[0]-dx)>>4)));
+                const begin=rows.length;
+                stitch(rows,step,lookup,source.facades,dx,dz,tile.palette,tile,spans);
+                backing=walls;
+                if(walls)wallStrips(rows,begin,walls,dx,dz,tile.palette,step);
+                if(spans){
+                    for(const [k,r] of spans)if(lookup.get(k)?.[1]>=r[8])rows.push(r.slice(0,8));
+                }else if(regions.size){
                     const detail=detailColumns(structure??await decode(tile,tile.files.structure?'structure':1),regions,dx,dz,tile.palette);
                     const railIds=new Set((tile.rails??[]).map(r=>tile.palette[r[3]]));
                     for(const row of resolveSprites(detail,tile))if(!railIds.has(row[6]))rows.push(row);
@@ -2051,7 +2457,16 @@ function districtWorker(){
             let local=catalog;
             if(step>1&&catalog.files)local=await gridCatalog(merged);
             else await loadMaterials(merged);
-            const packed=packMesh(step===1||tile.layered?mergeSlabs(merged,local):merged,false,local,false,!catalog.compactMobile);
+            if(backing){
+                const inside=interiorFaces(merged,backing,dx,dz,tile.palette,local.materials,step);
+                if(inside.length){
+                    const extra=mergeGridFaces(inside);
+                    if(catalog.files)Object.assign(local.materials,(await gridCatalog(extra)).materials);
+                    else await loadMaterials(extra);
+                    for(const r of extra)merged.push(r);
+                }
+            }
+            const packed=packMesh(step===1||tile.layered?mergeSlabs(merged,local):merged,false,local,false,true);
             packed.rails=rails;self.postMessage(packed,[...(packed.rect?[packed.rect.buffer]:[]),...rails.map(r=>r.transforms.buffer),packed.all.buffer,packed.centers.buffer,...packed.groups.map(g=>g.offsets.buffer)]);
         }catch(error){self.postMessage({error:String(error)})}
         finally{if(catalog.compactMobile&&catalog.files)catalog.materials=[]}
@@ -2060,12 +2475,12 @@ function districtWorker(){
 // The persistent cache is optional. Both GPU programs and the original
 // tile inputs must agree before a mesh can be reused after a reload.
 // Bump meshFormat whenever the vertex layout or meshing semantics change.
-const meshLimit=128*1024*1024,meshFormat=step=>step===2?2:1;
+const meshLimit=128*1024*1024,meshFormat=step=>step===2||step===4?5:staticDigest?1:3;
 let meshWriter,meshKeys,meshReady,staticDigest;
 const sharedMeshes=new Set();
 let sharedTag,sharedBusy=false,lastSharedCheck=-Infinity;
 async function loadSharedMeshes(){
-    if((!data.regions&&!data.meshes)||compactMobile||!globalThis.crypto?.subtle||captureDate||
+    if((!data.regions&&!data.meshes)||compactMobile||captureDate||
        mapParams().get('meshCache')==='0'||mapParams().get('sharedMeshes')==='0')return;
     try{
         if(data.staticDemo){
@@ -2089,12 +2504,47 @@ async function loadSharedMeshes(){
     }catch{} // Optional. Ordinary meshing is always available.
 }
 let meshDB,meshCatalog,meshCatalogHash,meshPending=0;
-function meshDigest(value){
-    return crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))
-        .then(hash=>Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join(''));
+// Plain LAN HTTP lacks SubtleCrypto. Use the same SHA-256 content IDs as
+// the Java cache for non-secret mesh keys on those origins.
+function meshSHA256(bytes){
+    const init=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    const constants=[
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    const n=bytes.length,pad=new Uint8Array(Math.ceil((n+9)/64)*64),view=new DataView(pad.buffer);
+    pad.set(bytes);pad[n]=128;view.setUint32(pad.length-8,Math.floor(n/536870912));view.setUint32(pad.length-4,n*8);
+    const w=new Int32Array(64),ror=(x,r)=>(x>>>r)|(x<<(32-r));
+    for(let p=0;p<pad.length;p+=64){
+        let [a,b,c,d,e,f,g,h]=init;
+        for(let i=0;i<64;i++){
+            if(i<16)w[i]=view.getInt32(p+4*i);
+            else{
+                const u=w[i-15],v=w[i-2];
+                w[i]=w[i-16]+(ror(u,7)^ror(u,18)^(u>>>3))+w[i-7]+(ror(v,17)^ror(v,19)^(v>>>10));
+            }
+            const t=h+(ror(e,6)^ror(e,11)^ror(e,25))+((e&f)^(~e&g))+constants[i]+w[i];
+            const z=(ror(a,2)^ror(a,13)^ror(a,22))+((a&b)^(b&c)^(a&c));
+            h=g;g=f;f=e;e=(d+t)|0;d=c;c=b;b=a;a=(t+z)|0;
+        }
+        const state=[a,b,c,d,e,f,g,h];
+        for(let i=0;i<8;i++)init[i]=(init[i]+state[i])>>>0;
+    }
+    return init.map(x=>x.toString(16).padStart(8,'0')).join('');
+}
+async function meshDigest(value){
+    const data=new TextEncoder().encode(JSON.stringify(value));
+    if(!globalThis.crypto?.subtle)return meshSHA256(data);
+    const hash=await crypto.subtle.digest('SHA-256',data);
+    return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('');
 }
 function connectMeshes(done){
-    if(compactMobile||!(data.regions||data.staticDemo)||!globalThis.crypto?.subtle||
+    if(compactMobile||!(data.regions||data.staticDemo)||
        mapParams().get('meshCache')==='0')return done();
     try{
         const req=indexedDB.open('MaiMap-meshes',1);
@@ -2328,7 +2778,7 @@ function readMeshBuffer(key,member){
 let demandTimer;
 function hintGeometry(tiles,step,autoGrid){
     clearTimeout(demandTimer);
-    if(!data.regions||!globalThis.crypto?.subtle||captureDate||compactMobile||coverageStep||![1,2,4].includes(step)||
+    if(!data.regions||captureDate||compactMobile||coverageStep||![1,2,4].includes(step)||
        mapParams().get('sharedMeshes')==='0'||mapParams().get('meshCache')==='0')return;
     demandTimer=setTimeout(()=>{
         if(document.hidden||tiles!==wantedTiles)return;
@@ -2510,11 +2960,11 @@ function showDistrictTiles(){
     displayedTiles=new Set(mesh.parts.map(p=>p.tile));
     const stamp=performance.now();
     for(const part of mesh.parts){part.lastUsed=stamp;available.add(part.key)}
-    if(tileMeshes.size>mesh.parts.length&&tileBytes>(compactMobile?32:192)*1024*1024){
+    if(tileMeshes.size>mesh.parts.length&&(compactMobile||tileBytes>192*1024*1024)){
         for(const item of [...tileMeshes.values()].sort((a,b)=>a.lastUsed-b.lastUsed)){
             if(available.has(item.key))continue;
             releaseMesh(item);tileMeshes.delete(item.key);tileBytes-=item.bytes;
-            if(tileBytes<=(compactMobile?24:160)*1024*1024)break;
+            if(!compactMobile&&tileBytes<=160*1024*1024)break;
         }
     }
     if(previous.length!==mesh.parts.length||previous.some((p,i)=>p!==mesh.parts[i])){
@@ -2566,12 +3016,17 @@ async function loadDistrictTiles(scene,step){
             const worker=new Worker(url);
             const channel=data.packed?new MessageChannel():null;
             if(channel)channel.port1.onmessage=async({data:url,ports:[reply]})=>{
-                try{reply.postMessage(await (/#\d+$/.test(url)?readPack.member(url):readPack(url)))}
-                catch(error){reply.postMessage({error:String(error)})}
+                try{
+                    if(Array.isArray(url.keys)){
+                        reply.postMessage(await Promise.all(url.keys.map(k=>modelPart(k).catch(()=>null))));
+                        return;
+                    }
+                    reply.postMessage(await (/#\d+$/.test(url)?readPack.member(url):readPack(url)))
+                }catch(error){reply.postMessage({error:String(error)})}
                 finally{reply.close()}
             };
             worker.postMessage({port:channel?.port2,catalog:{materials:data.materials??[],images:{length:data.images.length},compactMobile,budget:(compactMobile?1.5:20)*1024*1024/count,
-                files:data.catalogFiles?{billboards:data.catalogFiles.billboards,pageSize:data.catalogFiles.pageSize,pages:data.catalogFiles.pages.map(name=>new URL(name,document.baseURI).href)}:null}},channel?[channel.port2]:[]);
+                files:data.catalogFiles?{parts:!!data.modelParts,grid:!!data.gridMaterials,billboards:data.catalogFiles.billboards,pageSize:data.catalogFiles.pageSize,pages:data.catalogFiles.pages.map(name=>new URL(name,document.baseURI).href)}:null}},channel?[channel.port2]:[]);
             districtWorkers.push(worker);
         }
         URL.revokeObjectURL(url);
@@ -2580,17 +3035,20 @@ async function loadDistrictTiles(scene,step){
     buildingTile=task;
     const inFlight=new Set();
     async function run(lane){
-        let region,worker;
+        let region,worker,detailFile;
         while(!task.cancelled){
             const missing=t=>!tileMeshes.has(t.key)&&!inFlight.has(t.key);
             // Finish a nearby region while its decoded neighbors are still hot.
             // Keep the display list in its original camera and transparency order.
             const candidate=t=>missing(t)&&!displayedTiles.has(t.tile);
-            const follow=test=>region!=null&&!moving&&step>1&&wantedTiles.find(t=>t.tile.regionId===region&&test(t));
+            const follow=test=>!moving&&(step>1?
+                region!=null&&wantedTiles.find(t=>t.tile.regionId===region&&test(t)):
+                detailFile&&wantedTiles.find(t=>t.tile.files[1]===detailFile&&test(t)));
             const next=(coverageStep&&(follow(candidate)||wantedTiles.find(candidate)))||follow(missing)||wantedTiles.find(missing);
             if(!next)return;
             const {tile,scene,key}=next;
             region=tile.regionId;
+            detailFile=tile.section&&typeof tile.files[1]==='string'?tile.files[1]:null;
             inFlight.add(key);
             try{
                 const files=t=>t.wide?{[step]:new URL(t.files[step],document.baseURI).href}:({structure:t.files.structure&&new URL(t.files.structure,document.baseURI).href,1:new URL(t.files[1],document.baseURI).href,[step]:new URL(t.files[Math.abs(step)],document.baseURI).href});
@@ -2615,7 +3073,7 @@ async function loadDistrictTiles(scene,step){
                         if(obsolete())continue;
                     }
                     const neighbors=adjacent.map(n=>({x:n.x,z:n.z,width:n.width,depth:n.depth,files:files(n)}));
-                    const inputs=[{...tile,files:files(tile)},...neighbors];
+                    const inputs=[{...tile,files:files(tile),fullStructure:!!tile.files.structure&&originalMember(tile.files.structure)===originalMember(tile.files[1])},...neighbors];
                     if((data.regions||data.staticDemo)&&!compactMobile&&step>1&&!tile.wide){
                         await Promise.all(inputs.map(async t=>{t.grid=(await sharedGrid(t.files[step])).buffer}));
                         if(obsolete())continue;
@@ -2631,12 +3089,12 @@ async function loadDistrictTiles(scene,step){
                 }
                 if(obsolete())continue;
                 const bytes=pack.table?pack.table.byteLength/(pack.halfTable?2:1)+pack.placements.byteLength+2*pack.blended.byteLength+pack.points.byteLength:(pack.rect?.byteLength??0)+pack.all.byteLength+3*pack.centers.byteLength+pack.groups.reduce((n,g)=>n+g.offsets.byteLength,0);
-                const part=pack.table?uploadOverview(pack):await uploadTile(pack,obsolete);
+                const part=pack.table?uploadOverview(pack):await uploadTile(pack,obsolete,task.catalog);
                 if(!part)continue;
                 if(obsolete()){releaseMesh(part);continue}
                 part.rails=uploadRails(pack.rails??[]);
                 if(fresh&&identifier)rememberMesh(identifier,pack);
-                Object.assign(part,{tile,key,bytes:bytes+part.rails.reduce((n,g)=>n+48*g.count,0),bounds:tileBounds(tile,scene)});
+                Object.assign(part,{tile,key,bytes:bytes-(part.shared??0)+part.rails.reduce((n,g)=>n+48*g.count,0),bounds:tileBounds(tile,scene)});
                 tileMeshes.set(key,part);tileBytes+=part.bytes;
                 if(!mesh?.parts?.length||performance.now()-lastTilePaint>=paintInterval())showDistrictTiles();
             }finally{task.pending.delete(worker);inFlight.delete(key)}
@@ -2659,7 +3117,7 @@ async function loadScene(keepCamera=false){
     const scene=data.scenes[+area.value];
     if(!keepCamera){
         active=scene;activeStep=0;coverageStep=0;
-        if(el('dimension-name'))el('dimension-name').textContent=scene.dimension?'Dimension '+scene.dimension:'Overworld';loadedKey='';
+        if(el('dimension-name'))el('dimension-name').textContent=scene.dimension?scene.name:'Overworld';loadedKey='';
         releaseMesh(mesh);mesh=null;
         reset();
         const query=mapParams();
@@ -2793,6 +3251,35 @@ function orbit(dx,dy,anchor){
 const pointers=new Map();
 // Reuse orbit picking, throttling synchronous GPU reads during pointer motion.
 let cursor=null,cursorTimer=0,lastPick=0,cursorLabel='';
+const biomePages=new Map();
+let biomeTimer,biomeRequest,biomePoint;
+function hoverBiome(x,y,z){
+    if(!canFollowSun)return;
+    const key=(x>>4)+'/'+(z>>4),page=biomePages.get(key);
+    biomePoint={x,y,z,key};
+    if(page&&page.expires>performance.now()){
+        const v=page.value;
+        const id=v.columns?.[(z&15)*16+(x&15)]??v[y>>4]?.[((y&15)>>2)*16+((z&15)>>2)*4+((x&15)>>2)];
+        if(id)cursorLabel+='   ·   '+id.split(':').pop().replace(/_/g,' ').replace(/\b[a-z]/g,c=>c.toUpperCase());
+        return;
+    }
+    if(biomeRequest===key)return;
+    clearTimeout(biomeTimer);
+    biomeTimer=setTimeout(async()=>{
+        if(!cursor||moving||biomePoint?.key!==key)return;
+        biomeRequest=key;
+        try{
+            const response=await fetch('biomes/'+key,{signal:AbortSignal.timeout(3000)});
+            if(!response.ok)return;
+            const value=await response.json();
+            if(biomePages.size>=64)biomePages.delete(biomePages.keys().next().value);
+            biomePages.set(key,{value,expires:performance.now()+60000});
+            if(cursor&&biomePoint?.key===key&&!moving){
+                hoverBiome(biomePoint.x,biomePoint.y,biomePoint.z);showCoords();
+            }
+        }catch{}finally{if(biomeRequest===key)biomeRequest=null}
+    },100);
+}
 function showCoords(){
     if(!active||!target)return;
     const coords=el('coords'),label=cursorLabel||'Center X '+Math.round(active.x+target[0])+'   /   Z '+Math.round(active.z+target[2]);
@@ -2805,12 +3292,14 @@ function queueCursor(){
         if(!cursor||!active||!mesh||moving||loadingKey||pointers.size||document.hidden)return;
         lastPick=performance.now();
         const hit=beginOrbit(null,...cursor,true);
+        biomePoint=null;
         cursorLabel='No terrain';
         if(hit){
             // Step just inside the face so a block's upper face gives its own Y.
             const [x,y,z]=hit.point,d=.005*Math.cos(pitch);
             const bx=Math.floor(active.x+x-d*Math.sin(az)),by=Math.floor(y-.005*Math.sin(pitch)),bz=Math.floor(active.z+z-d*Math.cos(az));
             cursorLabel=(activeStep===1&&!coverageStep?'Block ':'≈ ')+'X '+bx+'   Y '+by+'   Z '+bz;
+            hoverBiome(bx,by,bz);
         }
         showCoords();
     },Math.max(0,90+lastPick-performance.now()));
@@ -2842,7 +3331,7 @@ canvas.onpointermove=e=>{
     interact();
 };
 canvas.oncontextmenu=e=>e.preventDefault();canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(clamp(e.deltaY,-150,150)*.002))},{passive:false});
-el('plus').onclick=()=>zoom(.75);el('minus').onclick=()=>zoom(1/.75);el('reset').onclick=()=>{reset();syncCameraUrl();loadScene(true).catch(fail)};el('detail').onchange=()=>{coverageStep=0;loadScene(true).catch(fail)};
+el('plus').onclick=()=>zoom(.75);el('minus').onclick=()=>zoom(1/.75);el('detail').onchange=()=>{coverageStep=0;loadScene(true).catch(fail)};
 function setOrientation(angle,tilt){
     if(!active)return;
     az=angle;pitch=tilt;
@@ -2855,7 +3344,56 @@ el('render-chunk').hidden=location.protocol==='file:'||!data.scenes.some(s=>s.ti
 el('render-chunk').onclick=()=>{
     if(active&&window.maimapDistrict)window.maimapDistrict.open();
 };
-el('overview').onclick=()=>{reset(true);syncCameraUrl();loadScene(true).catch(fail)};
+const mapMenu=el('map-menu'),tools=el('map-tools');
+function closeTools(){
+    mapMenu.setAttribute('aria-expanded','false');
+    for(const panel of tools.querySelectorAll('details[open]'))panel.open=false;
+}
+mapMenu.onclick=()=>{
+    if(mapMenu.getAttribute('aria-expanded')==='true')closeTools();
+    else{el('places').open=false;mapMenu.setAttribute('aria-expanded','true')}
+};
+for(const panel of tools.querySelectorAll('details'))panel.ontoggle=()=>{
+    if(panel.open)for(const other of tools.querySelectorAll('details[open]'))if(other!==panel)other.open=false;
+};
+document.addEventListener('pointerdown',e=>{
+    if(!tools.contains(e.target)&&!mapMenu.contains(e.target))closeTools();
+});
+const heldKeys=new Set();
+let keyFrame=0,lastKeyTime=0;
+function moveKeys(now){
+    keyFrame=0;
+    if(!heldKeys.size||!active)return;
+    const dt=Math.min(50,now-lastKeyTime);lastKeyTime=now;
+    const down=(...keys)=>Number(keys.some(k=>heldKeys.has(k)));
+    const x=down('arrowleft','a')-down('arrowright','d');
+    const y=down('arrowup','w')-down('arrowdown','s');
+    const scale=canvas.clientHeight*dt*.00068/Math.max(1,Math.hypot(x,y));
+    if(x||y)pan(x*scale,y*scale);
+    const tilt=down('pageup')-down('pagedown');
+    if(tilt)pitch=clamp(pitch+tilt*dt*.00075,radians(12),radians(85));
+    interact();
+    keyFrame=requestAnimationFrame(moveKeys);
+}
+window.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){closeTools();heldKeys.clear();return}
+    if(!active||pointers.size||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.target.isContentEditable||
+       e.target.closest?.('input,textarea,select,[role="textbox"]'))return;
+    const k=e.key.toLowerCase();
+    if(['arrowup','arrowdown','arrowleft','arrowright','w','a','s','d','pageup','pagedown'].includes(k)){
+        if(!heldKeys.size){
+            lastKeyTime=performance.now()-24;
+            heldKeys.add(k);
+            if(!keyFrame)moveKeys(performance.now());
+        }else heldKeys.add(k);
+    }else if(['+','=','-','q','e','i'].includes(k)){
+        if(!e.repeat||'+=-'.includes(k))el(({'+':'plus','=':'plus','-':'minus',q:'left',e:'right',i:'iso'})[k]).click();
+    }else return;
+    e.preventDefault();
+});
+window.addEventListener('keyup',e=>heldKeys.delete(e.key.toLowerCase()));
+window.addEventListener('blur',()=>heldKeys.clear());
+window.addEventListener('focusin',()=>heldKeys.clear());
 let sunBearing=225,sunAltitude=49,sunVisible=true,serverClock=null,clockPoll,clockAnimation,clockGeneration=0;
 function setSun(bearing,altitude,visible){
     if(Math.abs(sunBearing-bearing)<.15&&Math.abs(sunAltitude-altitude)<.15&&sunVisible===visible)return;
@@ -2872,6 +3410,7 @@ function clockPhase(c,now){
     return c.angle+seconds*c.rate+c.correction*Math.min(1,seconds/30);
 }
 function displayServerSun(){
+    if(moving||pointers.size)return;
     const c=serverClock,now=performance.now();
     if(autoSun){
         const live=!!c&&now-c.received<=75000;
@@ -2884,14 +3423,16 @@ function displayServerSun(){
     }
     const angle=clockPhase(c,now)*Math.PI*2,altitude=Math.asin(Math.cos(angle))*180/Math.PI;
     const bearing=Math.sin(angle)<0?90:270;
-    setSun(bearing,altitude,c.sky&&altitude>0);
+    const visible=c.sky&&altitude>0;
+    if(visible!==sunVisible||bearing!==sunBearing||Math.abs(altitude-sunAltitude)>=.65)
+        setSun(bearing,altitude,visible);
     el('sun-bearing-value').textContent=bearing+'°';el('sun-alt-value').textContent=Math.round(altitude)+'°';
     el('sun-status').textContent=!c.sky?'Dimension has no skylight':altitude<=0?'Server sun below horizon':now-c.received>40000?'Coasting on last server sample':'Following server sun';
 }
 async function syncServerClock(generation){
     const dimension=active?.dimension??0,started=performance.now();
     try{
-        const res=await fetch('/clock.json?dimension='+dimension,{cache:'no-store',signal:AbortSignal.timeout(5000)});
+        const res=await fetch('clock.json?dimension='+dimension,{cache:'no-store',signal:AbortSignal.timeout(5000)});
         if(!res.ok)return;
         const s=await res.json(),now=performance.now();
         if(clockGeneration!==generation||dimension!==(active?.dimension??0))return;
@@ -3093,7 +3634,7 @@ async function pollPlayers(){
     if(playerPollBusy||document.hidden||!active?.tiles)return;
     playerPollBusy=true;
     try{
-        const response=await fetch('/players.json',{cache:'no-store'});
+        const response=await fetch('players.json',{cache:'no-store'});
         if(!response.ok)throw Error('Player feed unavailable');
         const sample=await response.json(),panel=el('players-panel');
         if(sample.enabled===false){panel.hidden=true;return}
@@ -3129,7 +3670,14 @@ async function checkLiveTiles(){
         const {revision}=await res.json();
         if(!revision||revision===liveRevision||!/^live-[0-9a-f]{64}\.json\.gz$/.test(revision))return;
         const patch=JSON.parse(new TextDecoder().decode(await catalogBuffer(revision)));
-        const known=active.savedOnly && new Set(allTiles(active).map(t=>t.x+','+t.z));
+        // Validate partial patches against their own bins. Opening every
+        // bin for a single edit retains the entire world index on phones.
+        const bins=liveBins.get(active);
+        if(bins)for(const t of Object.values(patch.tiles)){
+            const bin=bins.get(Math.floor(t.x/512)+','+Math.floor(t.z/512));
+            if(bin&&!bin.tiles)openBin(active,bin);
+        }
+        const known=active.savedOnly&&new Set((patch.complete?allTiles(active):active.tiles).map(t=>t.x+','+t.z));
         const old=data.catalogFiles,next=data.regions&&patch.catalogFiles?batchCatalog(patch.catalogFiles):patch.catalogFiles;
         const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
         // Model indices are append-only. Workers can reopen changed model pages
@@ -3146,12 +3694,6 @@ async function checkLiveTiles(){
             if(!buildingTile)for(const worker of districtWorkers.splice(0))worker.terminate();
         }
         const changed=[];
-        // A patch can precede the first visit to its region.
-        const bins=liveBins.get(active);
-        if(bins)for(const t of Object.values(patch.tiles)){
-            const bin=bins.get(Math.floor(t.x/512)+','+Math.floor(t.z/512));
-            if(bin&&!bin.tiles)openBin(active,bin);
-        }
         for(const t of active.tiles){
             const update=patch.tiles[t.x+','+t.z];
             if(!update||t.liveVersion===update.liveVersion)continue;
@@ -3183,16 +3725,33 @@ function gotoCapture(date,playing){
     if(playing)url.searchParams.set('play','1');else url.searchParams.delete('play');
     location.assign(url);
 }
+async function dimensionMenu(){
+    const menu=el('dimension');
+    if(!menu||data.staticDemo||data.seedMode||!/^https?:$/.test(location.protocol))return;
+    try{
+        const reply=await fetch('/dimensions.json',{cache:'no-store'});
+        if(!reply.ok)return;
+        const maps=await reply.json();
+        if(!Array.isArray(maps)||document.activeElement===menu)return;
+        menu.replaceChildren();
+        for(const m of maps){
+            if(!/^\/(?:d\/[a-z0-9_-]+\/)?$/.test(m.url))continue;
+            menu.add(new Option(m.name,m.url,false,m.url===location.pathname.replace(/index\.html$/,'')));
+        }
+        menu.hidden=menu.length<2;el('dimension-name').hidden=!menu.hidden;
+        menu.onchange=()=>location.assign(menu.value);
+    }catch(e){/* A standalone export does not have a map directory. */}
+}
 async function setupTimeline(){
     if(data.staticDemo||data.seedMode||!/^https?:$/.test(location.protocol)||location.pathname.includes('/snapshots/'))return;
     if(captureDate){
         if(!/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/.test(captureDate))throw Error('Invalid snapshot date');
-        const response=await fetch('/timeline/'+captureDate+'?packed=1');
+        const response=await fetch('timeline/'+captureDate+'?packed=1');
         if(!response.ok)throw Error('Snapshot unavailable: '+captureDate);
         data=await response.json();el('render-chunk').hidden=true;
     }
     try{
-        const response=await fetch('/timeline.json',{cache:'no-store'});if(!response.ok)return;
+        const response=await fetch('timeline.json',{cache:'no-store'});if(!response.ok)return;
         captureDates=await response.json();if(!captureDates.length)return;
         const menu=el('capture-date'),button=el('play-captures');
         for(const date of [...captureDates].reverse())menu.add(new Option(date.slice(0,10)+' '+date.slice(11,19).replaceAll('-',':')+' UTC',date));
@@ -3214,9 +3773,13 @@ function advanceTimeline(){
 }
 async function init(){
     const timeline=setupTimeline();
+    if(!data.staticDemo&&!data.seedMode){
+        dimensionMenu();
+        setInterval(()=>{if(!document.hidden)dimensionMenu()},30000);
+    }
     if(captureDate)await timeline;
     if(!gl)throw Error('This viewer needs WebGL 2. Enable hardware acceleration or open it in a WebGL-capable browser.');
-    const prog=terrainProgram=program();uniforms=Object.fromEntries(['camera','sun','oldSun','shadowMix','shadowPass','pickPass','shadows','atlasGrid','useTemplates','pointPixels','railPass'].map(n=>[n,gl.getUniformLocation(prog,n)]));
+    const prog=terrainProgram=program();uniforms=Object.fromEntries(['camera','sun','oldSun','shadowMix','shadowStrength','shadowPass','pickPass','shadows','atlasGrid','useTemplates','pointPixels','railPass'].map(n=>[n,gl.getUniformLocation(prog,n)]));
     gl.uniform1i(gl.getUniformLocation(prog,'atlas'),0);gl.uniform1i(gl.getUniformLocation(prog,'depth'),1);gl.uniform1i(gl.getUniformLocation(prog,'oldDepth'),2);gl.uniform1i(gl.getUniformLocation(prog,'templates'),3);
     if(data.regions){
         prepareRegions();
@@ -3224,7 +3787,7 @@ async function init(){
         // A blocked database must never prevent the map from opening.
         meshReady=Promise.race([Promise.all([new Promise(connectMeshes),sharedReady]),new Promise(ok=>setTimeout(ok,80))]);
     }
-    if(data.staticDemo&&data.packed&&!compactMobile&&globalThis.crypto?.subtle&&mapParams().get('meshCache')!=='0'){
+    if(data.staticDemo&&data.packed&&!compactMobile&&mapParams().get('meshCache')!=='0'){
         // Snapshot the exact exported inputs before restoring palettes. Packed
         // asset names include their content hashes. Static sites have no API.
         staticDigest=meshDigest([data.catalogFiles,data.scenes,data.palettesGzip]);

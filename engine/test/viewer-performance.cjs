@@ -57,3 +57,29 @@ for(const rectangles of [true,false]){
         assert.equal(native({[key]:key==='ctm'?0:{}},[0,1,256],rectangles).groups.length,3);
 }
 console.log('Native model grouping and mask checks passed');
+// The skin alone lets the street show through a tower. Even when CTM
+// splits the facade into two-block runs, retain the real glazing and
+// floor behind it. Never bridge an empty span with an invented floor.
+const interiors=extract('interiorFaces','    ');
+for(const step of [2,4])for(const f of [0,1,4,5]){
+    const dir=f%2?1:-1,dx=-128,dz=1024;
+    const wall=[dx+20,100,dz+20,f,1,2,23,0];
+    const rows=[0,2,4,6].map(v=>[wall[0],100+v,wall[2],f,1,2,23,v]);
+    const a=20+(f<2?dir*3:0),b=20+(f<2?0:dir*3);
+    const faces=[[20,100,20,f,1,8,0,9],[a,104,b,2,1,1,1,0],
+        [a,40,b,2,1,1,1,0],[80,104,80,2,1,1,1,0],[a,102,b,6,1,1,1,0]];
+    const mats={23:{kind:'glass'},41:{kind:'cube'}};
+    assert.deepEqual(interiors(rows,faces,dx,dz,palette,mats,step),
+        [[20+dx,100,20+dz,f,1,8,23,9],[a+dx,104,b+dz,2,1,1,41,0]]);
+    assert.equal(rows.length,0);
+    assert.deepEqual(interiors([[...wall.slice(0,5),12,41,0]],faces,dx,dz,palette,mats,step),[]);
+}
+function capture(q){
+    const model={kind:'captured',faces:Array(6).fill(0),variants:{0:Array(4).fill(q)}};
+    return packMesh([0,3].map(x=>[x,1,1,6,1,1,0,0]),false,{images:[0],materials:[model]},false,true);
+}
+const repeated=capture([...face,false]);
+assert.deepEqual(repeated.groups.map(g=>[g.modelKey,g.copies,g.count]),[[0,2,16]]);
+assert.equal(capture([...face,true]).groups.length,0);
+assert.equal(capture([2,0,face[2].map(([x,y,z])=>[x+.1,y,z]),face[3],false]).groups.length,0);
+console.log('Glazed interiors and captured instances passed');

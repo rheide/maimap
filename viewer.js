@@ -494,7 +494,7 @@ function flushParts(){
         },error=>batch.forEach(r=>r.reject(error)));
     }
 }
-const terrainPacks=packReader(fetchPack,compactMobile?12:512,compactMobile?0:32*1024*1024);
+const terrainPacks=packReader(fetchPack,compactMobile?12:512,(compactMobile?4:32)*1024*1024);
 const modelPacks=packReader(fetchPack,256,(data.modelParts?32:64)*1024*1024);
 const readPack=url=>(!compactMobile&&url.includes('batch/mesh1/')?modelPacks:terrainPacks)(url);
 readPack.member=async url=>{
@@ -737,10 +737,16 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
             if(!faces)continue;
             let transparent=0;
             for(const q of faces)if(q[4]||q[7])transparent++;
-            count=[4*(faces.length-transparent),4*transparent];
+            // Only instance opaque, block-sized captures with explicit UVs.
+            // Keep translucent ordering and camera-facing sprites untouched.
+            const eligible=compact&&model.kind==='captured'&&!transparent&&faces.length>=4&&
+                faces.every(q=>q[3]&&q[2].every(p=>p.every(v=>v>=-1&&v<=2&&Math.fround(v)===v)));
+            count=[4*(faces.length-transparent),4*transparent,eligible,0];
             counts.set(code,count);
         }
-        solid+=count[0];blend+=count[1];
+        count[3]++;
+        if(!count[2]||count[3]===1)solid+=count[0];
+        blend+=count[1];
     }
     const initial=compact&&rectangles?(placements?Math.min(8192,rows.length*4):0):Math.min(65536,Math.max(256,rows.length*4));
     const opaque=new Vertices(template?16:solid?solid+Math.min(8192,rows.length):initial);
@@ -809,6 +815,25 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
         opaque.length=end*13;
         return true;
     }
+    function emitCapture(faces,x,y,z){
+        if(m.packedColors&&!m.decodedColors)m.decodedColors=Uint8Array.from(atob(m.packedColors),c=>c.charCodeAt(0));
+        let offset=0;
+        for(const [side,tex,points,uv,translucent,tint,sourceLight,billboard] of faces){
+            if(billboard){
+                const [center,offsets]=billboard,world=[x+center[0],y+center[1],z+center[2]];
+                centers.push(...world);
+                for(let j=0;j<4;j++){
+                    const light=m.decodedColors,a=light?light[offset+j*4+3]/255:1;
+                    transparent.vertex(...world,...uv[j],tex,sourceLight?.[j]??tint??[1,1,1],-3,.999*a,
+                        Math.round(offsets[j][0]*1024),32768+Math.round(offsets[j][1]*1024),light,offset+j*4);
+                }
+                offset+=16;continue;
+            }
+            faceTextures??=[];faceTextures[side]=tex<0?catalog.images.length:tex;
+            quad(points,side,uv,translucent?(m.kind==='captured'?.999:.93):1,tint,sourceLight,x,y,z,1,1,1,m.decodedColors,offset);
+            offset+=16;
+        }
+    }
     const ranges=[];
     for(const batch of buckets.values()){
         const start=opaque.length/13,firstRect=rect?rect.length/13:0;
@@ -819,24 +844,14 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
         mat=material;aux=extra;m=catalog.materials[mat];faceTextures=null;
         if(f===6&&(m.variants||m.geometryRef!==undefined)&&(m.kind==='space glass'||m.kind==='captured')){
             const variants=m.variants??catalog.materials[m.geometryRef].variants;
-            if(compact&&m.kind==='captured'&&variants[aux].length>=4&&repeatOpaque(variants[aux],x,y,z))continue;
-            if(m.packedColors&&!m.decodedColors)m.decodedColors=Uint8Array.from(atob(m.packedColors),c=>c.charCodeAt(0));
-            let offset=0;
-            for(const [side,tex,points,uv,translucent,tint,sourceLight,billboard] of variants[aux]){
-                if(billboard){
-                    const [center,offsets]=billboard,world=[x+center[0],y+center[1],z+center[2]];
-                    centers.push(...world);
-                    for(let j=0;j<4;j++){
-                        const light=m.decodedColors,a=light?light[offset+j*4+3]/255:1;
-                        transparent.vertex(...world,...uv[j],tex,sourceLight?.[j]??tint??[1,1,1],-3,.999*a,
-                            Math.round(offsets[j][0]*1024),32768+Math.round(offsets[j][1]*1024),light,offset+j*4);
-                    }
-                    offset+=16;continue;
-                }
-                faceTextures??=[];faceTextures[side]=tex<0?catalog.images.length:tex;
-                quad(points,side,uv,translucent?(m.kind==='captured'?.999:.93):1,tint,sourceLight,x,y,z,1,1,1,m.decodedColors,offset);
-                offset+=16;
+            const id=mat*65536+aux,entry=counts.get(id);
+            if(entry?.[2]&&entry[3]>1){
+                if(!instances.has(id))instances.set(id,[]);
+                instances.get(id).push(x,y,z);
+                continue;
             }
+            if(compact&&m.kind==='captured'&&variants[aux].length>=4&&repeatOpaque(variants[aux],x,y,z))continue;
+            emitCapture(variants[aux],x,y,z);
             continue;
         }
         if(m.kind==='native'&&f===6){
@@ -908,14 +923,20 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
     let capacity=countOpaque;
     for(const key of instances.keys()){
         const model=catalog.materials[Math.floor(key/65536)];
+        if(model.kind==='captured'){capacity+=counts.get(key)[0];continue}
         capacity+=4*model.quads.length;
         if(model.parts)for(const [f,on,quads] of model.parts)if(!!((key%65536)&(1<<f))===on)capacity+=4*quads.length;
     }
     if(capacity*stride>opaque.bytes.length)opaque.allocate(capacity);
     for(const [key,offsets] of instances){
         mat=Math.floor(key/65536);aux=key%65536;m=catalog.materials[mat];const start=opaque.length/13;
-        const selected=[m.quads,...(m.parts||[]).filter(([f,on])=>!!(aux&(1<<f))===on).map(p=>p[2])];
-        for(const set of selected)for(const [side,tex,points,uv] of set){faceTextures=[];faceTextures[side]=tex;quad(points,side,uv)}
+        if(m.kind==='captured'){
+            faceTextures=null;
+            emitCapture((m.variants??catalog.materials[m.geometryRef].variants)[aux],0,0,0);
+        }else{
+            const selected=[m.quads,...(m.parts||[]).filter(([f,on])=>!!(aux&(1<<f))===on).map(p=>p[2])];
+            for(const set of selected)for(const [side,tex,points,uv] of set){faceTextures=[];faceTextures[side]=tex;quad(points,side,uv)}
+        }
         // Instances arrive in spatial bucket order. Keep contiguous runs for frustum culling.
         const runs=[];
         for(let first=0;first<offsets.length;){
@@ -927,7 +948,7 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
             runs.push({start:first/3,count:(end-first)/3,center:[bx*24+12,(low+high+1)/2,bz*24+12],
                 radius:[14,(high-low+1)/2+2,14]});first=end;
         }
-        groups.push({start,count:opaque.length/13-start,offsets:new Float32Array(offsets),copies:offsets.length/3,runs});
+        groups.push({modelKey:key,start,count:opaque.length/13-start,offsets:new Float32Array(offsets),copies:offsets.length/3,runs});
     }
     const solids=opaque.used(),blends=transparent.used();
     let bytes;
@@ -954,16 +975,36 @@ async function reserveUpload(size,obsolete){
         await uploadFrame;
     }
 }
-async function uploadTile(pack,obsolete){
+// Immutable catalog IDs include state, texture, lighting and variant.
+// Keep a model resident only while one or more tiles reference it.
+const modelPools=new WeakMap();
+async function uploadTile(pack,obsolete,catalog){
+    let pool;
+    if(catalog&&pack.compact&&pack.groups.length&&pack.groups.every(g=>Number.isSafeInteger(g.modelKey))){
+        pool=modelPools.get(catalog);
+        if(!pool)modelPools.set(catalog,pool=new Map());
+    }
     if(moving){
         await reserveUpload((pack.rect?.byteLength??0)+Math.min(pack.all.byteLength,1048576),obsolete);
         if(obsolete())return null;
     }
-    const gpu=gl.createBuffer(),bytes=new Uint8Array(pack.all.buffer,pack.all.byteOffset,pack.all.byteLength);
+    // Cached meshes are self-contained. Upload only the terrain and sorted
+    // transparent faces here. Shared model vertices stay in their own buffers.
+    let bytes=new Uint8Array(pack.all.buffer,pack.all.byteOffset,pack.all.byteLength);
+    if(pool){
+        const first=pack.countOpaque*32,last=pack.transparentStart*32;
+        if(last===bytes.length)bytes=bytes.subarray(0,first);
+        else{
+            const terrain=new Uint8Array(first+bytes.length-last);
+            terrain.set(bytes.subarray(0,first));terrain.set(bytes.subarray(last),first);
+            bytes=terrain;
+        }
+    }
+    const gpu=gl.createBuffer();
     try{
         if(bytes.length<=(moving?1:4)*1024*1024){
             gl.bindBuffer(gl.ARRAY_BUFFER,gpu);gl.bufferData(gl.ARRAY_BUFFER,bytes,gl.STATIC_DRAW);
-            return uploadMesh(pack,gpu);
+            return uploadMesh(pack,gpu,pool);
         }
         gl.bindBuffer(gl.ARRAY_BUFFER,gpu);gl.bufferData(gl.ARRAY_BUFFER,bytes.length,gl.STATIC_DRAW);
         for(let offset=0;offset<bytes.length;){
@@ -976,7 +1017,7 @@ async function uploadTile(pack,obsolete){
                 else await new Promise(resolve=>setTimeout(resolve,0));
             }
         }
-        return uploadMesh(pack,gpu);
+        return uploadMesh(pack,gpu,pool);
     }catch(error){gl.deleteBuffer(gpu);throw error}
 }
 let quadElements,quadCapacity=0;
@@ -1023,14 +1064,7 @@ function uploadRectangles(rect,rectRanges){
     rectangleOffset(0);
     return {rectBuffer,rectVao,rectRanges,rectFirst:0,rectCount:rect.length/32};
 }
-function uploadMesh({rect,rectRanges,groups,all,compact,centers,ranges,countOpaque,transparentStart},readyBuffer){
-    const gpuGroups=groups.map(({offsets,...group})=>{
-        group.buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,group.buf);
-        gl.bufferData(gl.ARRAY_BUFFER,offsets,gl.STATIC_DRAW);return group;
-    });
-    const vao=gl.createVertexArray();gl.bindVertexArray(vao);reserveQuadElements(Math.max(1,transparentStart/4));
-    const vbo=readyBuffer??gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
-    if(!readyBuffer)gl.bufferData(gl.ARRAY_BUFFER,all,gl.STATIC_DRAW);
+function vertexLayout(compact){
     const layout=compact?[[0,3,gl.FLOAT,0],[1,2,gl.FLOAT,12],[2,1,gl.UNSIGNED_SHORT,20],
         [3,3,gl.UNSIGNED_BYTE,22,true],[4,1,gl.BYTE,25],[5,1,gl.UNSIGNED_SHORT,26,true],[6,1,gl.SHORT,28]]
         :[[0,3,gl.FLOAT,0],[1,2,gl.FLOAT,12],[2,1,gl.FLOAT,20],[3,3,gl.FLOAT,24],[4,1,gl.FLOAT,36],[5,1,gl.FLOAT,40],[6,2,gl.FLOAT,44]];
@@ -1040,7 +1074,44 @@ function uploadMesh({rect,rectRanges,groups,all,compact,centers,ranges,countOpaq
     if(compact){
         gl.enableVertexAttribArray(9);gl.vertexAttribPointer(9,1,gl.UNSIGNED_SHORT,false,32,30);
     }
-    return {...uploadRectangles(rect,rectRanges),vao,vbo,ranges,opaque:countOpaque,transparentStart,groups:gpuGroups,centers,ebo:gl.createBuffer(),sunDirty:true};
+}
+function uploadMesh({rect,rectRanges,groups,all,compact,centers,ranges,countOpaque,transparentStart},readyBuffer,pool){
+    const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+    const maxVertices=pool?groups.reduce((max,g)=>Math.max(max,g.count),countOpaque):transparentStart;
+    reserveQuadElements(Math.max(1,maxVertices/4));
+    const vbo=readyBuffer??gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+    if(!readyBuffer)gl.bufferData(gl.ARRAY_BUFFER,all,gl.STATIC_DRAW);
+    vertexLayout(compact);
+    let positions=null,cursor=0;
+    if(groups.length){
+        positions=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,positions);
+        const values=new Float32Array(groups.reduce((n,g)=>n+g.offsets.length,0));
+        for(const g of groups){values.set(g.offsets,cursor);cursor+=g.offsets.length}
+        gl.bufferData(gl.ARRAY_BUFFER,values,gl.STATIC_DRAW);
+        cursor=0;
+    }
+    const gpuGroups=groups.map(({offsets,...group})=>{
+        group.firstByte=cursor;cursor+=offsets.byteLength;
+        if(pool){
+            const key=group.modelKey;
+            let model=pool.get(key);
+            if(!model){
+                model={vao:gl.createVertexArray(),vbo:gl.createBuffer(),refs:0,bytes:group.count*32};
+                gl.bindVertexArray(model.vao);gl.bindBuffer(gl.ARRAY_BUFFER,model.vbo);
+                gl.bufferData(gl.ARRAY_BUFFER,all.subarray(group.start*32,(group.start+group.count)*32),gl.STATIC_DRAW);
+                vertexLayout(true);
+                gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,quadElements);
+                gl.enableVertexAttribArray(7);gl.vertexAttribDivisor(7,1);
+                tileBytes+=model.bytes;
+                pool.set(key,model);
+            }
+            model.refs++;group.model=model;group.start=0;
+        }
+        return group;
+    });
+    const shared=pool?(transparentStart-countOpaque)*32:0;
+    return {...uploadRectangles(rect,rectRanges),vao,vbo,ranges,opaque:countOpaque,transparentStart:pool?countOpaque:transparentStart,
+        positions,pool,shared,groups:gpuGroups,centers,ebo:gl.createBuffer(),sunDirty:true};
 }
 function inView(range,projection){
     for(let axis=0;axis<3;axis++){
@@ -1117,16 +1188,20 @@ function drawSolid(mesh,projection){
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,quadElements);
     gl.disableVertexAttribArray(7);gl.vertexAttrib3f(7,0,0,0);if(!projection)gl.drawElements(gl.TRIANGLES,mesh.opaque/4*6,gl.UNSIGNED_INT,0);
     else visibleRuns(mesh.ranges,projection,(first,count)=>gl.drawElements(gl.TRIANGLES,count/4*6,gl.UNSIGNED_INT,first*6));
+    if(!mesh.positions)return;
+    gl.bindBuffer(gl.ARRAY_BUFFER,mesh.positions);
+    if(!mesh.pool){gl.enableVertexAttribArray(7);gl.vertexAttribDivisor(7,1)}
     for(const g of mesh.groups){
-        gl.bindBuffer(gl.ARRAY_BUFFER,g.buf);gl.enableVertexAttribArray(7);
-        gl.vertexAttribDivisor(7,1);
         const draw=(first,count)=>{
-            gl.vertexAttribPointer(7,3,gl.FLOAT,false,0,first*12);
+            if(g.model){gl.bindVertexArray(g.model.vao);g.model.positions=mesh.positions}
+            gl.vertexAttribPointer(7,3,gl.FLOAT,false,0,g.firstByte+first*12);
             gl.drawElementsInstanced(gl.TRIANGLES,g.count/4*6,gl.UNSIGNED_INT,g.start*6,count);
         };
         if(projection)visibleRuns(g.runs,projection,draw);else draw(0,g.copies);
     }
-    gl.vertexAttribDivisor(7,0);gl.disableVertexAttribArray(7);gl.vertexAttrib3f(7,0,0,0);
+    if(mesh.pool)gl.bindVertexArray(mesh.vao);
+    else{gl.vertexAttribDivisor(7,0);gl.disableVertexAttribArray(7)}
+    gl.vertexAttrib3f(7,0,0,0);
 }
 let moving=false, settleTimer;
 let motionScale=1, samplingMotion=false, slowFrames=0, lastTileSelection=0;
@@ -1150,7 +1225,18 @@ function releaseMesh(mesh){
     for(const rail of mesh.rails??[])gl.deleteBuffer(rail.buffer);
     if(mesh.rectVao){gl.deleteVertexArray(mesh.rectVao);gl.deleteBuffer(mesh.rectBuffer)}
     gl.deleteVertexArray(mesh.vao);gl.deleteBuffer(mesh.vbo);gl.deleteBuffer(mesh.ebo);
-    mesh.groups.forEach(g=>gl.deleteBuffer(g.buf));
+    if(mesh.pool)for(const {model,modelKey} of mesh.groups){
+        if(--model.refs===0){
+            gl.deleteVertexArray(model.vao);gl.deleteBuffer(model.vbo);
+            mesh.pool.delete(modelKey);tileBytes-=model.bytes;
+        }else if(model.positions===mesh.positions){
+            // VAOs keep deleted buffers alive until their bindings change.
+            gl.bindVertexArray(model.vao);gl.bindBuffer(gl.ARRAY_BUFFER,model.vbo);
+            gl.vertexAttribPointer(7,3,gl.FLOAT,false,0,0);model.positions=null;
+        }
+    }
+    if(mesh.positions)gl.deleteBuffer(mesh.positions);
+    gl.bindVertexArray(null);
 }
 // HTMLPreview treats the entire query string as the source file URL.
 function usesPreviewFragment(url){
@@ -1463,7 +1549,7 @@ function reset(fit=false){
     target=[home?home[0]-active.x:active.size/2,active.tiles?active.height:(active.ymax+active.ymin)/2,
         home?home[1]-active.z:active.size/2];
     requestDraw();
-    el('overview').hidden=!active.tiles;
+
 }
 let activeStep=0,coverageStep=0;
 function desiredStep(){
@@ -1969,6 +2055,73 @@ function districtWorker(){
         for(let i=begin;i<rows.length;i++)if(rows[i])rows[used++]=rows[i];
         rows.length=used;
     }
+    // The height grid keeps one outer skin. For tall glazed strips keep the
+    // actual panes, floors and partitions immediately behind them instead.
+    function interiorFaces(rows,detail,dx,dz,palette,materials,step){
+        const strips=new Map(),bounds=new Map();
+        const glazed=m=>{
+            const kind=materials[m]?.kind;
+            return kind==='glass'||kind==='pane'||kind==='space glass';
+        };
+        for(const [x,y,z,f,w,h,m] of rows){
+            if(f===2||f===3||f===6||!glazed(m))continue;
+            for(let i=0;i<w;i++){
+                const a=x-dx+(f<2?0:i),b=z-dz+(f<2?i:0),key=(a*128+b)*8+f;
+                const s=strips.get(key);
+                if(!s)strips.set(key,{a,b,f,low:y,high:y+h,total:h});
+                else{s.low=Math.min(s.low,y);s.high=Math.max(s.high,y+h);s.total+=h}
+            }
+        }
+        for(const {a,b,f,low,high,total} of strips.values()){
+            if(total<6)continue;
+            const dir=f%2?1:-1;
+            for(let d=-step;d<=5;d++){
+                const x=a+(f<2?dir*d:0),z=b+(f<2?0:dir*d);
+                if(x<0||x>=128||z<0||z>=128)continue;
+                const key=x*128+z,range=bounds.get(key);
+                if(!range)bounds.set(key,[low,high]);
+                else{range[0]=Math.min(range[0],low);range[1]=Math.max(range[1],high)}
+            }
+        }
+        if(!bounds.size)return [];
+        const result=[],replaced=new Map();
+        for(const [x,y,z,f,w,h,m,aux] of detail){
+            if(f===6)continue;
+            const floor=f===2||f===3;
+            for(let j=0;j<(floor?h:1);j++){
+                let start=-1;
+                for(let i=0;i<=w;i++){
+                    const a=x+(f<2?0:i),b=z+(f<2?i:j);
+                    const range=i<w&&bounds.get(a*128+b);
+                    if(range&&y>=range[0]&&y<range[1]){
+                        if(start<0)start=i;
+                        if(!floor&&glazed(palette[m]))replaced.set((a*128+b)*8+f,range);
+                    }else if(start>=0){
+                        result.push([dx+x+(f<2?0:start),y,dz+z+(f<2?start:j),f,i-start,floor?1:h,palette[m],aux]);
+                        start=-1;
+                    }
+                }
+            }
+        }
+        // Remove the projected skin only where the source contains a real
+        // glass face. Model-only panes may have no rectangular source face.
+        let used=0;
+        for(const r of rows){
+            const [x,y,z,f,w,h,m]=r;
+            if(f!==2&&f!==3&&f!==6&&glazed(m)){
+                let covered=true;
+                for(let i=0;i<w&&covered;i++){
+                    const a=x-dx+(f<2?0:i),b=z-dz+(f<2?i:0);
+                    const range=replaced.get((a*128+b)*8+f);
+                    covered=range&&y>=range[0]&&y+h<=range[1];
+                }
+                if(covered)continue;
+            }
+            rows[used++]=r;
+        }
+        rows.length=used;
+        return result;
+    }
     function detailColumns(rows,regions,dx,dz,palette){
         const output=[];
         for(const [x,y,z,f,w,h,m,a] of rows){
@@ -2150,6 +2303,7 @@ function districtWorker(){
             // instead point 'structure' to the entire full-detail tile.
             const project=autoGrid&&(!tile.files.structure||tile.files.structure===tile.files[1]||tile.fullStructure);
             let source,structure;
+            if(!tile.section){lastDetailURL=null;lastDetailRows=null}
             if(tile.section){
                 if(lastDetailURL!==tile.files[1]){
                     lastDetailURL=null;lastDetailRows=null;
@@ -2176,7 +2330,7 @@ function districtWorker(){
             // facade side table, and reuse the row storage during placement.
             let rows=source;
             for(const r of rows){r[0]+=dx;r[2]+=dz;r[6]=tile.palette[r[6]]}
-            let rails=[];
+            let rails=[],backing;
             if(tile.rails && !(autoGrid&&step>=8)){
                 const placements=tile.rails.map(([x,y,z,m])=>[x+dx,y,z+dz,6,1,1,tile.palette[m],0]);
                 await loadMaterials(placements);
@@ -2215,6 +2369,7 @@ function districtWorker(){
                 if(regions.size&&!project)rows=rows.filter(r=>!regions.has(((r[2]-dz)>>4)*8+((r[0]-dx)>>4)));
                 const begin=rows.length;
                 stitch(rows,step,lookup,source.facades,dx,dz,tile.palette,tile,spans);
+                backing=walls;
                 if(walls)wallStrips(rows,begin,walls,dx,dz,tile.palette,step);
                 if(spans){
                     for(const [k,r] of spans)if(lookup.get(k)?.[1]>=r[8])rows.push(r.slice(0,8));
@@ -2228,7 +2383,16 @@ function districtWorker(){
             let local=catalog;
             if(step>1&&catalog.files)local=await gridCatalog(merged);
             else await loadMaterials(merged);
-            const packed=packMesh(step===1||tile.layered?mergeSlabs(merged,local):merged,false,local,false,!catalog.compactMobile);
+            if(backing){
+                const inside=interiorFaces(merged,backing,dx,dz,tile.palette,local.materials,step);
+                if(inside.length){
+                    const extra=mergeGridFaces(inside);
+                    if(catalog.files)Object.assign(local.materials,(await gridCatalog(extra)).materials);
+                    else await loadMaterials(extra);
+                    for(const r of extra)merged.push(r);
+                }
+            }
+            const packed=packMesh(step===1||tile.layered?mergeSlabs(merged,local):merged,false,local,false,true);
             packed.rails=rails;self.postMessage(packed,[...(packed.rect?[packed.rect.buffer]:[]),...rails.map(r=>r.transforms.buffer),packed.all.buffer,packed.centers.buffer,...packed.groups.map(g=>g.offsets.buffer)]);
         }catch(error){self.postMessage({error:String(error)})}
         finally{if(catalog.compactMobile&&catalog.files)catalog.materials=[]}
@@ -2237,7 +2401,7 @@ function districtWorker(){
 // The persistent cache is optional. Both GPU programs and the original
 // tile inputs must agree before a mesh can be reused after a reload.
 // Bump meshFormat whenever the vertex layout or meshing semantics change.
-const meshLimit=128*1024*1024,meshFormat=step=>step===2||step===4?4:staticDigest?1:2;
+const meshLimit=128*1024*1024,meshFormat=step=>step===2||step===4?5:staticDigest?1:3;
 let meshWriter,meshKeys,meshReady,staticDigest;
 const sharedMeshes=new Set();
 let sharedTag,sharedBusy=false,lastSharedCheck=-Infinity;
@@ -2722,11 +2886,11 @@ function showDistrictTiles(){
     displayedTiles=new Set(mesh.parts.map(p=>p.tile));
     const stamp=performance.now();
     for(const part of mesh.parts){part.lastUsed=stamp;available.add(part.key)}
-    if(tileMeshes.size>mesh.parts.length&&tileBytes>(compactMobile?32:192)*1024*1024){
+    if(tileMeshes.size>mesh.parts.length&&(compactMobile||tileBytes>192*1024*1024)){
         for(const item of [...tileMeshes.values()].sort((a,b)=>a.lastUsed-b.lastUsed)){
             if(available.has(item.key))continue;
             releaseMesh(item);tileMeshes.delete(item.key);tileBytes-=item.bytes;
-            if(tileBytes<=(compactMobile?24:160)*1024*1024)break;
+            if(!compactMobile&&tileBytes<=160*1024*1024)break;
         }
     }
     if(previous.length!==mesh.parts.length||previous.some((p,i)=>p!==mesh.parts[i])){
@@ -2788,7 +2952,7 @@ async function loadDistrictTiles(scene,step){
                 finally{reply.close()}
             };
             worker.postMessage({port:channel?.port2,catalog:{materials:data.materials??[],images:{length:data.images.length},compactMobile,budget:(compactMobile?1.5:20)*1024*1024/count,
-                files:data.catalogFiles?{parts:!!data.modelParts,grid:!!data.gridMaterials&&!compactMobile,billboards:data.catalogFiles.billboards,pageSize:data.catalogFiles.pageSize,pages:data.catalogFiles.pages.map(name=>new URL(name,document.baseURI).href)}:null}},channel?[channel.port2]:[]);
+                files:data.catalogFiles?{parts:!!data.modelParts,grid:!!data.gridMaterials,billboards:data.catalogFiles.billboards,pageSize:data.catalogFiles.pageSize,pages:data.catalogFiles.pages.map(name=>new URL(name,document.baseURI).href)}:null}},channel?[channel.port2]:[]);
             districtWorkers.push(worker);
         }
         URL.revokeObjectURL(url);
@@ -2797,17 +2961,20 @@ async function loadDistrictTiles(scene,step){
     buildingTile=task;
     const inFlight=new Set();
     async function run(lane){
-        let region,worker;
+        let region,worker,detailFile;
         while(!task.cancelled){
             const missing=t=>!tileMeshes.has(t.key)&&!inFlight.has(t.key);
             // Finish a nearby region while its decoded neighbors are still hot.
             // Keep the display list in its original camera and transparency order.
             const candidate=t=>missing(t)&&!displayedTiles.has(t.tile);
-            const follow=test=>region!=null&&!moving&&step>1&&wantedTiles.find(t=>t.tile.regionId===region&&test(t));
+            const follow=test=>!moving&&(step>1?
+                region!=null&&wantedTiles.find(t=>t.tile.regionId===region&&test(t)):
+                detailFile&&wantedTiles.find(t=>t.tile.files[1]===detailFile&&test(t)));
             const next=(coverageStep&&(follow(candidate)||wantedTiles.find(candidate)))||follow(missing)||wantedTiles.find(missing);
             if(!next)return;
             const {tile,scene,key}=next;
             region=tile.regionId;
+            detailFile=tile.section&&typeof tile.files[1]==='string'?tile.files[1]:null;
             inFlight.add(key);
             try{
                 const files=t=>t.wide?{[step]:new URL(t.files[step],document.baseURI).href}:({structure:t.files.structure&&new URL(t.files.structure,document.baseURI).href,1:new URL(t.files[1],document.baseURI).href,[step]:new URL(t.files[Math.abs(step)],document.baseURI).href});
@@ -2848,12 +3015,12 @@ async function loadDistrictTiles(scene,step){
                 }
                 if(obsolete())continue;
                 const bytes=pack.table?pack.table.byteLength/(pack.halfTable?2:1)+pack.placements.byteLength+2*pack.blended.byteLength+pack.points.byteLength:(pack.rect?.byteLength??0)+pack.all.byteLength+3*pack.centers.byteLength+pack.groups.reduce((n,g)=>n+g.offsets.byteLength,0);
-                const part=pack.table?uploadOverview(pack):await uploadTile(pack,obsolete);
+                const part=pack.table?uploadOverview(pack):await uploadTile(pack,obsolete,task.catalog);
                 if(!part)continue;
                 if(obsolete()){releaseMesh(part);continue}
                 part.rails=uploadRails(pack.rails??[]);
                 if(fresh&&identifier)rememberMesh(identifier,pack);
-                Object.assign(part,{tile,key,bytes:bytes+part.rails.reduce((n,g)=>n+48*g.count,0),bounds:tileBounds(tile,scene)});
+                Object.assign(part,{tile,key,bytes:bytes-(part.shared??0)+part.rails.reduce((n,g)=>n+48*g.count,0),bounds:tileBounds(tile,scene)});
                 tileMeshes.set(key,part);tileBytes+=part.bytes;
                 if(!mesh?.parts?.length||performance.now()-lastTilePaint>=paintInterval())showDistrictTiles();
             }finally{task.pending.delete(worker);inFlight.delete(key)}
@@ -3090,7 +3257,7 @@ canvas.onpointermove=e=>{
     interact();
 };
 canvas.oncontextmenu=e=>e.preventDefault();canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(clamp(e.deltaY,-150,150)*.002))},{passive:false});
-el('plus').onclick=()=>zoom(.75);el('minus').onclick=()=>zoom(1/.75);el('reset').onclick=()=>{reset();syncCameraUrl();loadScene(true).catch(fail)};el('detail').onchange=()=>{coverageStep=0;loadScene(true).catch(fail)};
+el('plus').onclick=()=>zoom(.75);el('minus').onclick=()=>zoom(1/.75);el('detail').onchange=()=>{coverageStep=0;loadScene(true).catch(fail)};
 function setOrientation(angle,tilt){
     if(!active)return;
     az=angle;pitch=tilt;
@@ -3103,7 +3270,56 @@ el('render-chunk').hidden=location.protocol==='file:'||!data.scenes.some(s=>s.ti
 el('render-chunk').onclick=()=>{
     if(active&&window.maimapDistrict)window.maimapDistrict.open();
 };
-el('overview').onclick=()=>{reset(true);syncCameraUrl();loadScene(true).catch(fail)};
+const mapMenu=el('map-menu'),tools=el('map-tools');
+function closeTools(){
+    mapMenu.setAttribute('aria-expanded','false');
+    for(const panel of tools.querySelectorAll('details[open]'))panel.open=false;
+}
+mapMenu.onclick=()=>{
+    if(mapMenu.getAttribute('aria-expanded')==='true')closeTools();
+    else{el('places').open=false;mapMenu.setAttribute('aria-expanded','true')}
+};
+for(const panel of tools.querySelectorAll('details'))panel.ontoggle=()=>{
+    if(panel.open)for(const other of tools.querySelectorAll('details[open]'))if(other!==panel)other.open=false;
+};
+document.addEventListener('pointerdown',e=>{
+    if(!tools.contains(e.target)&&!mapMenu.contains(e.target))closeTools();
+});
+const heldKeys=new Set();
+let keyFrame=0,lastKeyTime=0;
+function moveKeys(now){
+    keyFrame=0;
+    if(!heldKeys.size||!active)return;
+    const dt=Math.min(50,now-lastKeyTime);lastKeyTime=now;
+    const down=(...keys)=>Number(keys.some(k=>heldKeys.has(k)));
+    const x=down('arrowleft','a')-down('arrowright','d');
+    const y=down('arrowup','w')-down('arrowdown','s');
+    const scale=canvas.clientHeight*dt*.00068/Math.max(1,Math.hypot(x,y));
+    if(x||y)pan(x*scale,y*scale);
+    const tilt=down('pageup')-down('pagedown');
+    if(tilt)pitch=clamp(pitch+tilt*dt*.00075,radians(12),radians(85));
+    interact();
+    keyFrame=requestAnimationFrame(moveKeys);
+}
+window.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){closeTools();heldKeys.clear();return}
+    if(!active||pointers.size||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.target.isContentEditable||
+       e.target.closest?.('input,textarea,select,[role="textbox"]'))return;
+    const k=e.key.toLowerCase();
+    if(['arrowup','arrowdown','arrowleft','arrowright','w','a','s','d','pageup','pagedown'].includes(k)){
+        if(!heldKeys.size){
+            lastKeyTime=performance.now()-24;
+            heldKeys.add(k);
+            if(!keyFrame)moveKeys(performance.now());
+        }else heldKeys.add(k);
+    }else if(['+','=','-','q','e','i'].includes(k)){
+        if(!e.repeat||'+=-'.includes(k))el(({'+':'plus','=':'plus','-':'minus',q:'left',e:'right',i:'iso'})[k]).click();
+    }else return;
+    e.preventDefault();
+});
+window.addEventListener('keyup',e=>heldKeys.delete(e.key.toLowerCase()));
+window.addEventListener('blur',()=>heldKeys.clear());
+window.addEventListener('focusin',()=>heldKeys.clear());
 let sunBearing=225,sunAltitude=49,sunVisible=true,serverClock=null,clockPoll,clockAnimation,clockGeneration=0;
 function setSun(bearing,altitude,visible){
     if(Math.abs(sunBearing-bearing)<.15&&Math.abs(sunAltitude-altitude)<.15&&sunVisible===visible)return;
@@ -3380,7 +3596,14 @@ async function checkLiveTiles(){
         const {revision}=await res.json();
         if(!revision||revision===liveRevision||!/^live-[0-9a-f]{64}\.json\.gz$/.test(revision))return;
         const patch=JSON.parse(new TextDecoder().decode(await catalogBuffer(revision)));
-        const known=active.savedOnly && new Set(allTiles(active).map(t=>t.x+','+t.z));
+        // Validate partial patches against their own bins. Opening every
+        // bin for a single edit retains the entire world index on phones.
+        const bins=liveBins.get(active);
+        if(bins)for(const t of Object.values(patch.tiles)){
+            const bin=bins.get(Math.floor(t.x/512)+','+Math.floor(t.z/512));
+            if(bin&&!bin.tiles)openBin(active,bin);
+        }
+        const known=active.savedOnly&&new Set((patch.complete?allTiles(active):active.tiles).map(t=>t.x+','+t.z));
         const old=data.catalogFiles,next=data.regions&&patch.catalogFiles?batchCatalog(patch.catalogFiles):patch.catalogFiles;
         const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
         // Model indices are append-only. Workers can reopen changed model pages
@@ -3397,12 +3620,6 @@ async function checkLiveTiles(){
             if(!buildingTile)for(const worker of districtWorkers.splice(0))worker.terminate();
         }
         const changed=[];
-        // A patch can precede the first visit to its region.
-        const bins=liveBins.get(active);
-        if(bins)for(const t of Object.values(patch.tiles)){
-            const bin=bins.get(Math.floor(t.x/512)+','+Math.floor(t.z/512));
-            if(bin&&!bin.tiles)openBin(active,bin);
-        }
         for(const t of active.tiles){
             const update=patch.tiles[t.x+','+t.z];
             if(!update||t.liveVersion===update.liveVersion)continue;
