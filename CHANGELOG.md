@@ -8,7 +8,7 @@
 
 ### Viewer and web server
 
-- Keep both openings above and below raised bridge decks in two- and four-block grid views.
+- Keep both openings above and below raised bridge decks in two- and four-block grid views. Keep thin arches above the roadway when the coarse grid samples the deck.
 
 - Move Places beside the dimension selector and add a scrollable server command reference with a README link.
 

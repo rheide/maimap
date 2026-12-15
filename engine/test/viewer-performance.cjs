@@ -43,6 +43,19 @@ for(const step of [2,4]){
     const blocked=openings([...deck,[0,62,0,2,step-1,step,1,0]],new Set([0]),step,dx,dz,palette,tile);
     assert.deepEqual(blocked.get(key).map(r=>r[1]),[85]);
 }
+// A thin rib crosses a sampled deck, a cell that already kept its arch
+// and a cell with no opening. Clip both horizontal faces and vertical runs.
+const aboveDeck=extract('aboveDeck','    ');
+{
+    const dx=-32,dz=64,k=dx*4096+dz;
+    const gap=[[dx,62,dz,2,4,4,23,0,84]];
+    const spans=new Map([[k,gap],[k+4,gap]]);
+    const tops=new Map([[k,[dx,85]],[k+4,[dx,105]],[k+8,[dx,85]]]);
+    const detail=[[1,104,2,2,1,9,0,7],[1,83,2,0,9,10,1,9],[2,96,3,5,6,2,0,1],
+        [3,85,1,2,1,1,1,0],[1,90,1,6,1,1,0,0]];
+    assert.deepEqual(aboveDeck(detail,spans,tops,dx,dz,palette,4),[
+        [dx+1,104,dz+2,2,1,2,23,7],[dx+1,86,dz+2,0,2,7,41,9],[dx+2,96,dz+3,5,2,2,23,1]]);
+}
 console.log('Grid openings and LAN mesh keys passed');
 const wallStrips=extract('wallStrips','    ');
 // A transparent roof above a framed facade. Preserve the missing band
