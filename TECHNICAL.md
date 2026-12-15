@@ -227,6 +227,8 @@ Both packages contain the same Java 8 engine JAR, viewer, Gson, SLF4J and the Li
 
 ### Local checks
 
+The [published asset benchmark](tools/storage/README.md) compares SQLite with MVStore on a read-only sample of a map.
+
 Run the session test in an empty directory. It starts two waiting pages on the same port in sequence. It requires no Minecraft process.
 
 ```sh
