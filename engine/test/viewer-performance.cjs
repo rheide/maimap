@@ -20,10 +20,28 @@ for(const roof of [3,6]){
         [2,76,0,2,2,2,0,0],[18,76,0,roof,1,1,0,0],[18,68,0,2,1,1,1,0]];
     const spans=openings(detail,new Set([0]),2,0,0,palette,tile);
     assert.equal(spans.size,1);
-    assert.deepEqual(spans.get(0),[0,68,0,2,2,2,41,0,76]);
+    assert.deepEqual(spans.get(0),[[0,68,0,2,2,2,41,0,76]]);
     const rows=[[0,76,0,2,2,2,23,0],[2,76,0,2,2,2,23,0]];
     stitch(rows,2,new Map([[2,[0,68]],[8194,[2,68]]]),null,0,0,palette,tile,spans);
     assert.deepEqual(rows.slice(2),[[0,76,1,4,2,1,23,0],[2,69,1,4,2,8,23,0]]);
+}
+// An arch spans the deck and the deck spans the river. Preserve both
+// holes across facade bands and keep a beam that hangs below the deck.
+for(const step of [2,4]){
+    const dx=-128,dz=256,key=dx*4096+dz;
+    const deck=[[0,104,0,6,1,1,0,0],[0,85,0,6,1,1,0,0],
+        [0,84,0,2,step,step,0,0],[0,84,0,3,step,step,0,0],
+        [step-1,82,step-1,6,1,1,0,0]];
+    const lower=[0,62,0,2,step,step,1,0];
+    const spans=openings([...deck,lower],new Set([0]),step,dx,dz,palette,tile);
+    assert.deepEqual(spans.get(key).map(r=>[r[1],r[8]]),[[62,82],[85,104]]);
+    const rows=[[dx,105,dz,2,step,step,23,0]];
+    stitch(rows,step,new Map([[key+step,[0,62]]]),new Map([[4,[[66,90,1,5]]]]),dx,dz,palette,tile,spans);
+    assert.deepEqual(rows.slice(1),[[dx,82,dz+step-1,4,step,4,41,5],[dx,104,dz+step-1,4,step,2,23,0]]);
+    // An adjacent room with a wall or a solid pier lacks an exposed floor
+    // under one strip. A gap in the next column must not punch through it.
+    const blocked=openings([...deck,[0,62,0,2,step-1,step,1,0]],new Set([0]),step,dx,dz,palette,tile);
+    assert.deepEqual(blocked.get(key).map(r=>r[1]),[85]);
 }
 console.log('Grid openings and LAN mesh keys passed');
 const wallStrips=extract('wallStrips','    ');

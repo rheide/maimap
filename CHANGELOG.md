@@ -8,6 +8,8 @@
 
 ### Viewer and web server
 
+- Keep both openings above and below raised bridge decks in two- and four-block grid views.
+
 - Move Places beside the dimension selector and add a scrollable server command reference with a README link.
 
 - Restore manual detail settings from shared links and omit the setting in Auto detail mode.

@@ -1832,11 +1832,14 @@ function stitch(rows,step,tops,facades,originX,originZ,palette,tile,spans){
                 let low=other[1]+1;
                 const emit=(from,to,m,a)=>rows.push([x+(f===0?w-1:f>=4?startAt:0),from,
                     z+(f===4?h-1:f<2?startAt:0),f,endAt-startAt,to-from+1,m,a]);
-                const opening=spans?.get(x*4096+z);
+                const openings=spans?.get(x*4096+z);
                 const push=(from,to,m,a)=>{
-                    if(!opening||opening[8]>y||to<=opening[1]||from>=opening[8])return emit(from,to,m,a);
-                    if(from<=opening[1])emit(from,opening[1],m,a);
-                    if(to>=opening[8])emit(opening[8],to,m,a);
+                    if(openings)for(const gap of openings){
+                        if(gap[8]>y||to<=gap[1]||from>=gap[8])continue;
+                        if(from<=gap[1])emit(from,gap[1],m,a);
+                        from=gap[8];
+                    }
+                    if(from<=to)emit(from,to,m,a);
                 };
                 const bands=facades?.get(((x-originX)*256+z-originZ)*8+f);
                 if(bands)for(const [start,end,local,mask] of bands){
@@ -2215,11 +2218,40 @@ function districtWorker(){
                 const roof=col[j-1],floor=col[j];
                 if(roof[3]===2||floor[3]===3||roof[1]-floor[1]<=gap)continue;
                 const x=(i%128)&-step,z=(i>>7)&-step,k=(dx+x)*4096+dz+z;
-                const prior=spans.get(k);
-                if(!prior||floor[1]>prior[1])spans.set(k,[dx+x,floor[1],dz+z,2,
-                    Math.min(step,tile.width-x),Math.min(step,tile.depth-z),palette[floor[6]],floor[7],roof[1]]);
-                break;
+                let gaps=spans.get(k);
+                if(!gaps)spans.set(k,gaps=[]);
+                if(!gaps.some(r=>r[1]===floor[1]))
+                    gaps.push([dx+x,floor[1],dz+z,2,Math.min(step,tile.width-x),
+                        Math.min(step,tile.depth-z),palette[floor[6]],floor[7],roof[1]]);
             }
+        }
+        // A lower gap must be clear over the whole footprint. Do not
+        // punch through a supporting column or the wall of a room because
+        // a neighboring block happens to contain an air gap.
+        for(const gaps of spans.values()){
+            if(gaps.length===1)continue;
+            gaps.sort((a,b)=>b[1]-a[1]);
+            let used=1;
+            candidate:for(let j=1;j<gaps.length;j++){
+                const r=gaps[j];
+                // Clip the common clearance to the lowest beam or hanging fixture.
+                if(r[8]>gaps[used-1][1])continue;
+                for(let z=r[2]-dz;z<r[2]-dz+r[5];z++)for(let x=r[0]-dx;x<r[0]-dx+r[4];x++){
+                    const col=columns[z*128+x];
+                    if(!col)continue candidate;
+                    let floor=false;
+                    for(const face of col){
+                        if(face[1]>=r[8])continue;
+                        if(face[1]>r[1]){r[8]=face[1];continue}
+                        if(face[1]===r[1]&&face[3]!==3)floor=true;
+                        if(face[1]<r[1])break;
+                    }
+                    if(!floor||r[8]-r[1]<=gap)continue candidate;
+                }
+                gaps[used++]=r;
+            }
+            gaps.length=used;
+            gaps.reverse();
         }
         return spans;
     }
@@ -2523,14 +2555,17 @@ function districtWorker(){
             }
             // A two-block grid can hide a four-block opening. Older tiles
             // can carry gap hints without a separate clipped structure file.
+            // On phones only decode strong span hints at the four-block
+            // grid. Skip the full model and facade passes at that distance.
+            const openingsOnly=catalog.compactMobile&&autoGrid&&step===4;
             const regions=new Set();
-            if(step>1&&step<=4&&(!catalog.compactMobile||!autoGrid||step<=2)&&(!autoGrid||tile.files.structure||step===2)){
-                for(const [x,z,depth] of tile.layered??[])if(depth>=step*12)regions.add((z>>4)*8+(x>>4));
+            if(step>1&&step<=4&&(!autoGrid||tile.files.structure||step===2)){
+                if(!openingsOnly)for(const [x,z,depth] of tile.layered??[])if(depth>=step*12)regions.add((z>>4)*8+(x>>4));
                 for(const [x,z,gap] of tile.openSpans??[])if(gap>=(step===2?4:16))regions.add((z>>4)*8+(x>>4));
             }
             // Preserve pre-clipped structure pages. A live repair can
             // instead point 'structure' to the entire full-detail tile.
-            const project=autoGrid&&(!tile.files.structure||tile.files.structure===tile.files[1]||tile.fullStructure);
+            const project=autoGrid&&(openingsOnly||!tile.files.structure||tile.files.structure===tile.files[1]||tile.fullStructure);
             let source,structure;
             if(!tile.section){lastDetailURL=null;lastDetailRows=null}
             if(tile.section){
@@ -2598,10 +2633,10 @@ function districtWorker(){
                 if(regions.size&&!project)rows=rows.filter(r=>!regions.has(((r[2]-dz)>>4)*8+((r[0]-dx)>>4)));
                 const begin=rows.length;
                 stitch(rows,step,lookup,source.facades,dx,dz,tile.palette,tile,spans);
-                backing=walls;
-                if(walls)wallStrips(rows,begin,walls,dx,dz,tile.palette,step);
+                backing=openingsOnly?null:walls;
+                if(backing)wallStrips(rows,begin,walls,dx,dz,tile.palette,step);
                 if(spans){
-                    for(const [k,r] of spans)if(lookup.get(k)?.[1]>=r[8])rows.push(r.slice(0,8));
+                    for(const [k,gaps] of spans)for(const r of gaps)if(lookup.get(k)?.[1]>=r[8])rows.push(r.slice(0,8));
                 }else if(regions.size){
                     const detail=detailColumns(structure??await decode(tile,tile.files.structure?'structure':1),regions,dx,dz,tile.palette);
                     const railIds=new Set((tile.rails??[]).map(r=>tile.palette[r[3]]));
@@ -2630,7 +2665,7 @@ function districtWorker(){
 // The persistent cache is optional. Both GPU programs and the original
 // tile inputs must agree before a mesh can be reused after a reload.
 // Bump meshFormat whenever the vertex layout or meshing semantics change.
-const meshLimit=128*1024*1024,meshFormat=step=>step===2||step===4?5:staticDigest?1:3;
+const meshLimit=128*1024*1024,meshFormat=step=>step===2||step===4?6:staticDigest?1:3;
 let meshWriter,meshKeys,meshReady,staticDigest;
 const sharedMeshes=new Set();
 let sharedTag,sharedBusy=false,lastSharedCheck=-Infinity;
