@@ -513,7 +513,8 @@ final class ArchiveUpdates implements AutoCloseable {
     private boolean update(JsonObject t,BitSet mask,Map<Long,WorldSource.Chunk> chunks,AreaRender.Job job)throws Exception{
         int x=num(t,"x"),z=num(t,"z"),w=num(t,"width"),d=num(t,"depth");
         Tile fresh;
-        try{fresh=surface.extract(x,z,w,d);}
+        int[] palette=palette(t);
+        try{fresh=surface.extract(x,z,w,d,TrackPlacements.read(t,palette,catalog));}
         catch(IOException e){
             if(job==null)throw e;
             AreaRender.readFailure(job,x,z,e);
@@ -522,7 +523,6 @@ final class ArchiveUpdates implements AutoCloseable {
         if(fresh==null)return false;
         JsonObject files=t.getAsJsonObject("files");
         Tile old=new Tile(x,z,w,d);
-        int[] palette=palette(t);
         for(int m:palette)old.palette.put(m,old.palette.size());
         Detail.expand(Detail.read(unzip(Published.read(db,site,str(files,"1","")))),old,0,0,palette);
         int[] next=fresh.palette.keySet().stream().mapToInt(Integer::intValue).toArray();
@@ -590,6 +590,11 @@ final class ArchiveUpdates implements AutoCloseable {
             }
             copy(merged,r,m,aux);
         }
+        saveMerged(t,merged,patch,fresh);
+        return true;
+    }
+    void saveMerged(JsonObject t,Tile merged,BitSet patch,Tile fresh)throws Exception{
+        JsonObject files=t.getAsJsonObject("files");
         if(merged.rows.isEmpty()){merged.min=0;merged.max=0;}
         JsonArray rails=new JsonArray();
         int[] mergedIds=merged.palette.keySet().stream().mapToInt(Integer::intValue).toArray();
@@ -597,6 +602,9 @@ final class ArchiveUpdates implements AutoCloseable {
             rails.add(JSON.toJsonTree(new int[]{r[0],r[1],r[2],r[6]}));
         if(rails.size()>0)t.add("rails",rails);else t.remove("rails");
         t.add("palette",JSON.toJsonTree(mergedIds));t.addProperty("ymin",merged.min);t.addProperty("ymax",merged.max+1);
+        // The track pass owns these instances. Sample the ground beneath
+        // them for coarse terrain instead of extruding a placeholder.
+        if(rails.size()>0)merged.resampleTops(slot->catalog.kind(mergedIds[slot]).equals("rail"));
         merged.encode();
         int id=ids.get(key(t));
         for(Map.Entry<Integer,byte[]> e:merged.levels.entrySet()){
@@ -623,7 +631,6 @@ final class ArchiveUpdates implements AutoCloseable {
         // Keep transient geometry bounded even when a single batch covers
         // many dense tiles. The surrounding transaction stays atomic.
         if(surface.samples!=null&&surface.samples.pendingFaces>=32768)flushCatalog();
-        return true;
     }
     void saveMeta(JsonObject t,int id)throws SQLException{
         t.remove("liveVersion");

@@ -32,6 +32,9 @@ final class Surface {
         tile.encode();return tile;
     }
     Tile extract(int x,int z,int width,int depth)throws IOException{
+        return extract(x,z,width,depth,null);
+    }
+    Tile extract(int x,int z,int width,int depth,TrackPlacements tracks)throws IOException{
         Tile tile=new Tile(x,z,width,depth);
         Map<Integer,Chunk> chunks=new TreeMap<>();
         int lo=Integer.MAX_VALUE,hi=Integer.MIN_VALUE;
@@ -74,6 +77,9 @@ final class Surface {
                     if(WorldSource.nibble(sec.sky,k)>0)lit[p]=1;
                     State state=sec.blocks[k];
                     if(state==null)continue;
+                    // Resolve saved track paths before cube culling and generic samples.
+                    if(tracks!=null&&a>=H&&a<width+H&&b>=H&&b<depth+H&&
+                       tracks.emit(tile,a-H,entry.getKey()*16+(k>>8),b-H,state,world))continue;
                     Material sample=captured.isEmpty()?null:captured.get((entry.getKey()<<12)|k);
                     if(sample!=null){
                         if(a>=H&&a<width+H&&b>=H&&b<depth+H)

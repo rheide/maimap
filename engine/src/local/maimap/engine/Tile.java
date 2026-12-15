@@ -28,6 +28,10 @@ final class Tile {
     void face(int a,int y,int b,int f,int global,int aux){
         int local=palette.computeIfAbsent(global,k->palette.size());
         min=Math.min(y,min);max=Math.max(y,max);
+        rows.add(new int[]{a,y,b,f,1,1,local,aux});
+        top(a,y,b,f,local,aux);
+    }
+    void top(int a,int y,int b,int f,int local,int aux){
         int i=b*N+a;
         if((f==2||f==6)&&y>heights[i]){
             heights[i]=y;tops[i]=local+1;
@@ -35,7 +39,13 @@ final class Tile {
             if(f==2&&aux!=0&&topAux==null)topAux=new short[N*N];
             if(topAux!=null)topAux[i]=(short)(f==2?aux:0);
         }
-        rows.add(new int[]{a,y,b,f,1,1,local,aux});
+    }
+    void resampleTops(java.util.function.IntPredicate excluded){
+        Arrays.fill(heights,Integer.MIN_VALUE);
+        Arrays.fill(tops,0);
+        topAux=null;
+        for(int[] r:rows)if(r[3]==2||(r[3]==6&&!excluded.test(r[6])))
+            top(r[0],r[1],r[2],r[3],r[6],r[7]);
     }
     JsonObject metadata(){
         int columns=0;for(boolean b:covered)if(b)columns++;

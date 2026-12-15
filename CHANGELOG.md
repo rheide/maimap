@@ -8,6 +8,8 @@
 
 ### Live updates
 
+- Keep the entire captured track footprint during saved-area refreshes, including empty cells beside a curved beam. These cells no longer turn into solid blocks or raise the terrain beneath the track.
+
 - Rotate the save journal automatically after 4 MiB of committed updates. Preserve unread records and detect a replaced journal after a restart.
 
 ### Forge model checks

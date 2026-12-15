@@ -67,7 +67,25 @@ public class RendererTest {
         if(rows.size()!=4||rows.get(0)[7]!=19||rows.get(3)[0]!=6||rows.get(3)[3]!=6)
             throw new AssertionError("Archive instances or existing capture changed");
     }
+    static void tracks()throws Exception{
+        TrackPlacements tracks=new TrackPlacements();
+        Tile t=new Tile(-16,-128,128,128);
+        WorldSource.State state=new WorldSource.State("example:path",new TreeMap<>());
+        for(int x=0;x<128;x++){
+            tracks.put(x,80,127,42,state.name);
+            if(!tracks.emit(t,x,80,127,state,null))throw new AssertionError("Lost track instance");
+            t.face(x,60,127,2,93,7);
+        }
+        if(tracks.emit(t,0,80,127,new WorldSource.State("example:replacement",new TreeMap<>()),null)
+            ||tracks.emit(t,0,79,127,state,null))throw new AssertionError("Ghost track");
+        t.resampleTops(i->i==0);
+        if(t.observed.size()!=128||t.tops[16383]!=2||t.heights[16383]!=60)
+            throw new AssertionError("Track became solid terrain");
+        List<int[]> rows=Detail.read(unzip(ArchiveUpdates.legacyRows(Tile.rawDetail(t.rectangles()))));
+        if(rows.stream().filter(r->r[3]==6).count()!=128)throw new AssertionError("Track instances merged");
+    }
     public static void main(String[] args)throws Exception{
+        tracks();
         Path root=Files.createTempDirectory(Paths.get("."),"model-test"),folder=Files.createDirectory(root.resolve("rendered"));
         Path jar=root.resolve("pack.jar");
         try(ZipOutputStream zip=new ZipOutputStream(Files.newOutputStream(jar))){
