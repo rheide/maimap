@@ -43,6 +43,20 @@ for(const step of [2,4]){
     const blocked=openings([...deck,[0,62,0,2,step-1,step,1,0]],new Set([0]),step,dx,dz,palette,tile);
     assert.deepEqual(blocked.get(key).map(r=>r[1]),[85]);
 }
+// Different underside heights over the same water. A cable at 106
+// used to hide the lower deck at 88 when scanned first, so a cell
+// sampled at 93 grew a solid side all the way down to the river.
+for(const step of [2,4])for(const cableFirst of [true,false]){
+    const detail=[[0,62,0,2,step,step,1,0],
+        [cableFirst?0:1,106,0,3,1,1,0,0],[cableFirst?1:0,88,0,3,1,1,0,0]];
+    const spans=openings(detail,new Set([0]),step,0,0,palette,tile);
+    assert.equal(spans.get(0)[0][8],88);
+    const rows=[[0,93,0,2,step,step,23,0]];
+    stitch(rows,step,new Map([[step,[0,62]]]),null,0,0,palette,tile,spans);
+    assert.deepEqual(rows.slice(1),[[0,88,step-1,4,step,6,23,0]]);
+    detail[2][1]=62+(step===2?4:16);
+    assert.equal(openings(detail,new Set([0]),step,0,0,palette,tile).get(0)[0][8],detail[2][1]);
+}
 // A thin rib crosses a sampled deck, a cell that already kept its arch
 // and a cell with no opening. Clip both horizontal faces and vertical runs.
 const aboveDeck=extract('aboveDeck','    ');

@@ -20,6 +20,8 @@
 
 ### Viewer and web server
 
+- Preserve the clearance below a bridge when a higher cable and a lower deck share the same grid cell over water.
+
 - Separate temple types and verify structure pins against saved blocks. Locate strongholds at End portal rings and offer an optional layer for unverified records and predictions.
 - Preserve recessed tower walls under wide balconies in two- and four-block views. Invalidate old cached meshes for those levels.
 
