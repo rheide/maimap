@@ -8,6 +8,12 @@
 
 ### Viewer and web server
 
+- Use blue-slate controls with orange and cyan accents throughout the live viewer and both static demos.
+
+- Add local pins with JSON import and export. Rotate the MaiMap logo to show north as the camera turns or tilts.
+
+- Group placemarks into searchable categories with per-browser visibility settings. Use the category command to regroup pins without moving them.
+
 - Keep nearby floors, glass and partitions visible behind tall glazed facades at intermediate zoom.
 - Share opaque model geometry across tiles, release unused mobile tiles and pack instance positions into one buffer per tile.
 - Add keyboard navigation, collapsible mobile controls, paired zoom and rotation buttons and a combined Shadows menu.

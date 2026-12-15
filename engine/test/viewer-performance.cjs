@@ -83,3 +83,14 @@ assert.deepEqual(repeated.groups.map(g=>[g.modelKey,g.copies,g.count]),[[0,2,16]
 assert.equal(capture([...face,true]).groups.length,0);
 assert.equal(capture([2,0,face[2].map(([x,y,z])=>[x+.1,y,z]),face[3],false]).groups.length,0);
 console.log('Glazed interiors and captured instances passed');
+const north=extract('pointNorth'),project=extract('matrix');
+for(const [width,height] of [[390,844],[1920,1080]])for(const tilt of [12,30,85]){
+    for(const az of [0,45,90,111,180,224,270,359]){
+        const m=project(az*Math.PI/180,tilt*Math.PI/180,[10,65,-120],width,height,500);
+        const arrow=north(m,width,height)+Math.PI/4;
+        const dx=(m[12]-m[8])*width-m[12]*width,dy=m[13]*height-(m[13]-m[9])*height;
+        assert(Math.abs(Math.sin(arrow)-dx/Math.hypot(dx,dy))<1e-6);
+        assert(Math.abs(-Math.cos(arrow)-dy/Math.hypot(dx,dy))<1e-6);
+    }
+}
+console.log('Projected north matches the logo arrow in portrait and landscape');

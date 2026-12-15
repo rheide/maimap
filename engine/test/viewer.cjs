@@ -7,7 +7,7 @@ app.whenReady().then(async()=>{
     const base=new URL(process.argv.at(-1));
     assert(['127.0.0.1','localhost','[::1]'].includes(base.hostname));
     const w=new BrowserWindow({show:false,width:1152,height:768,
-        webPreferences:{sandbox:true,backgroundThrottling:false,offscreen:true}});
+        webPreferences:{partition:'viewer-test',sandbox:true,backgroundThrottling:false,offscreen:true}});
     const js=source=>w.webContents.executeJavaScript(source);
     async function open(query){
         const url=new URL(base);
@@ -66,5 +66,55 @@ app.whenReady().then(async()=>{
     for(let i=0;i<50&&!await js('cursorLabel.includes(" · ")');i++)await wait(100);
     assert.match(await js('cursorLabel'),/Z -\d+ +· +\w/);
     console.log('Overlay depth, shadow coverage, server clock manual override, sun frame consistency and biome hover passed');
+    // Exercise the real Places menu without writing to the map or leaving a preference.
+    assert(await js(`(()=>{
+        const before=localStorage.getItem(preferenceKey);
+        try{
+            hiddenGroups.clear();
+            marks=[{name:'East',x:1,y:64,z:1,category:'Rail Stations'},
+                {name:'West',x:2,y:64,z:2,category:'rail stations'},
+                {name:'Tower',x:3,y:64,z:3}];
+            showResults();
+            const groups=document.querySelectorAll('.place-category');
+            if(groups.length!==2)return false;
+            groups[0].querySelector('button').click();
+            if(groups[0].nextElementSibling.children.length!==2)return false;
+            groups[0].querySelector('input').click();
+            if(shownPlaces.length!==1||shownPlaces[0].name!=='Tower')return false;
+            searchPlaces.value='rail';
+            showResults();
+            return document.querySelectorAll('.place-items:not([hidden]) button').length===2&&
+                !document.querySelector('.place-category input').checked;
+        }finally{
+            if(before===null)localStorage.removeItem(preferenceKey);
+            else localStorage.setItem(preferenceKey,before);
+        }
+    })()`),'Placemark categories, filtering and visibility');
+    assert(await js(`(async()=>{
+        serverMarks=[{name:'Station',x:20,y:80,z:5}];
+        el('new-place').click();
+        el('pin-name').value='Station';el('pin-category').value='Rail';
+        el('save-pin').click();
+        localMarks.clear();readPins();
+        if(localMarks.size!==1||marks.length!==2)return false;
+        const upload=async entries=>{
+            const input=el('places-file'),transfer=new DataTransfer();
+            transfer.items.add(new File([JSON.stringify(entries)],'pins.json'));
+            input.files=transfer.files;await input.onchange({target:input});
+        };
+        const pin={name:'North',x:24,y:80,z:1};
+        await upload([pin,{name:'Invalid'}]);
+        if(localMarks.size!==1)return false;
+        await upload([pin,{...pin,name:'station'}]);
+        let download;
+        const click=HTMLAnchorElement.prototype.click;
+        try{
+            HTMLAnchorElement.prototype.click=function(){download=fetch(this.href).then(r=>r.json())};
+            el('export-places').click();
+            const pins=await download;
+            return pins.length===2&&pins[0].category==='Rail'&&pins[1].name==='North';
+        }finally{HTMLAnchorElement.prototype.click=click}
+    })()`),'Local pin persistence, import validation, duplicates and export isolation');
+    console.log('Placemark categories and browser storage passed');
     app.quit();
 }).catch(error=>{console.error(error);app.exit(1)});

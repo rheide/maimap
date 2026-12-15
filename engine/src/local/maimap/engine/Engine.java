@@ -373,7 +373,7 @@ public final class Engine {
             try(BufferedReader input=new BufferedReader(new InputStreamReader(System.in,java.nio.charset.StandardCharsets.US_ASCII))){
                 String line;
                 while((line=input.readLine())!=null){
-                    if(line.startsWith("mark ")||line.startsWith("unmark "))engine.places.request(line);
+                    if(line.startsWith("mark ")||line.startsWith("unmark ")||line.startsWith("category "))engine.places.request(line);
                     else engine.areas.request(line);
                 }
             }

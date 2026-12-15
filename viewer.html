@@ -1,37 +1,75 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MaiMap · Overworld</title>
 <style>
-:root{color-scheme:dark;font:14px/1.4 "Inter","Segoe UI",sans-serif;color:#eef4ed;background:#182321}*{box-sizing:border-box}body{margin:0;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;touch-action:none;cursor:grab;background:radial-gradient(ellipse at 50% 48%,#48594d 0,#2b3833 48%,#192321 100%)}canvas:active{cursor:grabbing}
-header,footer,.tools,#status{position:fixed;display:flex;align-items:center;gap:12px}header{inset:0 0 auto;padding:17px 24px;background:linear-gradient(#15201fec,transparent);pointer-events:none}header>*{pointer-events:auto}header b{font-size:17px;letter-spacing:-.04em}header small{color:#a4b4aa;border-left:1px solid #63756a;padding-left:12px}button,select{font:inherit;color:inherit;background:#25322eee;border:1px solid #607269;border-radius:7px;padding:7px 11px;cursor:pointer}button:hover,select:hover{background:#394c41}button:focus-visible,select:focus-visible{outline:2px solid #b2dda3}#area[hidden]+#detail{margin-left:auto}#area{margin-left:auto;min-width:115px}footer{bottom:16px;left:22px;right:22px;justify-content:space-between;pointer-events:none;color:#d3dfd6;font-size:12px;text-shadow:0 1px 3px #101b15}.tools{right:22px;top:76px;flex-direction:column;gap:6px;align-items:stretch}.tools button{font-size:13px}.tools button[aria-pressed=true]{border-color:#98b893;background:#344a3b}#status{top:50%;left:50%;transform:translate(-50%,-50%);background:#192823;padding:12px 18px;border-radius:8px}#status[hidden]{display:none}#compass{font-variant-numeric:tabular-nums}.mark{width:36px;height:36px;flex:none;border-radius:8px} @media(max-width:650px){header{padding:12px;gap:9px}header small{display:none}.tools{right:10px;top:60px}footer{left:10px;right:10px}.mouse{display:none}}
-.sun{position:relative;color:#eef4ed}.sun summary{cursor:pointer;text-align:center;padding:6px;background:#25322e;border:1px solid #607269;border-radius:7px}.sun-panel{position:absolute;right:100%;top:0;margin-right:6px;width:200px;padding:12px;background:#202d28;border:1px solid #607269;border-radius:8px}.sun-panel label{display:block;margin-bottom:7px}.sun-panel input[type=range]{width:100%}.sun-panel output{float:right}.sun-panel small{display:block}.sun-panel [hidden]{display:none}
-.player-pin{position:fixed;z-index:1;transform:translate(-50%,-100%);pointer-events:none;padding:1px 5px;border-radius:4px;background:#192823e8;color:#fff;font:12px system-ui}.player-pin::after{content:"";display:block;position:absolute;left:50%;bottom:-5px;border:3px solid transparent;border-top-color:#b2dda3}.tools,header,footer{z-index:2}.tools [hidden]{display:none}#player-follow{max-width:200px}
+:root{
+ --panel:#172331;
+ --control:#213245;
+ --edge:#59768b;
+ --line:#385269;
+ --input:#0e1925;
+ --muted:#b5cbd9;
+ --ink:#edf5fa;
+ --cyan:#86dbef;
+ --ice:#a1e5f3;
+ --amber:#ffc083;
+ --amber-edge:#c7874e;
+ accent-color:var(--cyan);scrollbar-color:var(--edge) var(--panel);color-scheme:dark;font:14px/1.4 "Inter","Segoe UI",sans-serif;color:var(--ink);background:#111b29}*{box-sizing:border-box}body{margin:0;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;touch-action:none;cursor:grab;background:radial-gradient(ellipse at 50% 48%,#384c64 0,#223448 48%,#101a29 100%)}canvas:active{cursor:grabbing}
+header,footer,.tools,#status{position:fixed;display:flex;align-items:center;gap:12px}header{inset:0 0 auto;padding:17px 24px;background:linear-gradient(#101927ec,transparent);pointer-events:none}header>*{pointer-events:auto}header b{font-size:17px;letter-spacing:-.04em}header small{color:var(--muted);border-left:1px solid var(--edge);padding-left:12px}button,select{font:inherit;color:inherit;background:#213245ee;border:1px solid var(--edge);border-radius:7px;padding:7px 11px;cursor:pointer}button:hover,select:hover{background:#314c63}button:focus-visible,select:focus-visible{outline:2px solid var(--cyan)}#area[hidden]+#detail{margin-left:auto}#area{margin-left:auto;min-width:115px}footer{bottom:16px;left:22px;right:22px;justify-content:space-between;pointer-events:none;color:var(--ink);font-size:12px;text-shadow:0 1px 3px var(--input)}.tools{right:22px;top:76px;flex-direction:column;gap:6px;align-items:stretch}.tools button{font-size:13px}.tools button[aria-pressed=true]{border-color:var(--cyan);background:#244358}#status{top:50%;left:50%;transform:translate(-50%,-50%);background:var(--panel);padding:12px 18px;border-radius:8px}#status[hidden]{display:none}#compass{font-variant-numeric:tabular-nums}.mark{width:36px;height:36px;flex:none;border-radius:8px} @media(max-width:650px){header{padding:12px;gap:9px}header small{display:none}.tools{right:10px;top:60px}footer{left:10px;right:10px}.mouse{display:none}}
+.sun{position:relative;color:var(--ink)}.sun summary{cursor:pointer;text-align:center;padding:6px;background:var(--control);border:1px solid var(--edge);border-radius:7px}.sun-panel{position:absolute;right:100%;top:0;margin-right:6px;width:200px;padding:12px;background:var(--panel);border:1px solid var(--edge);border-radius:8px}.sun-panel label{display:block;margin-bottom:7px}.sun-panel input[type=range]{width:100%}.sun-panel output{float:right}.sun-panel small{display:block}.sun-panel [hidden]{display:none}
+.player-pin{position:fixed;z-index:1;transform:translate(-50%,-100%);pointer-events:none;padding:1px 5px;border-radius:4px;background:#172331e8;color:#fff;font:12px system-ui}.player-pin::after{content:"";display:block;position:absolute;left:50%;bottom:-5px;border:3px solid transparent;border-top-color:var(--cyan)}.tools,header,footer{z-index:2}.tools [hidden]{display:none}#player-follow{max-width:200px}
 #places{position:fixed;z-index:3;top:74px;left:22px;max-width:calc(100vw - 44px)}
-#places summary{display:flex;align-items:center;gap:7px;list-style:none;cursor:pointer;padding:7px 13px;width:max-content;background:#20312df5;border:1px solid #64776e;border-radius:8px}
+#places summary{display:flex;align-items:center;gap:7px;list-style:none;cursor:pointer;padding:7px 13px;width:max-content;background:#1b2b3ef5;border:1px solid var(--edge);border-radius:8px}
 #places summary::-webkit-details-marker{display:none}
-#places summary::after{content:"";border:solid #b7c2bb;border-width:0 1.5px 1.5px 0;padding:3px;transform:translateY(-2px) rotate(45deg);margin-left:6px}
+#places summary::after{content:"";border:solid var(--muted);border-width:0 1.5px 1.5px 0;padding:3px;transform:translateY(-2px) rotate(45deg);margin-left:6px}
 #places[open] summary::after{transform:translateY(2px) rotate(225deg)}
-.place-panel{background:#192823f7;box-shadow:0 8px 26px #07150f42;border:1px solid #506459;border-radius:10px;padding:13px;margin-top:6px;width:min(286px,calc(100vw - 44px));max-height:calc(100dvh - 175px);overflow:auto}
-#find-place{font:inherit;color:inherit;border:1px solid #627769;border-radius:6px;background:#101e1b;padding:8px 10px;width:100%;margin-bottom:7px}
-#find-place::placeholder{color:#b0bdb6}
-#places h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#c3d0c9;margin:12px 0 3px;padding-top:10px;border-top:1px solid #41564c}
+.place-panel{background:#172331f7;box-shadow:0 8px 26px #060e1942;border:1px solid var(--edge);border-radius:10px;padding:13px;margin-top:6px;width:min(286px,calc(100vw - 44px));max-height:calc(100dvh - 175px);overflow:auto}
+#find-place{font:inherit;color:inherit;border:1px solid var(--edge);border-radius:6px;background:var(--input);padding:8px 10px;width:100%;margin-bottom:7px}
+#find-place::placeholder{color:var(--muted)}
+#places h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:12px 0 3px;padding-top:10px;border-top:1px solid var(--line)}
 .place-toggle{display:flex;gap:9px;align-items:center;cursor:pointer;padding:5px 2px;line-height:1.25}
-.place-toggle input{accent-color:#a4daa8;margin:0;width:15px;height:15px}
-#places small{font-size:12px;color:#b3c4bb;display:block;font-variant-numeric:tabular-nums}
+.place-toggle input{accent-color:var(--cyan);margin:0;width:15px;height:15px}
+#places small{font-size:12px;color:var(--muted);display:block;font-variant-numeric:tabular-nums}
 .place-toggle small{margin-left:auto}
 .place-heading{display:flex;align-items:center;gap:5px;margin:3px 0}
 .place-heading label{flex:1;margin-right:5px}
-.place-heading button{display:grid;place-items:center;width:34px;height:34px;padding:0;color:#c3d0c9}
-.place-heading button[aria-pressed=true]{color:#ffcf91;border-color:#bf9058;background:#483d2e}
+.place-heading button{display:grid;place-items:center;width:34px;height:34px;padding:0;color:var(--muted)}
+.place-heading button[aria-pressed=true]{color:var(--amber);border-color:var(--amber-edge);background:#483125}
 #place-list{max-height:23dvh;overflow:auto}
 #place-list>small,#structure-note{padding-top:6px}
 #place-list button{display:block;text-align:left;width:100%;padding:6px 10px;margin:3px 0;overflow-wrap:anywhere}
-#place-list button:not(:hover){background:#263b32;border-color:transparent}
+#place-list button:not(:hover){background:var(--control);border-color:transparent}
+#place-list .place-category{display:flex;align-items:center;gap:5px}
+.place-category input{accent-color:var(--cyan);margin:0;width:16px;height:16px;flex-shrink:0}
+#place-list .place-category button{display:flex;align-items:center;gap:7px;min-width:0;padding:6px;color:var(--amber)}
+.place-category button::before{content:"";width:6px;height:6px;flex-shrink:0;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+.place-category button[aria-expanded=true]::before{transform:rotate(45deg) translateY(-2px)}
+.place-category small{margin-left:auto}
+.place-items{padding-left:12px;border-left:1px solid var(--line);margin:0 0 4px 8px}
 #map-pins{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:1}
-.place-pin{position:absolute;transform:translate(-50%,calc(-100% - 9px));font-size:12px;line-height:1.3;font-weight:600;background:#14211ef2;color:#ffcf91;border:1px solid #bf9058;border-radius:6px;box-shadow:0 2px 7px #0004;padding:4px 7px;white-space:nowrap;max-width:170px}
+.place-pin{position:absolute;transform:translate(-50%,calc(-100% - 9px));font-size:12px;line-height:1.3;font-weight:600;background:#142236f2;color:var(--amber);border:1px solid var(--amber-edge);border-radius:6px;box-shadow:0 2px 7px #0004;padding:4px 7px;white-space:nowrap;max-width:170px}
 .place-pin span{display:block;text-overflow:ellipsis;overflow:hidden}
-.place-pin::after{content:"";position:absolute;left:50%;top:100%;width:7px;height:7px;border-radius:50%;background:currentColor;border:1px solid #13211d;transform:translate(-50%,4px)}
+.place-pin::after{content:"";position:absolute;left:50%;top:100%;width:7px;height:7px;border-radius:50%;background:currentColor;border:1px solid #101a29;transform:translate(-50%,4px)}
 .place-pin.structure{color:#c0e5fd;border-color:#78a7bf}
 .place-pin.predicted{border-style:dashed}
-#coords{font-variant-numeric:tabular-nums;white-space:pre;background:#14211edb;padding:5px 9px;border-radius:6px}
+.local-actions,.pin-position,.place-entry{display:flex;gap:5px;align-items:center}
+.local-actions{margin-top:8px}
+.local-actions button{padding:7px 6px;flex:1;font-size:13px}
+.local-actions button:disabled{opacity:.55;cursor:default}
+#places #place-status:not(:empty){margin-top:6px;color:var(--amber)}
+#place-list .edit-pin{flex:none;width:auto;padding:8px 6px;color:var(--ice)}
+.place-entry button:first-child{min-width:0}
+.place-source{float:right;font-size:11px;margin-left:4px;color:var(--amber)}
+.place-entry.local .place-source,#save-pin{color:var(--ice)}
+.place-pin.local{color:var(--ice);border-color:var(--cyan)}
+.place-pin.local span::before{content:"◆ ";font-size:10px}
+#pin-editor{width:min(340px,94vw);max-height:92dvh;border:1px solid var(--edge);border-radius:12px;background:var(--panel);color:inherit;padding:18px}
+#pin-editor::backdrop{background:#060e1988}
+#pin-editor label,#pin-editor small{display:block;margin-top:8px;min-width:0}
+#pin-editor small{color:var(--muted)}
+#pin-editor input{display:block;margin-top:4px;font:inherit;font-size:16px;padding:7px;width:100%;background:var(--input);color:inherit;border:1px solid var(--edge);border-radius:6px}
+#pin-editor input[type=number]{appearance:textfield;padding:7px 3px}
+#pin-editor input::-webkit-inner-spin-button{appearance:none}
+#pin-editor #pin-error,#delete-pin{color:#ffb6aa}
+#coords{font-variant-numeric:tabular-nums;white-space:pre;background:#142236db;padding:5px 9px;border-radius:6px}
 @media(max-width:960px){.mouse{display:none}}@media(max-width:650px){#places{top:60px;left:10px}#compass{display:none}.place-panel{width:min(280px,calc(100vw - 30px))}}
 
 #dimension{max-width:min(32vw,280px);text-overflow:ellipsis}
@@ -54,7 +92,7 @@ header,footer,.tools,#status{position:fixed;display:flex;align-items:center;gap:
 @media(max-width:700px),(max-height:510px),(pointer:coarse){
  #map-menu{display:grid;place-items:center;position:fixed;z-index:3;top:60px;right:10px;width:44px;height:44px;padding:0}
  #map-menu[aria-expanded=false]+.tools{display:none}
- .tools{top:110px;right:10px;width:146px;max-height:calc(100dvh - 122px);overflow-y:auto;padding:7px;border-radius:11px;background:#16231ff2;box-shadow:0 6px 16px #0004}
+ .tools{top:110px;right:10px;width:146px;max-height:calc(100dvh - 122px);overflow-y:auto;padding:7px;border-radius:11px;background:#152233f2;box-shadow:0 6px 16px #0004}
  .tools button,.tools summary{min-height:40px;line-height:24px}
  .tools .sun-panel{position:fixed;top:110px;right:162px;margin:0;width:min(226px,calc(100vw - 172px));max-height:calc(100dvh - 122px);overflow:auto;box-sizing:border-box}
 }
@@ -64,7 +102,7 @@ header,footer,.tools,#status{position:fixed;display:flex;align-items:center;gap:
 <details id="places" hidden>
 <summary><svg width="15" height="17" viewBox="0 0 18 21" aria-hidden="true"><path fill-rule="evenodd" fill="#ffc073" d="M9 21Q1 12 1 8a8 8 0 1 1 16 0q0 4-8 13M9 5a3 3 0 1 0 0 6a3 3 0 0 0 0-6"/></svg> Places</summary>
 <div class="place-panel">
-<input id="find-place" type="search" maxlength="80" placeholder="Find a placemark" aria-label="Search placemarks">
+<input id="find-place" type="search" maxlength="80" placeholder="Find a placemark or category" aria-label="Search placemarks and categories">
 <div class="place-heading">
 <label class="place-toggle"><input type="checkbox" id="show-marks" checked>Placemarks <small id="mark-count"></small></label>
 <button id="sort-name" title="Sort alphabetically" aria-label="Sort alphabetically" aria-pressed="true">
@@ -75,9 +113,37 @@ header,footer,.tools,#status{position:fixed;display:flex;align-items:center;gap:
 </button>
 </div>
 <div id="place-list"></div>
-<h3>Structures</h3><div id="structure-types"></div><small id="structure-note">Loading locations…</small>
+<div class="local-actions">
+<button id="new-place" title="Save the map center in this browser">+ Local pin</button>
+<button id="import-places" title="Import local pins from JSON">Import</button>
+<button id="export-places" title="Export local pins to JSON" disabled>Export</button>
+<input type="file" id="places-file" accept=".json,application/json" hidden>
+</div>
+<small id="place-status" role="status"></small>
+
+<section id="place-structures"><h3>Structures</h3><div id="structure-types"></div><small id="structure-note">Loading locations…</small></section>
 </div></details>
-<div id="player-markers" aria-hidden="true"></div><button id="map-menu" aria-label="Map controls" aria-controls="map-tools" aria-expanded="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/><path fill="#25322e" d="M6 2h4v6H6zM14 9h4v6h-4zM7 16h4v6H7z"/></svg></button><div class="tools" id="map-tools"><details id="timeline" class="sun" hidden><summary>Timeline</summary><div class="sun-panel"><label>Map capture <select id="capture-date"><option value="">Latest</option></select></label><button id="play-captures">Play timeline</button></div></details><details id="players-panel" class="sun" hidden><summary>Players</summary><div class="sun-panel"><label><input id="player-visible" type="checkbox" checked> Show locations</label><label>Follow player <select id="player-follow"><option value="">Free camera</option></select></label><small id="player-status"></small></div></details><details class="sun"><summary>Shadows</summary><div class="sun-panel"><button id="shadow" aria-pressed="true">Show shadows</button><label>Sun azimuth <output id="sun-bearing-value">225°</output><input id="sun-bearing" type="range" min="0" max="359" value="225" aria-label="Sun azimuth clockwise from north"></label><label>Elevation <output id="sun-alt-value">49°</output><input id="sun-alt" type="range" min="1" max="90" value="49" aria-label="Sun elevation above the horizon"></label><label id="sun-follow-label"><input type="checkbox" id="sun-follow"> Follow server sun</label><small id="sun-status"></small></div></details>
+<dialog id="pin-editor" aria-labelledby="pin-title">
+<form id="pin-form">
+<strong id="pin-title">New local pin</strong>
+<small>Saved in this browser only</small>
+<label>Name<input id="pin-name" required maxlength="80" autofocus></label>
+<label>Category<input id="pin-category" maxlength="64" list="pin-categories" placeholder="Uncategorized"></label>
+<datalist id="pin-categories"></datalist>
+<div class="pin-position">
+<label>X<input id="pin-x" type="number" min="-30000000" max="30000000" required></label>
+<label>Y<input id="pin-y" type="number" min="-32768" max="32768" required></label>
+<label>Z<input id="pin-z" type="number" min="-30000000" max="30000000" required></label>
+</div>
+<small id="pin-error" role="alert"></small>
+<div class="local-actions">
+<button id="delete-pin" type="button">Delete</button>
+<button id="cancel-pin" type="button">Cancel</button>
+<button id="save-pin">Save</button>
+</div>
+</form>
+</dialog>
+<div id="player-markers" aria-hidden="true"></div><button id="map-menu" aria-label="Map controls" aria-controls="map-tools" aria-expanded="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/><path fill="#213245" d="M6 2h4v6H6zM14 9h4v6h-4zM7 16h4v6H7z"/></svg></button><div class="tools" id="map-tools"><details id="timeline" class="sun" hidden><summary>Timeline</summary><div class="sun-panel"><label>Map capture <select id="capture-date"><option value="">Latest</option></select></label><button id="play-captures">Play timeline</button></div></details><details id="players-panel" class="sun" hidden><summary>Players</summary><div class="sun-panel"><label><input id="player-visible" type="checkbox" checked> Show locations</label><label>Follow player <select id="player-follow"><option value="">Free camera</option></select></label><small id="player-status"></small></div></details><details class="sun"><summary>Shadows</summary><div class="sun-panel"><button id="shadow" aria-pressed="true">Show shadows</button><label>Sun azimuth <output id="sun-bearing-value">225°</output><input id="sun-bearing" type="range" min="0" max="359" value="225" aria-label="Sun azimuth clockwise from north"></label><label>Elevation <output id="sun-alt-value">49°</output><input id="sun-alt" type="range" min="1" max="90" value="49" aria-label="Sun elevation above the horizon"></label><label id="sun-follow-label"><input type="checkbox" id="sun-follow"> Follow server sun</label><small id="sun-status"></small></div></details>
 <button id="render-chunk" hidden>Render chunk</button><button id="iso">Reset Camera</button><div class="tool-pair"><button id="left" aria-label="Rotate left 90 degrees">↶ 90°</button><button id="right" aria-label="Rotate right 90 degrees">90° ↷</button></div>
 <div class="tool-pair"><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button></div></div>
 <footer><span id="coords"></span><span class="mouse">Drag to pan · Right-drag a point to orbit it · Scroll or ± to zoom · Arrows to pan · Q/E to turn</span><span id="compass"></span></footer>

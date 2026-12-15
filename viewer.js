@@ -1391,6 +1391,11 @@ function finishPixelCapture(v,w,h,keep){
     if(!keep){gl.deleteTexture(v.texture);return}
     pixelViews.push(v);pixelCaptures++;trimPixelViews();
 }
+function pointNorth(projection,width,height){
+    // Project Minecraft north (-Z) to screen pixels. The original arrow
+    // already points 45 degrees clockwise from the top of the artwork.
+    return Math.atan2(-projection[8]*width,-projection[9]*height)-Math.PI/4;
+}
 function draw(){
     pending=false;
     if(moving && active?.tiles && mesh?.parts && performance.now()-lastTileSelection>90){
@@ -1410,6 +1415,10 @@ function draw(){
     visiblePixelHeight=height;
     const sy=span/2,sx=sy*width/height,reach=Math.max(600,active.size*1.5,data.publicVanilla?span*8:0);
     const screenProjection=matrix(az,pitch,target,sx,sy,reach);
+    if(brandIcon){
+        const rotation='rotate('+pointNorth(screenProjection,width,height)+'rad)';
+        if(brandIcon.style.transform!==rotation)brandIcon.style.transform=rotation;
+    }
     positionPlayers(screenProjection);
     positionPlaces(screenProjection);
     if(!loadingKey&&!cursorLabel)queueCursor();
@@ -3302,6 +3311,7 @@ function moveKeys(now){
     keyFrame=requestAnimationFrame(moveKeys);
 }
 window.addEventListener('keydown',e=>{
+    if(pinEditor.open)return;
     if(e.key==='Escape'){closeTools();heldKeys.clear();return}
     if(!active||pointers.size||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.target.isContentEditable||
        e.target.closest?.('input,textarea,select,[role="textbox"]'))return;
@@ -3401,8 +3411,20 @@ window.addEventListener('resize',()=>{requestDraw();if(active)loadScene(true).ca
 const placesPanel=el('places'),searchPlaces=el('find-place'),showMarks=el('show-marks');
 const placeLayers=new Set(),pinPool=[];
 let marks=[],structures=[],shownPlaces=[],lastPlaces='',lastStructures='',structureCheck=0;
+const categoryLabel=p=>p.category?.trim()||'Uncategorized';
+const categoryKey=p=>categoryLabel(p).toLowerCase();
+const hiddenGroups=new Set(),expandedGroups=new Map();
+const placeScope=usesPreviewFragment(new URL(location.href))?location.search:location.pathname.replace(/index\.html$/,'');
+const preferenceKey='maimap.hiddenPlaces:'+placeScope;
+try{
+    const saved=JSON.parse(localStorage.getItem(preferenceKey));
+    if(Array.isArray(saved))for(const key of saved)hiddenGroups.add(key);
+}catch{} // Browsers can disable local storage.
+function saveGroups(){
+    try{localStorage.setItem(preferenceKey,JSON.stringify([...hiddenGroups]))}catch{}
+}
 function refreshPins(){
-    shownPlaces=showMarks.checked?marks.slice():[];
+    shownPlaces=showMarks.checked?marks.filter(p=>!hiddenGroups.has(categoryKey(p))):[];
     for(const p of structures)if(placeLayers.has(p.type))shownPlaces.push(p);
     if(active&&target){
         const sy=span/2;
@@ -3428,7 +3450,7 @@ function positionPlaces(m){
         const pin=pinPool[used++];
         if(pin.place!==p){
             pin.place=p;
-            pin.className='place-pin'+(p.type?' structure':'')+(p.predicted?' predicted':'');
+            pin.className='place-pin'+(p.type?' structure':'')+(p.predicted?' predicted':'')+(!p.type&&localPin(p)?' local':'');
             pin.firstChild.textContent=p.type?structureName(p.type)+(p.predicted?' · Seed':''):p.name;
         }
         pin.hidden=false;pin.style.left=px+'px';pin.style.top=py+'px';
@@ -3440,6 +3462,7 @@ function goToPlace(p){
     if(!active)return;
     el('player-follow').value='';
     showMarks.checked=true;
+    if(hiddenGroups.delete(categoryKey(p))){saveGroups();showResults()}
     marks=[p,...marks.filter(other=>p!==other)];
     placesPanel.open=false;
     target=[p.x+.5-active.x,p.y+1,p.z+.5-active.z];
@@ -3461,22 +3484,72 @@ function showResults(){
     el('mark-count').textContent=marks.length;
     const byDistance=nearestFirst&&active&&target;
     if(byDistance){sortX=active.x+target[0];sortZ=active.z+target[2]}
-    const matches=marks.filter(p=>p.name.toLowerCase().includes(q))
-        .map(p=>({p,d:byDistance?Math.hypot(p.x+.5-sortX,p.z+.5-sortZ):0}))
-        .sort((a,b)=>a.d-b.d||placeNames.compare(a.p.name,b.p.name));
-    for(const {p,d} of matches.slice(0,60)){
-        const button=document.createElement('button'),coords=document.createElement('small');
-        button.textContent=p.name;
-        coords.textContent='X '+p.x+'    Y '+p.y+'    Z '+p.z;
-        if(byDistance){
-            const blocks=Math.round(d);
-            coords.textContent+=' · '+blocks.toLocaleString()+(blocks===1?' block':' blocks');
-        }
-        button.append(coords);button.onclick=()=>goToPlace(p);list.append(button);
+    const groups=new Map();
+    for(const p of marks){
+        const key=categoryKey(p);
+        if(q&&!p.name.toLowerCase().includes(q)&&!key.includes(q))continue;
+        if(!groups.has(key))groups.set(key,{key,name:categoryLabel(p),items:[]});
+        groups.get(key).items.push({p,d:byDistance?Math.hypot(p.x+.5-sortX,p.z+.5-sortZ):0});
     }
-    if(!matches.length||matches.length>60){
+    for(const group of groups.values())group.items.sort((a,b)=>a.d-b.d||placeNames.compare(a.p.name,b.p.name));
+    const ordered=[...groups.values()].sort((a,b)=>a.items[0].d-b.items[0].d||placeNames.compare(a.name,b.name));
+    for(const {key,name,items} of ordered){
+        const row=document.createElement('div'),toggle=document.createElement('input'),heading=document.createElement('button');
+        const section=document.createElement('div'),count=document.createElement('small');
+        row.className='place-category';section.className='place-items';
+        toggle.type='checkbox';toggle.checked=!hiddenGroups.has(key);
+        toggle.setAttribute('aria-label','Show '+name+' on map');
+        toggle.onchange=()=>{
+            if(toggle.checked){hiddenGroups.delete(key);showMarks.checked=true}
+            else hiddenGroups.add(key);
+            saveGroups();refreshPins();
+        };
+        heading.textContent=name;count.textContent=items.length;heading.append(count);
+        row.append(toggle,heading);list.append(row,section);
+        let cursor=0;
+        function more(){
+            const stop=Math.min(cursor+60,items.length);
+            while(cursor<stop){
+                const {p,d}=items[cursor++];
+                const button=document.createElement('button'),coords=document.createElement('small');
+                button.textContent=p.name;
+                coords.textContent='X '+p.x+'    Y '+p.y+'    Z '+p.z;
+                if(byDistance){
+                    const blocks=Math.round(d);
+                    coords.textContent+=' · '+blocks.toLocaleString()+(blocks===1?' block':' blocks');
+                }
+                const entry=document.createElement('div'),source=document.createElement('span'),local=localPin(p);
+                entry.className=local?'place-entry local':'place-entry';
+                source.className='place-source';source.textContent=local?'◆ Local':'Server';
+                button.prepend(source);button.append(coords);button.onclick=()=>goToPlace(p);entry.append(button);
+                if(local){
+                    const edit=document.createElement('button');
+                    edit.className='edit-pin';edit.textContent='Edit';edit.setAttribute('aria-label','Edit local pin '+p.name);
+                    edit.onclick=()=>editPin(p);entry.append(edit);
+                }
+                section.append(entry);
+            }
+            if(cursor<items.length){
+                const next=document.createElement('button');
+                next.textContent='Show more ('+(items.length-cursor)+')';
+                next.onclick=()=>{next.remove();more()};
+                section.append(next);
+            }
+        }
+        function expand(open){
+            heading.setAttribute('aria-expanded',String(open));section.hidden=!open;
+            if(open&&!cursor)more();
+        }
+        heading.onclick=()=>{
+            const open=section.hidden;
+            if(!q)expandedGroups.set(key,open);
+            expand(open);
+        };
+        expand(!!q||(expandedGroups.get(key)??groups.size===1));
+    }
+    if(!groups.size){
         const info=document.createElement('small');
-        info.textContent=matches.length?'Showing 60 results. Refine your search.':marks.length?'No matching placemarks.':'No placemarks yet.';
+        info.textContent=marks.length?'No matching placemarks.':'No placemarks yet.';
         list.append(info);
     }
 }
@@ -3497,16 +3570,119 @@ function showLayers(){
     el('structure-note').textContent=!counts.size?'No structure locations indexed.':
         structures.some(p=>p.predicted)?'Dashed pins show seed predictions.':'Pins show structure centers.';
 }
+// The only source of local pins is this browser. Never trust source flags
+// in an imported file or the server response.
+const pinKey='maimap.localPlaces:'+placeScope,pinEditor=el('pin-editor');
+let serverMarks=[],localMarks=new Map(),editingPin=null,storedPins=null;
+const localPin=p=>localMarks.get(p.name.toLowerCase())===p;
+function validatePin(p){
+    const valid=(s,max)=>typeof s==='string'&&s.trim().length<=max&&!/[\x00-\x1f\x7f]/.test(s);
+    if(!p||!valid(p.name,80)||!p.name.trim()||!valid(p.category??'',64)||
+        ![p.x,p.y,p.z].every(Number.isInteger)||Math.abs(p.x)>30000000||Math.abs(p.z)>30000000||Math.abs(p.y)>32768)
+        throw Error('Use a name, an optional category and integer X, Y and Z coordinates.');
+    const pin={name:p.name.trim(),x:p.x,y:p.y,z:p.z};
+    if(p.category?.trim())pin.category=p.category.trim();
+    return pin;
+}
+function parsePins(text){
+    let list;
+    try{list=JSON.parse(text)}catch{throw Error('Choose a valid JSON file.')}
+    if(!Array.isArray(list)||list.length>4096)throw Error('Expected a JSON array of up to 4,096 pins.');
+    return list.map(validatePin);
+}
+function updatePlaces(){
+    marks=[...localMarks.values(),...serverMarks];
+    el('export-places').disabled=!localMarks.size;
+    showResults();refreshPins();
+}
+function readPins(){
+    try{
+        const raw=localStorage.getItem(pinKey);
+        const entries=parsePins(raw??'[]');
+        localMarks=new Map(entries.map(p=>[p.name.toLowerCase(),p]));
+        storedPins=raw;updatePlaces();
+    }catch{el('place-status').textContent='Could not read local pins. Check browser storage.'}
+}
+function writePins(next){
+    if(next.size>4096)throw Error('Limit of 4,096 local pins reached.');
+    const text=JSON.stringify([...next.values()]);
+    try{
+        if(localStorage.getItem(pinKey)!==storedPins)throw Error();
+        localStorage.setItem(pinKey,text);
+    }catch{throw Error('Not saved. Check browser storage or reload if another tab changed these pins.')}
+    storedPins=text;localMarks=next;updatePlaces();
+}
+function editPin(p){
+    editingPin=p;
+    el('pin-title').textContent=p?'Edit local pin':'New local pin';
+    el('pin-name').value=p?.name??'';
+    el('pin-category').value=p?.category??'';
+    el('pin-categories').replaceChildren(...[...new Set(marks.map(m=>m.category).filter(Boolean))].map(c=>new Option(c,c)));
+    el('pin-x').value=p?.x??Math.floor(active.x+target[0]);
+    el('pin-y').value=p?.y??Math.floor(target[1]);
+    el('pin-z').value=p?.z??Math.floor(active.z+target[2]);
+    el('delete-pin').hidden=!p;el('pin-error').textContent='';
+    pinEditor.showModal();
+}
+function initLocalPins(){
+    readPins();
+    window.addEventListener('storage',event=>{
+        if(event.key===pinKey||event.key===null){
+            if(pinEditor.open)pinEditor.close();
+            readPins();
+        }
+    });
+    el('new-place').onclick=()=>{if(active&&target)editPin(null)};
+    el('cancel-pin').onclick=()=>pinEditor.close();
+    el('delete-pin').onclick=()=>{
+        if(!editingPin||!confirm('Delete local pin “'+editingPin.name+'”?'))return;
+        const next=new Map(localMarks);next.delete(editingPin.name.toLowerCase());
+        try{writePins(next);pinEditor.close();el('place-status').textContent='Local pin deleted.'}
+        catch(error){el('pin-error').textContent=error.message}
+    };
+    el('pin-form').onsubmit=e=>{
+        e.preventDefault();
+        try{
+            const p=validatePin({name:el('pin-name').value,category:el('pin-category').value,
+                x:el('pin-x').valueAsNumber,y:el('pin-y').valueAsNumber,z:el('pin-z').valueAsNumber});
+            const next=new Map(localMarks),key=p.name.toLowerCase();
+            if(editingPin)next.delete(editingPin.name.toLowerCase());
+            if(next.has(key))throw Error('A local pin already has this name.');
+            next.set(key,p);writePins(next);pinEditor.close();
+            searchPlaces.value='';expandedGroups.set(categoryKey(p),true);showResults();
+            el('place-status').textContent='Saved in this browser.';
+        }catch(error){el('pin-error').textContent=error.message}
+    };
+    el('import-places').onclick=()=>el('places-file').click();
+    el('places-file').onchange=async e=>{
+        const file=e.target.files[0];e.target.value='';
+        if(!file)return;
+        try{
+            if(file.size>4194304)throw Error('Choose a JSON file up to 4 MiB.');
+            const list=parsePins(await file.text()),next=new Map(localMarks);
+            for(const p of list)if(!next.has(p.name.toLowerCase()))next.set(p.name.toLowerCase(),p);
+            const added=next.size-localMarks.size;
+            if(added)writePins(next);
+            el('place-status').textContent='Imported '+added+' local pins. Skipped '+(list.length-added)+' duplicate names.';
+        }catch(error){el('place-status').textContent=error.message}
+    };
+    el('export-places').onclick=()=>{
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(new Blob([JSON.stringify([...localMarks.values()],null,2)],{type:'application/json'}));
+        a.download='maimap-local-places.json';a.click();
+        setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+    };
+}
 let loadingPlaces=false;
 async function pollPlaces(){
-    if(loadingPlaces||document.hidden)return;
+    if(!canFollowSun||loadingPlaces||document.hidden)return;
     loadingPlaces=true;
     try{
         const res=await fetch('places.json',{cache:'no-store'});
         if(res.ok){
             const text=await res.text();
             if(text!==lastPlaces){
-                marks=JSON.parse(text);lastPlaces=text;showResults();refreshPins();
+                serverMarks=JSON.parse(text);lastPlaces=text;updatePlaces();
             }
         }
         if((placesPanel.open||placeLayers.size)&&Date.now()>=structureCheck){
@@ -3530,8 +3706,11 @@ function initPlaces(){
     searchPlaces.oninput=()=>{showResults();el('place-list').scrollTop=0};
     placesPanel.onkeydown=e=>{
         if(e.key==='Escape')placesPanel.open=false;
-        if(e.target===searchPlaces&&e.key==='Enter')el('place-list').querySelector('button')?.click();
+        if(e.target===searchPlaces&&e.key==='Enter')el('place-list').querySelector('.place-items:not([hidden]) button')?.click();
     };
+    el('place-structures').hidden=!canFollowSun;
+    initLocalPins();
+    if(!canFollowSun)return;
     pollPlaces();setInterval(pollPlaces,5000);
     document.addEventListener('visibilitychange',pollPlaces);
 }
@@ -3769,7 +3948,7 @@ async function init(){
             setInterval(checkLiveTiles,3000);
             document.addEventListener('visibilitychange',checkLiveTiles);
         }
-        if(canFollowSun)initPlaces();
+        if(!captureDate&&!location.pathname.includes('/snapshots/'))initPlaces();
         if(!captureDate && canFollowSun && data.liveUpdates){
             el('player-follow').onchange=followPlayer;el('player-visible').onchange=requestDraw;
             pollPlayers();setInterval(pollPlayers,2000);

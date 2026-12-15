@@ -17,7 +17,7 @@ All MaiMap project code is LLM-generated. Expect bugs. Back up your world and te
 
 Both demos use the live viewer’s desktop detail settings and WebAssembly face merging. On HTTPS or localhost, desktop browsers can cache geometry for repeat visits.
 
-Pan with the arrow keys or WASD, zoom with + or −, rotate 90° with Q or E, and tilt with Page Up or Page Down. Press I for isometric view. On phones, tap the sliders to show the controls. Open **Shadows** to toggle shadows or adjust the sun.
+The logo arrow points north (−Z). Pan with the arrow keys or WASD, zoom with + or −, rotate 90° with Q or E, and tilt with Page Up or Page Down. Press I for isometric view. On phones, tap the sliders to show the controls. Open **Shadows** to toggle shadows or adjust the sun.
 
 To run the village locally, use JDK 18 or later from the repository root. For the city, change `demo-vanilla` to `demo`.
 
@@ -164,6 +164,9 @@ In hosted mode, use the Minecraft server console or an operator account with per
 | `/maimap fill 1800 -13000 256` | Add missing saved terrain. Skip fully mapped tiles. |
 | `/maimap mark Glassworks Tower` | Save your current overworld position. |
 | `/maimap markat 1800 94 -13000 Glassworks Tower` | Save an explicit X Y Z position from the console or in game. |
+| `/maimap mark North Station \| Rail Stops` | Save a pin in a category. The same suffix works with `markat`. |
+| `/maimap category North Station \| Transit` | Change an existing pin’s category without moving it. |
+| `/maimap category North Station \| -` | Return the pin to Uncategorized. |
 | `/maimap unmark Glassworks Tower` | Remove a placemark by name. |
 | `/maimap cancel` | Cancel the current manual area job. Completed work stays on the map. |
 
@@ -187,11 +190,19 @@ Keep `overworld.sqlite` and the adjacent `overworld/` folder together. SQLite st
 
 ## Places and coordinates
 
-Open **Places** on the live map, type part of a placemark name and select a result or press Enter to fly there. Use **A–Z** to sort by name or the **target** icon to show the nearest places first. Distance is measured horizontally from the map center in blocks. Reusing a name moves the pin. Names ignore case and can include spaces. Anyone with map access can see the names and coordinates. The viewer checks for changes every five seconds.
+Open **Places** to expand categories. Each checkbox shows or hides that category’s pins on the map. The browser remembers hidden categories. The main **Placemarks** checkbox switches all pins off and back on while keeping those choices.
+
+Search by pin or category name, then select a result or press Enter to fly there. Selecting a hidden pin turns its category back on. **A–Z** sorts names within categories. The **target** icon sorts by horizontal distance from the map center and puts the category with the nearest match first.
+
+**Local pins.** In **Places**, choose **+ Local pin** to start at the map center. Adjust the coordinates, name and optional category, then save. Use **Edit** to change or delete a local pin. The list labels pins **Local** or **Server**. A cyan diamond marks local pins on the map. Matching names from the two sources can coexist.
+
+**Import** merges a JSON array of pins into this browser, skipping existing local names regardless of case. **Export** downloads only local pins as `maimap-local-places.json`. Each entry looks like `{"name":"North Station","x":1800,"y":94,"z":-13000,"category":"Transit"}`. The browser stores pins in localStorage for this map. Export them before clearing site data, changing browsers or switching between HTTP and HTTPS. Local pins also work in static demos.
+
+**Server pins.** Each pin belongs to one category. Pins without one appear under **Uncategorized**. Reusing a pin name moves it and keeps its category unless you specify a new one. Names ignore case and can include spaces. Anyone with map access can see server pin names, categories and coordinates. The viewer checks for changes every five seconds.
 
 Select individual structure layers in **Places**. They start hidden. Forge 1.12.2 reads saved village, stronghold, temple, monument, mansion and mineshaft records. New standalone pregen runs also record seed predictions where available. Dashed pins distinguish predictions until saved records take precedence. NeoForge indexes saved structure starts as it reads chunks. Pins mark structure centers, which can differ from entrances. Coverage depends on available records. Opening a layer never generates chunks.
 
-The current map stores these overlays in `places.json` and `structures.json.gz` in the map directory. Timeline views and static exports omit them.
+The current map stores server pins and structures in `places.json` and `structures.json.gz` in the map directory. Timeline views and static exports omit them.
 
 Move the mouse over terrain to see X, Y and Z in the footer. Each live map also shows the biome when the map process can read that saved chunk. Static exports, snapshots and unsaved terrain omit biome names. The reading follows the visible surface. **≈** indicates simplified terrain. Zoom in for block detail.
 
