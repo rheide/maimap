@@ -3287,18 +3287,27 @@ el('render-chunk').onclick=()=>{
     if(active&&window.maimapDistrict)window.maimapDistrict.open();
 };
 const mapMenu=el('map-menu'),tools=el('map-tools');
+const helpButton=el('help-button'),helpPanel=el('help-panel');
+function showHelp(open){
+    if(open){closeTools();el('places').open=false}
+    helpPanel.hidden=!open;
+    if(open)helpPanel.scrollTop=0;
+    helpButton.setAttribute('aria-expanded',String(open));
+}
+helpButton.onclick=()=>showHelp(helpPanel.hidden);
 function closeTools(){
     mapMenu.setAttribute('aria-expanded','false');
     for(const panel of tools.querySelectorAll('details[open]'))panel.open=false;
 }
 mapMenu.onclick=()=>{
     if(mapMenu.getAttribute('aria-expanded')==='true')closeTools();
-    else{el('places').open=false;mapMenu.setAttribute('aria-expanded','true')}
+    else{showHelp(false);el('places').open=false;mapMenu.setAttribute('aria-expanded','true')}
 };
 for(const panel of tools.querySelectorAll('details'))panel.ontoggle=()=>{
     if(panel.open)for(const other of tools.querySelectorAll('details[open]'))if(other!==panel)other.open=false;
 };
 document.addEventListener('pointerdown',e=>{
+    if(!helpPanel.hidden&&!el('map-help').contains(e.target))showHelp(false);
     if(!tools.contains(e.target)&&!mapMenu.contains(e.target))closeTools();
 });
 const heldKeys=new Set();
@@ -3319,7 +3328,11 @@ function moveKeys(now){
 }
 window.addEventListener('keydown',e=>{
     if(pinEditor.open)return;
-    if(e.key==='Escape'){closeTools();heldKeys.clear();return}
+    if(e.key==='Escape'){
+        if(!helpPanel.hidden){showHelp(false);helpButton.focus()}
+        closeTools();heldKeys.clear();return;
+    }
+    if(!helpPanel.hidden&&el('map-help').contains(e.target))return;
     if(!active||pointers.size||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.target.isContentEditable||
        e.target.closest?.('input,textarea,select,[role="textbox"]'))return;
     const k=e.key.toLowerCase();
@@ -3700,7 +3713,7 @@ async function pollPlaces(){
 }
 function initPlaces(){
     placesPanel.hidden=false;
-    placesPanel.ontoggle=()=>{if(placesPanel.open){if(nearestFirst)showResults();searchPlaces.focus();pollPlaces()}};
+    placesPanel.ontoggle=()=>{if(placesPanel.open){showHelp(false);closeTools();if(nearestFirst)showResults();searchPlaces.focus();pollPlaces()}};
     showMarks.onchange=refreshPins;
     el('sort-name').onclick=()=>sortPlaces(false);
     el('sort-distance').onclick=()=>sortPlaces(true);

@@ -79,6 +79,17 @@ app.whenReady().then(async()=>{
     for(let i=0;i<50&&!await js('cursorLabel.includes(" · ")');i++)await wait(100);
     assert.match(await js('cursorLabel'),/Z -\d+ +· +\w/);
     console.log('Overlay depth, shadow coverage, server clock manual override, sun frame consistency and biome hover passed');
+    assert(await js(`(()=>{
+        const help=el('help-panel'),places=el('places');
+        el('help-button').click();
+        const opened=!help.hidden&&help.clientHeight<=390&&help.scrollHeight>help.clientHeight&&
+            help.querySelector('a').href==='https://github.com/rheide/maimap#readme'&&
+            places.nextElementSibling.id==='map-help';
+        help.scrollTop=help.scrollHeight;
+        const scrolled=help.scrollTop>0;
+        window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+        return opened&&scrolled&&help.hidden&&el('help-button').getAttribute('aria-expanded')==='false';
+    })()`),'Scrollable help and Escape dismissal');
     const detailLink=await js("detailMenu.value='4';detailMenu.dispatchEvent(new Event('change'));location.search");
     assert.equal(new URLSearchParams(detailLink).get('detail'),'4');
     await open(detailLink);

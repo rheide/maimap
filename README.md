@@ -152,7 +152,7 @@ The host runs one background Java worker on demand with a 320 MiB heap limit, se
 
 ## Server commands
 
-In hosted mode, use the Minecraft server console or an operator account with permission level 3 or higher. Omit the leading slash in the console. Use `/maimap help` to list the commands.
+In hosted mode, use the Minecraft server console or an operator account with permission level 3 or higher. Omit the leading slash in the console. Use `/maimap help` to list the commands. In the viewer, select **?** beside **Places** for a compact command reference and a link to this README.
 
 | Command | What it does |
 |---|---|

@@ -8,6 +8,8 @@
 
 ### Viewer and web server
 
+- Move Places beside the dimension selector and add a scrollable server command reference with a README link.
+
 - Restore manual detail settings from shared links and omit the setting in Auto detail mode.
 
 - Use blue-slate controls with orange and cyan accents throughout the live viewer and both static demos. Make server sun tracking opt-in.
