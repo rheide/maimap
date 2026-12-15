@@ -79,6 +79,13 @@ app.whenReady().then(async()=>{
     for(let i=0;i<50&&!await js('cursorLabel.includes(" · ")');i++)await wait(100);
     assert.match(await js('cursorLabel'),/Z -\d+ +· +\w/);
     console.log('Overlay depth, shadow coverage, server clock manual override, sun frame consistency and biome hover passed');
+    const detailLink=await js("detailMenu.value='4';detailMenu.dispatchEvent(new Event('change'));location.search");
+    assert.equal(new URLSearchParams(detailLink).get('detail'),'4');
+    await open(detailLink);
+    assert.equal(await js('detailMenu.value+":"+activeStep'),'4:4');
+    assert.equal(await js("detailMenu.value='0';detailMenu.dispatchEvent(new Event('change'));mapParams().has('detail')"),false);
+    await open(detailLink.replace('detail=4','detail=invalid'));
+    assert.equal(await js('detailMenu.value'),'0');
     // Exercise the real Places menu without writing to the map or leaving a preference.
     assert(await js(`(()=>{
         const before=localStorage.getItem(preferenceKey);

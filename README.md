@@ -17,7 +17,7 @@ All MaiMap project code is LLM-generated. Expect bugs. Back up your world and te
 
 Both demos use the live viewer’s desktop detail settings and WebAssembly face merging. On HTTPS or localhost, desktop browsers can cache geometry for repeat visits.
 
-The logo arrow points north (−Z). **Shadows** starts with fixed lighting. Enable **Follow server sun** to follow the world clock. Pan with the arrow keys or WASD, zoom with + or −, rotate 90° with Q or E, and tilt with Page Up or Page Down. Press I for isometric view. On phones, tap the sliders to show the controls. Open **Shadows** to toggle shadows or adjust the sun.
+Shared links remember manual detail levels. Choose **Auto detail** to remove that setting from the URL. The logo arrow points north (−Z). **Shadows** starts with fixed lighting. Enable **Follow server sun** to follow the world clock. Pan with the arrow keys or WASD, zoom with + or −, rotate 90° with Q or E, and tilt with Page Up or Page Down. Press I for isometric view. On phones, tap the sliders to show the controls. Open **Shadows** to toggle shadows or adjust the sun.
 
 To run the village locally, use JDK 18 or later from the repository root. For the city, change `demo-vanilla` to `demo`.
 

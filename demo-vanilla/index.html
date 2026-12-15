@@ -1403,6 +1403,9 @@ function syncCameraUrl(){
     for(const [key,value] of Object.entries(camera)){
         params.set(key,String(Number(value.toFixed(4))));
     }
+    // Share the chosen setting, never the transient grid used during loading.
+    const detail=el('detail').value;
+    if(detail==='0')params.delete('detail');else params.set('detail',detail);
     for(const [key,value,defaultValue] of [['sunAz',el('sun-bearing').value,'225'],['sunAlt',el('sun-alt').value,'49'],['sunSync',canFollowSun&&el('sun-follow').checked?'1':'','']]){
         if(value===defaultValue)params.delete(key);else params.set(key,value);
     }
@@ -3415,7 +3418,11 @@ canvas.onpointermove=e=>{
     interact();
 };
 canvas.oncontextmenu=e=>e.preventDefault();canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(clamp(e.deltaY,-150,150)*.002))},{passive:false});
-el('plus').onclick=()=>zoom(.75);el('minus').onclick=()=>zoom(1/.75);el('detail').onchange=()=>{coverageStep=0;loadScene(true).catch(fail)};
+el('plus').onclick=()=>zoom(.75);el('minus').onclick=()=>zoom(1/.75);
+const detailMenu=el('detail');
+detailMenu.value=mapParams().get('detail')??'0';
+if(detailMenu.selectedIndex<0)detailMenu.value='0';
+detailMenu.onchange=()=>{coverageStep=0;syncCameraUrl();loadScene(true).catch(fail)};
 function setOrientation(angle,tilt){
     if(!active)return;
     az=angle;pitch=tilt;
