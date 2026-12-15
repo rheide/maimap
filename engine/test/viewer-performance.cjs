@@ -40,3 +40,20 @@ for(const step of [2,4])for(const f of [0,1,4,5]){
         [dx+(f<2?4:5),80,dz+(f<2?5:4),f,1,21,23,3]]);
 }
 console.log('Grid facade materials and openings passed');
+// Repeated native placements with irrelevant bits share geometry. A part,
+// connected texture, biome tint or texture variant must remain distinct.
+const packMesh=Function('appearance','return '+src.slice(src.indexOf('function packMesh('),src.indexOf('// All lanes share')))(extract('appearance'));
+const face=[2,0,[[0,1,0],[0,1,1],[1,1,1],[1,1,0]],[[0,0],[0,1],[1,1],[1,0]]];
+function native(extra,masks,rectangles=true){
+    const model={kind:'native',faces:Array(6).fill(0),quads:[face],...extra};
+    return packMesh(masks.map((mask,i)=>[i,70,-i,6,1,1,0,mask]),false,
+        {images:[0],materials:[model]},false,rectangles);
+}
+for(const rectangles of [true,false]){
+    const mesh=native({parts:[[2,true,[face]]]},[0,1,4,6],rectangles);
+    assert.deepEqual(mesh.groups.map(g=>[g.copies,g.count]),[[2,4],[2,8]]);
+    assert.equal(mesh.all.byteLength,12*32);
+    for(const key of ['ctm','biomeColors','textureVariants'])
+        assert.equal(native({[key]:key==='ctm'?0:{}},[0,1,256],rectangles).groups.length,3);
+}
+console.log('Native model grouping and mask checks passed');

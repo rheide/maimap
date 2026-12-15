@@ -756,7 +756,36 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
         }
         used(){return this.bytes.subarray(0,this.length/13*stride)}
     }
-    const opaque=new Vertices(template?16:Math.min(rectangles?8192:65536,Math.max(256,rows.length*4))),transparent=new Vertices(template?4:64),centers=[],instances=new Map();
+    // A grid quad can use one rectangle. A single captured placement can
+    // expand into hundreds of quads. Count those during spatial bucketing.
+    // A 24-block bucket index fits in 22 bits across the world border.
+    const buckets=new Map(),counts=new Map();
+    let solid=0,blend=0,placements=false;
+    for(const row of rows){
+        const key=catalog.wide?0:Math.floor(row[0]/24)*4194304+Math.floor(row[2]/24);
+        let bucket=buckets.get(key);
+        if(!bucket)buckets.set(key,bucket=[]);
+        bucket.push(row);
+        if(row[3]!==6||template)continue;
+        placements=true;
+        const id=row[6],variant=row[7],model=catalog.materials[id];
+        if(model.kind!=='captured'&&model.kind!=='space glass')continue;
+        const code=id*65536+variant;
+        let count=counts.get(code);
+        if(!count){
+            const faces=(model.variants??catalog.materials[model.geometryRef]?.variants)?.[variant];
+            if(!faces)continue;
+            let transparent=0;
+            for(const q of faces)if(q[4]||q[7])transparent++;
+            count=[4*(faces.length-transparent),4*transparent];
+            counts.set(code,count);
+        }
+        solid+=count[0];blend+=count[1];
+    }
+    const initial=compact&&rectangles?(placements?Math.min(8192,rows.length*4):0):Math.min(65536,Math.max(256,rows.length*4));
+    const opaque=new Vertices(template?16:solid?solid+Math.min(8192,rows.length):initial);
+    const transparent=new Vertices(template?4:blend?blend+rows.length:64);
+    const centers=[],instances=new Map();
     const rect=compact&&rectangles?new Vertices(Math.min(32768,rows.length)):null,rectRanges=[];
     let mat,aux,m,faceTextures, appearanceCache=new Map();
     function quad(points,f,uv,layerOpacity,vertexTint,lit,ox=0,oy=0,oz=0,sx=1,sy=1,sz=1,light=null,offset=0){
@@ -820,12 +849,7 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
         opaque.length=end*13;
         return true;
     }
-    const buckets=new Map(),ranges=[];
-    for(const row of rows){
-        const key=catalog.wide?0:Math.floor(row[0]/24)+','+Math.floor(row[2]/24);
-        if(!buckets.has(key))buckets.set(key,[]);
-        buckets.get(key).push(row);
-    }
+    const ranges=[];
     for(const batch of buckets.values()){
         const start=opaque.length/13,firstRect=rect?rect.length/13:0;
         let xmin=Infinity,ymin=Infinity,zmin=Infinity,xmax=-Infinity,ymax=-Infinity,zmax=-Infinity;
@@ -849,14 +873,19 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
                     }
                     offset+=16;continue;
                 }
-                faceTextures=[];faceTextures[side]=tex<0?catalog.images.length:tex;
+                faceTextures??=[];faceTextures[side]=tex<0?catalog.images.length:tex;
                 quad(points,side,uv,translucent?(m.kind==='captured'?.999:.93):1,tint,sourceLight,x,y,z,1,1,1,m.decodedColors,offset);
                 offset+=16;
             }
             continue;
         }
         if(m.kind==='native'&&f===6){
-            const key=mat*256+aux;
+            // Only masks affecting a connected part, biome tint or CTM
+            // change a native model. Other placements share a draw call.
+            let mask=0;
+            if(m.ctm!=null||m.biomeColors||m.textureVariants)mask=aux;
+            else if(m.parts)for(const part of m.parts)mask|=aux&(1<<part[0]);
+            const key=mat*65536+mask;
             if(!instances.has(key))instances.set(key,[]);
             instances.get(key).push(x,y,z);continue;
         }
@@ -916,8 +945,15 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
         if(rectCount)rectRanges.push({start:firstRect,count:rectCount,...bounds});
     }
     const countOpaque=opaque.length/13, groups=[];
+    let capacity=countOpaque;
+    for(const key of instances.keys()){
+        const model=catalog.materials[Math.floor(key/65536)];
+        capacity+=4*model.quads.length;
+        if(model.parts)for(const [f,on,quads] of model.parts)if(!!((key%65536)&(1<<f))===on)capacity+=4*quads.length;
+    }
+    if(capacity*stride>opaque.bytes.length)opaque.allocate(capacity);
     for(const [key,offsets] of instances){
-        mat=Math.floor(key/256);aux=key%256;m=catalog.materials[mat];const start=opaque.length/13;
+        mat=Math.floor(key/65536);aux=key%65536;m=catalog.materials[mat];const start=opaque.length/13;
         const selected=[m.quads,...(m.parts||[]).filter(([f,on])=>!!(aux&(1<<f))===on).map(p=>p[2])];
         for(const set of selected)for(const [side,tex,points,uv] of set){faceTextures=[];faceTextures[side]=tex;quad(points,side,uv)}
         // Instances arrive in spatial bucket order. Keep contiguous runs for frustum culling.
@@ -933,10 +969,17 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
         }
         groups.push({start,count:opaque.length/13-start,offsets:new Float32Array(offsets),copies:offsets.length/3,runs});
     }
-    const solids=opaque.used(),blends=transparent.used(),bytes=new Uint8Array(solids.length+blends.length);
-    bytes.set(solids);bytes.set(blends,solids.length);
+    const solids=opaque.used(),blends=transparent.used();
+    let bytes;
+    if(!blends.length&&solids.length===solids.buffer.byteLength)bytes=solids;
+    else if(!solids.length&&blends.length===blends.buffer.byteLength)bytes=blends;
+    else{
+        bytes=new Uint8Array(solids.length+blends.length);
+        bytes.set(solids);bytes.set(blends,solids.length);
+    }
     const all=compact?bytes:new Float32Array(bytes.buffer);
-    return {rect:rect?.used().slice(),rectRanges,groups,all,compact,centers:new Float32Array(centers),ranges,countOpaque,transparentStart:opaque.length/13};
+    const used=rect?.used();
+    return {rect:used&&used.byteLength===used.buffer.byteLength?used:used?.slice(),rectRanges,groups,all,compact,centers:new Float32Array(centers),ranges,countOpaque,transparentStart:opaque.length/13};
 }
 // All lanes share one upload allowance while dragging. Large transfers
 // yield between slices. A stopped camera immediately resumes full speed.
@@ -1878,8 +1921,7 @@ function districtWorker(){
     // stretch a skylight over a whole tower. Sample the existing surface
     // faces along steep edges, without instancing any full models.
     function wallStrips(rows,begin,detail,dx,dz,palette,step){
-        const columns=new Map();
-        const key=(x,z)=>(x-dx)*128+(z-dz);
+        let columns;
         const strips=[];
         // Bound temporary memory even on maps with extreme height differences.
         let remaining=65536;
@@ -1895,10 +1937,9 @@ function districtWorker(){
                 for(let d=-1;d<step;d++){
                     const X=a-(f<2?direction*d:0),Z=b-(f<2?0:direction*d);
                     if(X<dx||X>=dx+128||Z<dz||Z>=dz+128)continue;
-                    const k=key(X,Z);
-                    let list=columns.get(k);
-                    if(!list)columns.set(k,list=[]);
-                    list.push([strip,d]);
+                    columns??=new Array(128*128);
+                    const k=(X-dx)*128+Z-dz;
+                    (columns[k]??=[]).push(strip,d);
                 }
             }
         }
@@ -1907,9 +1948,10 @@ function districtWorker(){
             const [x,y,z,f,w,h]=r;
             if(f===2||f===3)continue;
             for(let j=0;j<(f===6?1:w);j++){
-                const list=columns.get((x+(f===4||f===5?j:0))*128+z+(f<2?j:0));
+                const list=columns[(x+(f===4||f===5?j:0))*128+z+(f<2?j:0)];
                 if(!list)continue;
-                for(const [strip,d] of list){
+                for(let k=0;k<list.length;k+=2){
+                    const strip=list[k],d=list[k+1];
                     if(f!==6&&f!==strip.f)continue;
                     const score=2*d+(f===6?1:0);
                     const end=Math.min(strip.h,y+(f===6?1:h)-strip.y);
@@ -2203,7 +2245,7 @@ function districtWorker(){
 // The persistent cache is optional. Both GPU programs and the original
 // tile inputs must agree before a mesh can be reused after a reload.
 // Bump meshFormat whenever the vertex layout or meshing semantics change.
-const meshLimit=128*1024*1024,meshFormat=step=>step===2||step===4?4:1;
+const meshLimit=128*1024*1024,meshFormat=step=>step===2||step===4?4:staticDigest?1:2;
 let meshWriter,meshKeys,meshReady,staticDigest;
 const sharedMeshes=new Set();
 let sharedTag,sharedBusy=false,lastSharedCheck=-Infinity;

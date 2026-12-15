@@ -8,6 +8,7 @@
 
 ### Viewer and web server
 
+- Group repeated models by the flags that affect their appearance. Size mesh buffers for captured geometry and skip unused vertex allocations for rectangular terrain.
 - Preserve wall panels and window frames under transparent roofs on wide maps using the detail already loaded for openings.
 
 - Keep bridge openings visible on wide maps without building every nearby model after live repairs. Use compact grid materials and reuse mesh caches on LAN HTTP.
