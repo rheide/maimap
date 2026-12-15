@@ -12,7 +12,8 @@ import static local.maimap.engine.IO.*;
  * and screenshot tools keep their complete, self-contained manifest. */
 final class LiveIndex {
     private final Path index;
-    boolean trackGeometry;
+    boolean trackGeometry,serveParts;
+    private volatile Set<String> modelPages=Collections.emptySet();
     final GridMaterials grid=new GridMaterials();
     volatile GeometryScene geometry;
     private BasicFileAttributes stamp;
@@ -104,6 +105,15 @@ final class LiveIndex {
             byte[] body=regions.get(name);
             if(body==null)body=gzip(raw);
             next.put(name,body);names.add(name);
+        }
+        if(serveParts){
+            JsonObject files=data.getAsJsonObject("catalogFiles");
+            if(files.has("pages")&&files.has("pageSize")&&files.get("pageSize").getAsInt()==512){
+                Set<String> namesNow=new HashSet<>();
+                for(JsonElement e:files.getAsJsonArray("pages"))namesNow.add(e.getAsString());
+                modelPages=namesNow;
+                data.addProperty("modelParts",true);
+            }
         }
         if(!grid.empty())data.addProperty("gridMaterials",true);
         data.add("regions",names);
@@ -198,13 +208,33 @@ final class LiveIndex {
         return out.toByteArray();
     }
     static Batch plan(Path site,String route,MeshCache cache,LiveIndex index)throws IOException{
+        if(route.startsWith("batch/parts1/")){
+            if(index==null||cache==null||route.length()>1100||
+                !route.matches("batch/parts1/[a-f0-9]{64}[01][0-9a-f](-[a-f0-9]{64}[01][0-9a-f]){0,15}"))return null;
+            String[] keys=route.substring("batch/parts1/".length()).split("-");
+            byte[][] parts=new byte[keys.length][];
+            int[] ends=new int[keys.length];
+            int total=4*keys.length;
+            Batch result=new Batch(new Path[keys.length],parts,ends);
+            for(int i=0;i<keys.length;i++){
+                String name="models-"+keys[i].substring(0,64)+".bin.gz";
+                int group=Integer.parseInt(keys[i].substring(64),16);
+                if(index.modelPages.contains(name))
+                    parts[i]=cache.part(site.resolve(name),group,16777216-total-keys.length);
+                // A single byte signals a cold or evicted range. The browser
+                // can use the original page while the background writer runs.
+                if(parts[i]==null){parts[i]=new byte[1];result.cacheable=false;}
+                total+=parts[i].length;ends[i]=total;
+            }
+            return result;
+        }
         boolean cells=route.startsWith("batch/atlas1/");
         if(cells)route="batch/sprites/"+route.substring("batch/atlas1/".length());
         boolean projected=route.startsWith("batch/grid1/");
         if(projected)route="batch/models/"+route.substring("batch/grid1/".length());
         boolean binary=route.startsWith("batch/mesh1/");
         if(binary)route="batch/models/"+route.substring("batch/mesh1/".length());
-        if(route.length()>1100||!route.matches("batch/(regions|models|sprites|structure|lod-[0-9]{1,3})/[a-f0-9]{64}(-[a-f0-9]{64}){1,15}"))return null;
+        if(route.length()>1100||!route.matches("batch/(regions|models|sprites|structure|lod-[0-9]{1,3})/[a-f0-9]{64}(-[a-f0-9]{64}){0,15}"))return null;
         String[] parts=route.split("/"),hashes=parts[2].split("-");
         Path[] paths=new Path[hashes.length];
         byte[][] restored=new byte[paths.length][];

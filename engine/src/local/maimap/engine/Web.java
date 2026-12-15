@@ -51,7 +51,7 @@ final class Web implements AutoCloseable {
     Web(Path site,Path bridge,Properties config){
         this.site=site;this.bridge=bridge;this.config=config;
         biomes=new Biomes(config);
-        history=site.resolve("snapshots");liveIndex=new LiveIndex(site);meshCache=new MeshCache(site,config);geometry=new GeometryCache(site,config,liveIndex);
+        history=site.resolve("snapshots");liveIndex=new LiveIndex(site);meshCache=new MeshCache(site,config);liveIndex.serveParts=meshCache.limit>0;geometry=new GeometryCache(site,config,liveIndex);
     }
     void start()throws IOException{
         if(!Boolean.parseBoolean(config.getProperty("webEnabled","true")))return;

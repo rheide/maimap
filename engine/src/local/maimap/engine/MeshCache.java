@@ -31,25 +31,31 @@ final class MeshCache implements AutoCloseable {
                 t.setDaemon(true);t.setPriority(Thread.MIN_PRIORITY);return t;
             });
     }
-    Path lookup(Path original){
+    Path lookup(Path original){return lookup(original,false);}
+    private Path target(Path original,boolean parts){
+        String name=original.getFileName().toString();
+        return dir.resolve(parts?"parts1-"+name.substring(7):name);
+    }
+    private Path lookup(Path original,boolean parts){
         if(limit<=0||Files.isSymbolicLink(dir))return original;
-        Path cached=dir.resolve(original.getFileName());
+        Path cached=target(original,parts);
         if(Files.isRegularFile(cached,LinkOption.NOFOLLOW_LINKS))return cached;
-        if(writer!=null&&pending.size()<512&&pending.add(original)){
+        if(writer!=null&&pending.size()<512&&pending.add(cached)){
             try{writer.execute(()->{
-                try{generate(original);}
+                try{generate(original,parts);}
                 catch(IOException|RuntimeException ex){System.err.println("[MaiMap] Using original catalog page: "+ex);}
-                finally{pending.remove(original);}
-            });}catch(RejectedExecutionException ex){pending.remove(original);}
+                finally{pending.remove(cached);}
+            });}catch(RejectedExecutionException ex){pending.remove(cached);}
         }
         return original;
     }
-    void generate(Path original)throws IOException{
+    void generate(Path original)throws IOException{generate(original,false);}
+    void generate(Path original,boolean parts)throws IOException{
         if(Files.isSymbolicLink(dir))return;
         if(!initialized){
             Files.createDirectories(dir);
             try(DirectoryStream<Path> entries=Files.newDirectoryStream(dir)){
-                for(Path p:entries)if(p.getFileName().toString().matches("(models|sprites)-[0-9a-f]{64}\\.bin\\.gz")&&Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)){
+                for(Path p:entries)if(p.getFileName().toString().matches("(models|sprites|parts1)-[0-9a-f]{64}\\.bin\\.gz")&&Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)){
                     long size=Files.size(p);
                     if(sizes.put(p,size)==null)total+=size;
                 }
@@ -57,7 +63,7 @@ final class MeshCache implements AutoCloseable {
             initialized=true;
             trim(0);
         }
-        Path cached=dir.resolve(original.getFileName());
+        Path cached=target(original,parts);
         if(sizes.containsKey(cached)&&Files.isRegularFile(cached,LinkOption.NOFOLLOW_LINKS))return;
         boolean sprite=original.getFileName().toString().startsWith("sprites-");
         byte[] source=Published.read(original);
@@ -67,13 +73,28 @@ final class MeshCache implements AutoCloseable {
         Runtime vm=Runtime.getRuntime();
         long free=vm.maxMemory()-vm.totalMemory()+vm.freeMemory();
         if(expanded>24L*1024*1024||free<expanded*(sprite?4:18)+Math.min(96L*1024*1024,vm.maxMemory()/4))return;
-        byte[] page=sprite?cells(source):MeshPage.encode(source);
+        byte[] page=sprite?cells(source):parts?MeshPage.parts(source):MeshPage.encode(source);
         if(page.length>limit||page.length>4194304||Thread.currentThread().isInterrupted())return;
         Long prior=sizes.remove(cached);
         if(prior!=null)total-=prior;
         trim(page.length);
         atomic(cached,page);
         sizes.put(cached,(long)page.length);total+=page.length;
+    }
+    byte[] part(Path original,int group,int budget)throws IOException{
+        Path file=lookup(original,true);
+        if(file.equals(original))return null;
+        try(java.nio.channels.FileChannel channel=java.nio.channels.FileChannel.open(file,StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS)){
+            ByteBuffer offsets=buffer(8);
+            channel.position(4L*group);
+            while(offsets.hasRemaining())if(channel.read(offsets)<0)return null;
+            int start=offsets.getInt(0),end=offsets.getInt(4);
+            if(start<MeshPage.HEADER||end<=start||end-start>budget||end>channel.size())return null;
+            ByteBuffer body=buffer(end-start);
+            channel.position(start);
+            while(body.hasRemaining())if(channel.read(body)<0)return null;
+            return body.array();
+        }catch(NoSuchFileException evicted){return null;}
     }
     void warmSprites(JsonObject files){
         if(writer==null||files==null||!files.has("sprites")||files.has("rgba")&&files.get("rgba").getAsBoolean())return;

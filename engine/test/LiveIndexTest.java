@@ -53,6 +53,36 @@ public final class LiveIndexTest {
             String hash=source.getFileName().toString().substring(7,71);
             byte[] mesh=LiveIndex.batch(dir,"batch/mesh1/"+hash+"-"+hash,cache);
             check(mesh!=null&&mesh.length==8+2*Files.size(cached));
+            // A range crossing a 16-record boundary must rebase its light
+            // bytes, retain global model references and exclude unused data.
+            JsonArray split=new JsonArray();
+            for(int i=0;i<16;i++)split.add(obj("kind","cube","name","unused"));
+            split.add(obj("kind","captured","geometryRef",7,"lightRange",new int[]{2,2}));
+            split.add(obj("kind","captured","geometryRef",8,"lightRange",new int[]{2,2}));
+            byte[] header=bytes(JSON.toJson(split));
+            byte[] body=gzip(buffer(4+header.length+5).putInt(header.length).put(header).put(new byte[]{1,2,3,4,5}).array());
+            String pageName=blob(dir,"models",body);
+            Path file=dir.resolve(pageName);
+            String prefix="batch/parts1/"+pageName.substring(7,71);
+            LiveIndex parts=new LiveIndex(dir);
+            parts.serveParts=true;
+            JsonObject scene=obj("tiles",Collections.singletonList(tile(0,a)));
+            publishIndex(dir.resolve("index.html"),template,obj("scenes",Collections.singletonList(scene),
+                "catalogFiles",obj("pageSize",512,"pages",new String[]{pageName})));
+            parts.page();
+            check(LiveIndex.plan(dir,prefix+"20",cache,parts)==null);
+            check(LiveIndex.plan(dir,prefix+"../",cache,parts)==null);
+            check(!LiveIndex.plan(dir,"batch/parts1/"+hash+"00",cache,parts).cacheable);
+            cache.generate(file,true);
+            LiveIndex.Batch batch=LiveIndex.plan(dir,prefix+"01",cache,parts);
+            check(batch.cacheable);
+            ByteBuffer group=ByteBuffer.wrap(unzip(batch.memory[0])).order(ByteOrder.LITTLE_ENDIAN);
+            check(group.getInt()==MeshPage.MAGIC&&group.getInt()==2);
+            check(group.getInt(16)==group.capacity()-2&&group.get(group.capacity()-2)==3&&group.get(group.capacity()-1)==4);
+            JsonObject row=parse(new String(group.array(),28,group.getInt(20),"UTF-8"));
+            check(row.get("geometryRef").getAsInt()==7&&row.getAsJsonArray("lightRange").get(0).getAsInt()==0);
+            check(!LiveIndex.plan(dir,prefix+"02",cache,parts).cacheable);
+            check(LiveIndex.plan(dir,"batch/mesh1/"+hash,cache,parts)!=null);
             LiveIndex index=new LiveIndex(dir);
             String name=source.getFileName().toString(),route="batch/grid1/"+hash+"-"+hash;
             check(LiveIndex.plan(dir,route,null,index)==null);

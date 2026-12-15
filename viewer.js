@@ -421,7 +421,7 @@ function packReader(fetchBlob,limit,budget=0,wholeKey=false){
 // are cumulative offsets; release each gzip member as soon as it arrives.
 async function streamedBatch(response,count){
     const size=Number(response.headers.get('Content-Length'));
-    if(!response.body||!Number.isInteger(size)||size<=4*count||size>(/\/batch\/(atlas1|mesh1|geometry)\//.test(response.url)?16777216:4194304))
+    if(!response.body||!Number.isInteger(size)||size<=4*count||size>(/\/batch\/(atlas1|mesh1|parts1|geometry)\//.test(response.url)?16777216:4194304))
         throw Error('Invalid batch length');
     const reader=response.body.getReader(),pending=[];
     const members=Array.from({length:count},()=>{
@@ -475,8 +475,27 @@ const fetchPack=async url=>{
         return streamedBatch(res,url.slice(url.lastIndexOf('/')+1).split('-').length);
     return res.blob();
 };
+// Share compressed model groups across workers. A cold group falls back
+// to its single parent page while the host prepares smaller responses.
+const queuedParts=[];
+const modelPart=packReader(key=>new Promise((resolve,reject)=>{
+    queuedParts.push({key,resolve,reject});
+    if(queuedParts.length===1)setTimeout(flushParts,2);
+}),compactMobile?256:2048,(compactMobile?4:32)*1024*1024);
+function flushParts(){
+    while(queuedParts.length){
+        const batch=queuedParts.splice(0,16);
+        const url='batch/parts1/'+batch.map(r=>r.key).join('-');
+        fetchPack(url).then(pack=>{
+            batch.forEach(({resolve,reject},i)=>{
+                if(!pack.members){reject(Error('No model stream'));return}
+                pack.members[i].then(blob=>blob.size>1?resolve(blob):reject(Error('Cold group')),reject);
+            });
+        },error=>batch.forEach(r=>r.reject(error)));
+    }
+}
 const terrainPacks=packReader(fetchPack,compactMobile?12:512,compactMobile?0:32*1024*1024);
-const modelPacks=packReader(fetchPack,256,64*1024*1024);
+const modelPacks=packReader(fetchPack,256,(data.modelParts?32:64)*1024*1024);
 const readPack=url=>(!compactMobile&&url.includes('batch/mesh1/')?modelPacks:terrainPacks)(url);
 readPack.member=async url=>{
     const pack=await readPack(url);
@@ -1751,6 +1770,7 @@ function districtWorker(){
             return [m,lighting,bytes];
         };
     }
+    let requestParts;
     async function loadMaterials(rows){
         if(!catalog.files)return;
 
@@ -1771,12 +1791,42 @@ function districtWorker(){
                 if(!byPage.has(page))byPage.set(page,[]);
                 byPage.get(page).push(id);
             }
-            const list=Array.from(byPage);
-            async function read([page,ids]){
+            const groups=new Map(),list=[];
+            for(const [page,ids] of byPage){
+                const hash=requestParts&&/models-([a-f0-9]{64})[.]bin[.]gz$/.exec(originalMember(catalog.files.pages[page]))?.[1];
+                if(!hash||pages.has(page)){list.push([page,ids]);continue}
+                for(const id of ids){
+                    const part=Math.floor(id%size/16);
+                    const key=hash+part.toString(16).padStart(2,'0');
+                    if(!groups.has(key))groups.set(key,[page,[]]);
+                    groups.get(key)[1].push(id);
+                }
+            }
+            const keys=Array.from(groups.keys()).filter(k=>!pages.has(k));
+            const parts=keys.length?await requestParts(keys):[];
+            const fallback=new Map();
+            let index=0;
+            for(const [key,[page,ids]] of groups){
+                const blob=pages.has(key)?null:parts[index++];
+                if(blob||pages.has(key))list.push([key,ids,blob,pages.get(key)]);
+                else{
+                    if(!fallback.has(page))fallback.set(page,[]);
+                    fallback.get(page).push(...ids);
+                }
+            }
+            list.push(...fallback);
+            async function read([page,ids,blob,held]){
                 let buf=pages.get(page);
                 if(buf)pages.delete(page);
                 else{
-                    buf=await catalogBuffer(catalog.files.pages[page]);
+                    // The LRU can evict a queued group while earlier groups inflate.
+                    if(held)buf=held;
+                    else if(blob)buf=await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+                    else{
+                        const url=catalog.files.pages[page];
+                        const single=requestParts&&originalMember(url).replace(/models-([a-f0-9]{64})[.]bin[.]gz$/,'batch/mesh1/$1#0');
+                        buf=await catalogBuffer(requestParts?single:url);
+                    }
                     pageBytes+=buf.byteLength;
                 }
                 pages.set(page,buf);
@@ -1786,7 +1836,7 @@ function districtWorker(){
                 }
                 const get=modelPage(buf);
                 for(const id of ids){
-                    const [m,lighting,cost]=get(id%size);
+                    const [m,lighting,cost]=get(id%(typeof page==='string'?16:size));
                     if(m.lightRange)m.decodedColors=new Uint8Array(buf,lighting+m.lightRange[0],m.lightRange[1]).slice();
                     const bytes=cost+256+(m.decodedColors?.length??0);
                     hot.set(id,{m,bytes});hotBytes+=bytes;bind(id,m);
@@ -2078,6 +2128,7 @@ function districtWorker(){
                 });
                 readPack=packReader(ask,catalog.compactMobile?3:8);
                 readPack.member=ask;
+                if(catalog.files?.parts)requestParts=keys=>ask({keys});
             }
             return;
         }
@@ -2727,12 +2778,17 @@ async function loadDistrictTiles(scene,step){
             const worker=new Worker(url);
             const channel=data.packed?new MessageChannel():null;
             if(channel)channel.port1.onmessage=async({data:url,ports:[reply]})=>{
-                try{reply.postMessage(await (/#\d+$/.test(url)?readPack.member(url):readPack(url)))}
-                catch(error){reply.postMessage({error:String(error)})}
+                try{
+                    if(Array.isArray(url.keys)){
+                        reply.postMessage(await Promise.all(url.keys.map(k=>modelPart(k).catch(()=>null))));
+                        return;
+                    }
+                    reply.postMessage(await (/#\d+$/.test(url)?readPack.member(url):readPack(url)))
+                }catch(error){reply.postMessage({error:String(error)})}
                 finally{reply.close()}
             };
             worker.postMessage({port:channel?.port2,catalog:{materials:data.materials??[],images:{length:data.images.length},compactMobile,budget:(compactMobile?1.5:20)*1024*1024/count,
-                files:data.catalogFiles?{grid:!!data.gridMaterials&&!compactMobile,billboards:data.catalogFiles.billboards,pageSize:data.catalogFiles.pageSize,pages:data.catalogFiles.pages.map(name=>new URL(name,document.baseURI).href)}:null}},channel?[channel.port2]:[]);
+                files:data.catalogFiles?{parts:!!data.modelParts,grid:!!data.gridMaterials&&!compactMobile,billboards:data.catalogFiles.billboards,pageSize:data.catalogFiles.pageSize,pages:data.catalogFiles.pages.map(name=>new URL(name,document.baseURI).href)}:null}},channel?[channel.port2]:[]);
             districtWorkers.push(worker);
         }
         URL.revokeObjectURL(url);

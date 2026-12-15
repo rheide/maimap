@@ -68,6 +68,44 @@ final class MeshPage {
         int length=original.getInt();
         JsonArray rows=JsonParser.parseString(new String(original.array(),4,length,"UTF-8")).getAsJsonArray();
         original.position(4+length);
+        return encode(rows,original);
+    }
+    // Keep one cache file per content hash. Each range is independently
+    // decodable with its own dictionary and only its own lighting bytes.
+    static final int GROUP=16,HEADER=33*4;
+    static byte[] parts(byte[] source)throws IOException{
+        ByteBuffer in=ByteBuffer.wrap(unzip(source)).order(ByteOrder.LITTLE_ENDIAN);
+        int length=in.getInt(),base=4+length;
+        JsonArray rows=JsonParser.parseString(new String(in.array(),4,length,"UTF-8")).getAsJsonArray();
+        if(rows.size()>512)throw new IOException("Oversized model page");
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        ByteBuffer offsets=buffer(HEADER);
+        offsets.putInt(HEADER);
+        for(int start=0;start<rows.size();start+=GROUP){
+            JsonArray group=new JsonArray();
+            ByteArrayOutputStream lights=new ByteArrayOutputStream();
+            Map<Long,Integer> locations=new HashMap<>();
+            for(int i=start;i<Math.min(start+GROUP,rows.size());i++){
+                JsonObject m=rows.get(i).getAsJsonObject();
+                if(m.has("lightRange")){
+                    JsonArray range=m.getAsJsonArray("lightRange");
+                    int from=range.get(0).getAsInt(),n=range.get(1).getAsInt();
+                    long key=((long)from<<32)|(n&0xffffffffL);
+                    Integer offset=locations.get(key);
+                    if(offset==null){
+                        offset=lights.size();locations.put(key,offset);
+                        lights.write(in.array(),base+from,n);
+                    }
+                    range.set(0,new JsonPrimitive(offset));
+                }
+                group.add(m);
+            }
+            out.write(encode(group,ByteBuffer.wrap(lights.toByteArray())));
+            offsets.putInt(HEADER+out.size());
+        }
+        return buffer(HEADER+out.size()).put(offsets.array()).put(out.toByteArray()).array();
+    }
+    private static byte[] encode(JsonArray rows,ByteBuffer original)throws IOException{
         MeshPage page=new MeshPage();
         ByteArrayOutputStream meta=new ByteArrayOutputStream();
         int[] ends=new int[rows.size()];
