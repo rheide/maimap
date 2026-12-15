@@ -213,6 +213,14 @@ java -jar forge/maimap-neoforge-1.21.1.jar --help
 
 The two release files are `forge/maimap.jar` and `forge/maimap-neoforge-1.21.1.jar`. Each works on both Linux and Windows x86-64. Distribute only the file for your Minecraft version.
 
+For a release, use the following command with the same prepared dependencies and bridge. It requires Java 8 for compatibility tests, OpenSSL and curl with HTTP/2 support.
+
+```sh
+JAVA8=/path/to/java8/bin/java bash forge/release.sh "$deps"
+```
+
+Each package build removes unreachable Netty class families, retains platform utilities and stores the inner engine uncompressed. The outer JAR compresses that engine as one stream. This reduces downloads at the cost of a larger extracted engine in the temporary directory. The release script builds twice with the same inputs and JDK, compares bytes, checks both bundled SQLite platforms, exercises HTTP/2 and runs the engine tests before copying the pair to `releases/`. Keep the dependency hashes pinned and rerun the checks after upgrades. The HTTP/2 test uses a temporary local certificate and an ephemeral loopback port.
+
 Substitute `forge` or `neoforge` for `both` in both scripts to build a single target. The NeoForge target does not require a 1.12.2 workspace. The Forge target skips the modern client download. Refresh the bridge with `forge/build.sh` after editing its sources.
 
 Both packages contain the same Java 8 engine JAR, viewer, Gson, SLF4J and the Linux and Windows x86-64 SQLite JDBC binaries. The outer JAR starts a separate JVM using the current Java installation. Allow native library loading from the JVM temporary directory. The 768 MiB default limits heap, not total process memory. One or two extraction workers share that heap. HTTP and SQLite stay outside the game JVM.
