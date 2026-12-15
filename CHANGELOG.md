@@ -8,7 +8,7 @@
 
 ### Viewer and web server
 
-- Use blue-slate controls with orange and cyan accents throughout the live viewer and both static demos.
+- Use blue-slate controls with orange and cyan accents throughout the live viewer and both static demos. Make server sun tracking opt-in.
 
 - Add local pins with JSON import and export. Rotate the MaiMap logo to show north as the camera turns or tilts.
 

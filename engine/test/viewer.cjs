@@ -33,10 +33,15 @@ app.whenReady().then(async()=>{
         assert(separated,'Overlay depth collision');
     }
     await open('?x=1281.4926&y=149&z=-12088.1945&az=45.25&pitch=26.5844&span=14.8404');
+    assert.equal(await js("el('sun-follow').checked"),false);
+    assert.equal(await js("performance.getEntriesByType('resource').some(r=>r.name.includes('clock.json'))"),false);
+    const follow=await js("el('sun-follow').click();location.search");
+    assert.equal(new URLSearchParams(follow).get('sunSync'),'1');
     for(let i=0;i<60&&!await js('!!serverClock');i++)await wait(100);
+    assert(await js('!!serverClock'));
     assert.equal(await js("el('sun-follow').checked"),true);
     const manual=await js("el('sun-follow').click();location.search");
-    assert.equal(new URLSearchParams(manual).get('sunSync'),'0');
+    assert.equal(new URLSearchParams(manual).get('sunSync'),null);
     await open(manual);
     assert.equal(await js("el('sun-follow').checked"),false);
     assert(await js(`(()=>{
@@ -45,22 +50,30 @@ app.whenReady().then(async()=>{
         return m&&[0,1,2].every(i=>Math.abs(m[i]*x+m[i+4]*69+m[i+8]*z+m[i+12])<1);
     })()`),'Ground beneath wall sign outside shadow projection');
     await open('?x=2870.1771&y=149&z=-13134.3449&az=45&pitch=30&span=25.8395&sunSync=1');
+    assert.equal(await js("el('sun-follow').checked"),true);
     assert(await js(`(()=>{
         setSun(270,60,true);
-        const get=capture=>{
-            const original=pixelViewKey;
-            try{
-                pixelViewKey=()=>capture?'test'+Math.random():null;
-                shadowBlendStart=-1e6;
-                draw();
-                const a=new Uint8Array(canvas.width*canvas.height*4);
-                gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,a);
-                return a;
-            }finally{pixelViewKey=original}
+        const original=pixelViewKey,margin=pixelMargin,finish=finishPixelCapture;
+        const capture=mode=>{
+            // The blend and retained frame both use overscan. Compare with
+            // identical lighting and discard the transient frame as in draw().
+            pixelViewKey=()=>mode==='direct'?null:'test-'+mode;
+            finishPixelCapture=(v,w,h,keep)=>finish(v,w,h,mode!=='transient'&&keep);
+            shadowBlendStart=-1e6;
+            draw();
+            const a=new Uint8Array(canvas.width*canvas.height*4);
+            gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,a);
+            return a;
         };
-        get(false);
-        const a=get(false),b=get(true);
-        return pixelViews.at(-1)?.pad===0&&a.every((v,i)=>v===b[i])&&gl.getError()===0;
+        const same=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+        try{
+            capture('direct');
+            const transient=capture('transient'),cached=capture('retained'),hits=pixelHits;
+            if(!same(transient,cached)||!same(cached,capture('retained'))||pixelHits!==hits+1)return false;
+            // Also compare direct rendering with a zero-margin capture.
+            pixelMargin=()=>0;
+            return same(capture('direct'),capture('zero'))&&pixelViews.at(-1)?.pad===0&&gl.getError()===0;
+        }finally{pixelViewKey=original;pixelMargin=margin;finishPixelCapture=finish}
     })()`),'Live sun moved geometry between shadow blend and cached frame');
     await js('cursor=[575,383];queueCursor()');
     for(let i=0;i<50&&!await js('cursorLabel.includes(" · ")');i++)await wait(100);

@@ -17,7 +17,7 @@ All MaiMap project code is LLM-generated. Expect bugs. Back up your world and te
 
 Both demos use the live viewer’s desktop detail settings and WebAssembly face merging. On HTTPS or localhost, desktop browsers can cache geometry for repeat visits.
 
-The logo arrow points north (−Z). Pan with the arrow keys or WASD, zoom with + or −, rotate 90° with Q or E, and tilt with Page Up or Page Down. Press I for isometric view. On phones, tap the sliders to show the controls. Open **Shadows** to toggle shadows or adjust the sun.
+The logo arrow points north (−Z). **Shadows** starts with fixed lighting. Enable **Follow server sun** to follow the world clock. Pan with the arrow keys or WASD, zoom with + or −, rotate 90° with Q or E, and tilt with Page Up or Page Down. Press I for isometric view. On phones, tap the sliders to show the controls. Open **Shadows** to toggle shadows or adjust the sun.
 
 To run the village locally, use JDK 18 or later from the repository root. For the city, change `demo-vanilla` to `demo`.
 
@@ -60,7 +60,7 @@ The browser needs HTTP access to the files. No MaiMap process, database, save, p
 | Camera | Orbit, tilt and zoom in 3D | Pan and zoom in [configured views](https://github.com/webbukkit/dynmap/wiki/HD-Map-Configuration) |
 | Terrain | Saved surfaces except the Nether | Flat, surface and cave maps |
 | Rendering | Browser draws 3D geometry | Server renders image tiles |
-| Lighting | Follows the server sun when connected, with optional manual angles | Configured shadows and day/night views |
+| Lighting | Manual angles by default. Enable **Follow server sun** in **Shadows** to sync with the server | Configured shadows and day/night views |
 | Players | Optional Dynmap player feed | Built-in player markers |
 
 ## Quick start with Forge or NeoForge

@@ -1403,7 +1403,7 @@ function syncCameraUrl(){
     for(const [key,value] of Object.entries(camera)){
         params.set(key,String(Number(value.toFixed(4))));
     }
-    for(const [key,value,defaultValue] of [['sunAz',el('sun-bearing').value,'225'],['sunAlt',el('sun-alt').value,'49'],['sunSync',canFollowSun&&!autoSun?(el('sun-follow').checked?'1':'0'):'','']]){
+    for(const [key,value,defaultValue] of [['sunAz',el('sun-bearing').value,'225'],['sunAlt',el('sun-alt').value,'49'],['sunSync',canFollowSun&&el('sun-follow').checked?'1':'','']]){
         if(value===defaultValue)params.delete(key);else params.set(key,value);
     }
     if(usesPreviewFragment(url))url.hash=params.toString();
@@ -3497,11 +3497,6 @@ function clockPhase(c,now){
 function displayServerSun(){
     if(moving||pointers.size)return;
     const c=serverClock,now=performance.now();
-    if(autoSun){
-        const live=!!c&&now-c.received<=75000;
-        el('sun-follow').checked=el('sun-bearing').disabled=el('sun-alt').disabled=live;
-        if(!live){manualSun();el('sun-status').textContent='Azimuth clockwise from north';return}
-    }
     if(!el('sun-follow').checked)return;
     if(!c||now-c.received>75000){
         manualSun();el('sun-status').textContent='Waiting for server · manual sun';return;
@@ -3536,7 +3531,7 @@ function configureSun(){
     clearInterval(clockPoll);clearInterval(clockAnimation);serverClock=null;
     const generation=++clockGeneration,follow=el('sun-follow').checked;
     el('sun-bearing').disabled=el('sun-alt').disabled=follow;
-    if(follow||autoSun){
+    if(follow){
         displayServerSun();syncServerClock(generation);
         clockPoll=setInterval(()=>syncServerClock(generation),30000);
         clockAnimation=setInterval(displayServerSun,600);
@@ -3547,13 +3542,12 @@ for(const [id,key] of [['sun-bearing','sunAz'],['sun-alt','sunAlt']]){
     const control=el(id);
     if(sunQuery.has(key)&&Number.isFinite(Number(sunQuery.get(key))))control.value=sunQuery.get(key);
     control.oninput=()=>{el(id+'-value').textContent=control.value+'°'};
-    control.onchange=()=>{autoSun=false;configureSun();syncCameraUrl()};
+    control.onchange=()=>{configureSun();syncCameraUrl()};
 }
 const captureDate=sunQuery.get('at');
 const canFollowSun=!data.staticDemo&&!captureDate&&!data.seedMode&&/^https?:$/.test(location.protocol)&&!location.pathname.includes('/snapshots/');
-let autoSun=canFollowSun&&!['sunAz','sunAlt','sunSync'].some(key=>sunQuery.has(key));
 el('sun-follow-label').hidden=!canFollowSun;el('sun-follow').checked=canFollowSun&&sunQuery.get('sunSync')==='1';
-el('sun-follow').onchange=()=>{autoSun=false;configureSun();syncCameraUrl()};
+el('sun-follow').onchange=()=>{configureSun();syncCameraUrl()};
 el('shadow').onclick=()=>{shadows=!shadows;el('shadow').setAttribute('aria-pressed',shadows);requestDraw()};
 window.addEventListener('resize',()=>{requestDraw();if(active)loadScene(true).catch(fail)});
 // Keep overlay changes independent of terrain and the rendered-view cache.

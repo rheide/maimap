@@ -19,7 +19,7 @@ async function prepare(job,edge){
             throw Error(statusBox.textContent||'Timed out opening the map');
         await new Promise(resolve=>setTimeout(resolve,40));
     }
-    autoSun=false;el('sun-follow').checked=false;configureSun();
+    el('sun-follow').checked=false;el('sun-follow').dispatchEvent(new Event('change'));
     shadows=job.shadows;setSun(...job.sun,true);
     az=radians(job.az);pitch=radians(job.pitch);
     const base=[job.center[0]-active.x,job.center[1],job.center[2]-active.z];
