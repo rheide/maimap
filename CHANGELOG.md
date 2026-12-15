@@ -20,6 +20,8 @@
 
 ### Viewer and web server
 
+- Keep stacked block models visible when an adjoining room shares their grid cell. Preserve top-face colors in new grids and recover missing colors from detail already loaded by the viewer.
+
 - Consolidate shared geometry, model groups and texture cells in one disposable SQLite cache beside the map. Existing cache files migrate automatically when their cache is enabled.
 
 - Preserve the clearance below a bridge when a higher cable and a lower deck share the same grid cell over water.

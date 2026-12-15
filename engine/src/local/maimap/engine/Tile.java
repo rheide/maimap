@@ -14,6 +14,7 @@ final class Tile {
     final Map<Integer,Integer> palette=new LinkedHashMap<>();
     final Map<Integer,byte[]> levels=new TreeMap<>();
     final int[] heights=new int[N*N],tops=new int[N*N];
+    private short[] topAux;
     boolean predicted;
     final boolean[] covered=new boolean[N*N];
     final List<int[]> rows=new ArrayList<>();
@@ -28,7 +29,12 @@ final class Tile {
         int local=palette.computeIfAbsent(global,k->palette.size());
         min=Math.min(y,min);max=Math.max(y,max);
         int i=b*N+a;
-        if((f==2||f==6)&&y>heights[i]){heights[i]=y;tops[i]=local+1;}
+        if((f==2||f==6)&&y>heights[i]){
+            heights[i]=y;tops[i]=local+1;
+            // Placement masks describe model connections, not a top face.
+            if(f==2&&aux!=0&&topAux==null)topAux=new short[N*N];
+            if(topAux!=null)topAux[i]=(short)(f==2?aux:0);
+        }
         rows.add(new int[]{a,y,b,f,1,1,local,aux});
     }
     JsonObject metadata(){
@@ -84,7 +90,7 @@ final class Tile {
             grid.put((byte)'G').put((byte)N).put((byte)step);
             int[] ys=new int[step*step];
             for(int b=0;b<N;b+=step)for(int a=0;a<N;a+=step){
-                boolean complete=true;int count=0,mat=0,best=0;
+                boolean complete=true;int count=0,mat=0,best=0;short aux=0;
                 Map<Integer,Integer> freq=new HashMap<>();
                 for(int j=b;j<Math.min(depth,b+step);j++)for(int i=a;i<Math.min(width,a+step);i++){
                     int pos=j*N+i;
@@ -92,10 +98,10 @@ final class Tile {
                     if(tops[pos]==0)continue;
                     ys[count++]=heights[pos];
                     int votes=freq.merge(tops[pos],1,Integer::sum);
-                    if(votes>best){mat=tops[pos];best=votes;}
+                    if(votes>best){mat=tops[pos];best=votes;if(topAux!=null)aux=topAux[pos];}
                 }
                 Arrays.sort(ys,0,count);
-                grid.putInt(count==0?0:ys[count*(step>=16?3:2)/4]).putInt(complete?mat:0).putShort((short)0);
+                grid.putInt(count==0?0:ys[count*(step>=16?3:2)/4]).putInt(complete?mat:0).putShort(complete?aux:(short)0);
             }
             levels.put(step,gzip(grid.array()));
         }

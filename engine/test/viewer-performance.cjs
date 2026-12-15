@@ -57,6 +57,23 @@ for(const step of [2,4])for(const cableFirst of [true,false]){
     detail[2][1]=62+(step===2?4:16);
     assert.equal(openings(detail,new Set([0]),step,0,0,palette,tile).get(0)[0][8],detail[2][1]);
 }
+// A room has the same floor-to-ceiling gap as an open deck, but a
+// column of renderer placements along its outside edge seals that wall.
+const restoreTopData=extract('restoreTopData','    ');
+for(const step of [2,4]){
+    const room=[[0,69,0,6,1,1,0,0],[0,98,0,6,1,1,0,0]];
+    const wall=Array.from({length:29},(_,i)=>[step-1,70+i,0,6,1,1,1,0]);
+    const cells=detail=>openings(detail,new Set([0]),step,0,0,palette,tile);
+    assert.equal(cells([...room,...wall]).size,0);
+    assert.equal(cells([...room,...wall.slice(-2)]).size,1);
+    const dx=-128,dz=256,top=[dx,68,dz,2,step,step,23,0],next=[dx+step,68,dz,2,step,step,23,11];
+    const grid=new Map([[dx*4096+dz,top],[(dx+step)*4096+dz,next]]);
+    restoreTopData([[0,68,0,6,1,1,0,1],[0,68,0,2,1,1,1,3],[0,40,0,2,1,1,0,12]],grid,dx,dz,palette,step);
+    assert.equal(top[7],0);
+    restoreTopData([[1,68,1,2,step,1,0,90]],grid,dx,dz,palette,step);
+    assert.equal(top[7],90);
+    assert.equal(next[7],11);
+}
 // A thin rib crosses a sampled deck, a cell that already kept its arch
 // and a cell with no opening. Clip both horizontal faces and vertical runs.
 const aboveDeck=extract('aboveDeck','    ');

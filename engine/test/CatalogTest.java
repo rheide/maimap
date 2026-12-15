@@ -43,6 +43,19 @@ public final class CatalogTest {
     }
     public static void main(String[] args)throws Exception{
         startupIndex();
+        Tile tile=new Tile(0,0,32,16);
+        for(int z=0;z<16;z++)for(int x=0;x<32;x++){
+            tile.covered[z*128+x]=true;
+            tile.face(x,62,z,2,0,90);
+            if(x>=16)tile.face(x,63,z,6,1,7);
+            if(x==0&&z==0)tile.face(x,63,z,2,2,13);
+        }
+        tile.encode();
+        for(int step:new int[]{2,4,8,16}){
+            ByteBuffer grid=ByteBuffer.wrap(unzip(tile.levels.get(step))).order(ByteOrder.LITTLE_ENDIAN);
+            if(grid.getShort(11)!=90||grid.getShort(11+10*(16/step))!=0)
+                throw new AssertionError("Grid must retain the winning top tint and ignore placement masks");
+        }
         Anvil.Tag root=new Anvil.Tag(),fml=new Anvil.Tag(),registries=new Anvil.Tag(),registry=new Anvil.Tag();
         root.put("FML",fml);fml.put("Registries",registries);registries.put("minecraft:blocks",registry);
         Anvil.Tag valid=new Anvil.Tag(),removed=new Anvil.Tag();

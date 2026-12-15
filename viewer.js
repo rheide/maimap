@@ -1980,6 +1980,19 @@ function districtWorker(){
         }
         return Array.from(groups.values(),g=>({key:g.key,faces:g.faces,transforms:new Float32Array(g.values)}));
     }
+    // Older grids dropped the top face auxiliary value (biome tint,
+    // texture variant or light). Match the source material within the
+    // same footprint. Never copy placement masks or buried face data.
+    function restoreTopData(detail,tops,dx,dz,palette,step){
+        for(const r of detail){
+            if(r[3]!==2||!r[7])continue;
+            const [x,y,z,,w,h,m,aux]=r,material=palette[m];
+            for(let a=x&-step;a<x+w;a+=step)for(let b=z&-step;b<z+h;b+=step){
+                const top=tops.get((dx+a)*4096+dz+b);
+                if(top&&!top[7]&&top[6]===material&&top[1]===y)top[7]=aux;
+            }
+        }
+    }
     // A span hint covers a whole chunk. Only remove the wall between
     // adjacent exposed surfaces in the same column. A model placement
     // (face 6) can be the deck or the floor of a modded bridge.
@@ -2015,7 +2028,28 @@ function districtWorker(){
         // A lower gap must be clear over the whole footprint. Do not
         // punch through a supporting column or the wall of a room because
         // a neighboring block happens to contain an air gap.
-        for(const gaps of spans.values()){
+        for(const [rKey,gaps] of spans){
+            // A room behind a modelled wall and a true opening both
+            // expose a roof and a floor. Reject the room when a stack
+            // of placements occupies the same coarse cell as the void.
+            let keep=0;
+            gapLoop:for(const r of gaps){
+                const needed=Math.ceil((r[8]-r[1])/2);
+                for(let z=r[2]-dz;z<r[2]-dz+r[5];z++)for(let x=r[0]-dx;x<r[0]-dx+r[4];x++){
+                    const col=columns[z*128+x];
+                    if(!col||col.length<needed)continue;
+                    let occupied=0,last=r[8];
+                    for(const face of col){
+                        if(face[1]<=r[1])break;
+                        if(face[3]!==6||face[1]>=last)continue;
+                        last=face[1];
+                        if(++occupied>=needed)continue gapLoop;
+                    }
+                }
+                gaps[keep++]=r;
+            }
+            gaps.length=keep;
+            if(!keep){spans.delete(rKey);continue}
             if(gaps.length===1)continue;
             gaps.sort((a,b)=>b[1]-a[1]);
             let used=1;
@@ -2472,6 +2506,7 @@ function districtWorker(){
                     }
                 }
                 const walls=regions.size&&project?await decode(tile,tile.files.structure?'structure':1):null;
+                if(walls||structure)restoreTopData(walls||structure,lookup,dx,dz,tile.palette,step);
                 const spans=walls?openings(walls,regions,step,dx,dz,tile.palette,tile):null;
                 if(regions.size&&!project)rows=rows.filter(r=>!regions.has(((r[2]-dz)>>4)*8+((r[0]-dx)>>4)));
                 const begin=rows.length;
@@ -2510,7 +2545,7 @@ function districtWorker(){
 // The persistent cache is optional. Both GPU programs and the original
 // tile inputs must agree before a mesh can be reused after a reload.
 // Bump meshFormat whenever the vertex layout or meshing semantics change.
-const meshLimit=128*1024*1024,meshFormat=step=>step===4?9:step===2?8:staticDigest?1:3;
+const meshLimit=128*1024*1024,meshFormat=step=>step===4?10:step===2?9:staticDigest?1:3;
 let meshWriter,meshKeys,meshReady,staticDigest;
 const sharedMeshes=new Set();
 let sharedTag,sharedBusy=false,lastSharedCheck=-Infinity;
