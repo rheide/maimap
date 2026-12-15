@@ -4,40 +4,46 @@ For installation, your first map, and the web server, start with the [user guide
 Planned integrations are documented separately in the [JourneyMap proposal](docs/journeymap.md).
 
 
-Run the examples from this repository. Set `MC_SERVER` to the installation that holds the world, mods and configuration. For example, use `export MC_SERVER="$HOME/minecraft-server"`.
+## Using the installed JAR
 
-## Build the Forge bridge
+Download the [Forge 1.12.2 JAR](releases/maimap.jar) or [NeoForge 1.21.1 JAR](releases/maimap-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
 
-The source checkout contains the bridge source and build script. Build on a development machine with Bash and a JDK that supports `javac --release 8` (for example JDK 17). The result targets Java 8. Set `MC_SERVER` to the installed Forge 1.12.2 pack. The script uses its `minecraft_server.1.12.2.jar` and ASM 5.2 library.
+Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap.jar` with `mods/maimap-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
 
-Use a ForgeGradle 1.12.2 development workspace with matching Forge and MCP mappings. Compile the workspace and run its `createMcpToSrg` task if needed. Supply the mapped Forge/Minecraft development JAR with named client and server classes, the MCP-to-SRG TSRG file, and Gson and Guava from the matching installation. In the workspace used here, the mapped JAR is under `build/fg_cache/` and the mapping file is `build/createMcpToSrg/output.tsrg`.
+| Task | Command |
+|---|---|
+| List entry points | `java -jar mods/maimap.jar --help` |
+| Save a PNG | `java -jar mods/maimap.jar --screenshot --site maimap/overworld -o surface.png` |
+| Export a 1,000 × 1,000 static map | `java -jar mods/maimap.jar --export maimap/overworld my-map 1800 -13000 1000` |
+| Check a Forge pregen job | `java -jar mods/maimap.jar pregen --center 1800 -13000 --radius 500 --dry-run` |
+| Run a separate read-only host | `java -jar mods/maimap.jar config/maimap-reader.properties` |
+
+For the reader, **first** create the [read-only configuration](README.md#run-independently-or-share-one-map) with `readOnly=true`, a different port and the same `dataDir`. Only one writer can own the map. The screenshot and export commands read the published map directly and exit. They can run with Minecraft online or offline. For custom paths, replace `maimap/overworld` with the published directory containing `index.html` and keep its sibling SQLite database in place.
+
+## Screenshots
+
+No display, browser, source checkout or additional software is required. The camera center uses X, Y and Z in blocks. Span is the vertical field of view in blocks. The file defaults to `surface.png` in the current directory and replaces an existing file of the same name.
 
 ```sh
-export MC_SERVER=/path/to/your/forge-server
-bash forge/build.sh /path/to/mapped-forge.jar \
-  /path/to/build/createMcpToSrg/output.tsrg \
-  /path/to/gson-2.8.0.jar /path/to/guava-21.0.jar
+java -jar mods/maimap.jar --screenshot --site maimap/overworld --center 1800 149 -13000 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
 ```
 
-The intermediate `forge/.build/maimap-bridge.jar` is only used during packaging. Install the packaged JAR for both hosted and bridge modes.
-
-## Build the all-in-one JAR
-
-Use Bash, curl, sha256sum and a JDK 21 on Linux. For the 1.12.2 package, build the bridge above first. The dependency script verifies pinned hashes. Its NeoForge path downloads the official 1.21.1 client and mappings into a local development directory and remaps the compile classpath. Neither Minecraft nor the development classpath goes into the mod.
+To reuse a view, copy the map URL after positioning the camera. Quote it so your shell preserves the ampersands. The command reads coordinates from the URL locally. Choose the correct dimension with `--site`.
 
 ```sh
-deps="$HOME/.cache/maimap-build"
-bash forge/dependencies.sh "$deps" both
-bash forge/package.sh "$deps" both
-java -jar forge/maimap.jar --help
-java -jar forge/maimap-neoforge-1.21.1.jar --help
+java -jar mods/maimap.jar --screenshot --site maimap/overworld --view "http://127.0.0.1:8139/?x=1800&y=149&z=-13000&az=45&pitch=30&span=340" -o town.png
 ```
 
-The two release files are `forge/maimap.jar` and `forge/maimap-neoforge-1.21.1.jar`. Each works on both Linux and Windows x86-64. Distribute only the file for your Minecraft version.
+| Option | Effect |
+|---|---|
+| `--pixels W H` | Set PNG size, default 1920 × 1080. |
+| `--az 45 --pitch 30` | Set camera heading and elevation in degrees. Pitch ranges from 12 to 85. |
+| `--sun-az 225 --sun-alt 49` | Set fixed lighting. These are also the defaults unless the URL specifies angles. |
+| `--world-time 6000` | Use the overworld sun at a tick count instead of explicit sun angles. |
+| `--no-shadows` | Skip the sun depth pass. |
+| `--dynmap-grid --tiles 8 4 --zoom 2` | Align to the Dynmap grid with 256 pixels per tile. Use with `--center` and omit `--span`. |
 
-Substitute `forge` or `neoforge` for `both` in both scripts to build a single target. The NeoForge target does not require a 1.12.2 workspace. The Forge target skips the modern client download. Refresh the bridge with `forge/build.sh` after editing its sources.
-
-Both packages contain the same Java 8 engine JAR, viewer, Gson, SLF4J and the Linux and Windows x86-64 SQLite JDBC binaries. The outer JAR starts a separate JVM using the current Java installation. Allow native library loading from the JVM temporary directory. The 768 MiB default limits heap, not total process memory. One or two extraction workers share that heap. HTTP and SQLite stay outside the game JVM.
+The PNG uses the latest saved map at full detail, including captured blocks and rails. It excludes UI, players, pins and history. The software renderer shares the map’s geometry but uses a fixed shadow map, nearest mip level and up to two translucent layers per pixel. Glass, fine lines and shadows can differ from the WebGL viewer. Large images render in bands and can take substantially longer. The command never loads Minecraft chunks.
 
 ## Adding Minecraft versions
 
@@ -86,25 +92,6 @@ The SQLite application ID and tables for blobs, scenes, LODs and catalog follow 
 * Grid marker `G` is followed by tile size and stride (u8 each), then row-major cells containing Y (i32), local material plus one (u32, zero for absent) and auxiliary data (u16). Current strides are 2, 4, 8 and 16.
 * Keep asset indices stable across saves. A changed PNG gets a new digest. Timeline versions and older snapshot manifests keep the original blobs reachable. The [timeline settings](README.md#live-updates-and-timeline) control retention. Both writers use the same collection policy for published assets. Use a fresh directory for a complete rebake after asset changes.
 
-### Local checks
-
-Run the session test in an empty directory. It starts two waiting pages on the same port in sequence. It requires no Minecraft process.
-
-```sh
-scratch=$(mktemp -d)
-cp forge/maimap.jar "$scratch/"
-javac --release 8 -cp forge/maimap.jar -d "$scratch" forge/SessionTest.java
-(cd "$scratch" && java -cp ".:maimap.jar" local.maimap.SessionTest)
-```
-
-To check the shared engine against the official 1.21.1 assets, run the following after building both packages. The fixture uses a new synthetic region containing Y −64 and Y 319, waterlogged stairs, joined panes and two biomes. It checks detail and LOD output and updates a Java 8 database on Java 21 while retaining earlier tile files.
-
-```sh
-JAVA8=/path/to/java8/bin/java bash engine/test/check.sh "$deps/client"
-```
-
-Set `MAIMAP_TEST_ARCHIVE` to the reference archive directory containing `index.html` for the location-specific regressions, including the cross-chunk dish and smaller antenna. The standard suite exercises synthetic links, empty supports, stale owners and portal rings without that private archive. Run `node engine/test/viewer-performance.cjs` to check the viewer mesher and layer filters separately.
-
 ## Saved dimensions
 
 The engine discovers Forge `DIM*/region` folders and NeoForge `dimensions/<namespace>/<path>/region` folders alongside the save's `DIM1` End. It excludes `DIM-1` and `minecraft:the_nether`. The root supplies the data version and registries. Each dimension supplies its own region files and biome palettes. Discovery runs every 15 seconds when idle. One coordinator rotates through maps and submits one tile at a time to the existing worker pool. It compares region file times and fingerprints Anvil slot locations and timestamps per 128-block tile, including the chunk border used for neighbor joins. A completed cell is recorded even when its saved chunks contain only air. With `liveUpdates=false`, existing dimensions get an initial pass only.
@@ -130,27 +117,6 @@ The README uses `assets/maimap.png`. After replacing that file with artwork of t
 The offline exporter tries maximum gzip compression on each asset and keeps the smaller encoding. This only affects export time. The browser still decodes ordinary gzip members.
 
 Static exports group compressed assets by detail level and location in content-addressed binary files. The viewer downloads each requested file as a Blob. URL fragments identify byte offsets locally. Workers share downloads and decompress the members they need. Wide views start with an 8-block grid while the final detail loads. Close links go straight to the requested detail. Tile palettes are stored as compressed JSON in the page. Re-exporting an existing static site verifies pack hashes.
-
-## Screenshots
-
-For live maps use Electron with Node 22.13 or newer and built-in `node:sqlite`. Keep the site folder beside its SQLite file. Static exports use their own pack files.
-
-Use Bash, Electron and FFmpeg. Set `MAIMAP_ELECTRON` to select an executable. On headless Linux install Xvfb and `xvfb-run`.
-
-```sh
-./gen-surface-pic --site ./demo --center 1800 149 -13000 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
-```
-
-Use `--view URL` to reuse a camera, `--world-time N` for a Minecraft sun position, or `--dynmap-grid --tiles W H --zoom N` for grid alignment. See `./gen-surface-pic --help`.
-
-## Vanilla seed explorer
-
-Build the standalone 1.12.2 explorer on Linux with a JDK 21, Bash, curl, sha256sum, GNU find, cpio, gzip, bsdtar and ASM debug-all 5.2. The first build downloads pinned runtime dependencies. Serve the output directory over HTTP.
-
-```sh
-./build-vanilla-explorer --output ./public-vanilla --asm /path/to/asm-debug-all-5.2.jar
-```
-
 
 ## Timeline storage and recovery
 
@@ -200,14 +166,80 @@ After GPU upload a worker encodes finished geometry as 32-bit words. Two bits pe
 
 The live viewer sends a GET for a settled selection after 650 ms. This carries a grid mode and up to 1,024 ordinals in the published map. The server resolves positions, neighbors, source assets, versions and output keys itself. No request accepts geometry, file paths, executable code or world data. The host holds up to 2,048 recent tasks in memory. Repeated interest and newer views take priority. The index tracks recently requested terrain for live edits. Changes are coalesced and rechecked for ten minutes after the last request. No task calls the Minecraft world or generator.
 
-The writable map host owns one low-priority Java worker, using its own JVM and a 320 MiB heap limit. It runs the packaged renderer functions in GraalJS. File access is limited to the host adapter for published asset names. The worker has a 60-second job and idle timeout. Errors leave ordinary browser meshing available. The cache is derived from public map data and can retain old meshes until eviction. The geometry and model budgets each default to 128 MiB of compressed payload. The geometry cache also limits entries to 4,096 and uses demand order for eviction. Models, including all groups of a page, expire together in insertion order. SQLite pages, reusable free space and journal files add overhead. Static exports and history are independent.
+The writable map host owns one low-priority Java worker, using its own JVM and a 320 MiB heap limit. MeshTerrain and MeshSpans extract the visible surfaces from published assets. MeshBuilder writes compact WebGL buffers in bounded segments. MeshCatalog retains up to 32 MiB of decoded asset bytes between jobs. The worker has a 60-second job and idle timeout. Errors leave ordinary browser meshing available. The cache is derived from public map data and can retain old meshes until eviction. The geometry and model budgets each default to 128 MiB of compressed payload. The geometry cache also limits entries to 4,096 and uses demand order for eviction. Models, including all groups of a page, expire together in insertion order. SQLite pages, reusable free space and journal files add overhead. Static exports and history are independent.
 
 The host owns a separate `<site>-cache.sqlite` database in WAL mode. One writer drains up to 32 entries per commit from a queue bounded by 64 entries and 8 MiB. A full queue skips optional writes. Readers use independent connections and release statements before streaming responses. The geometry index is derived from committed entries and refreshed on demand. On startup, enabled caches import recognized files from `browser-models-v1` and `browser-geometry-v1` and remove them after commit. To clear the shared cache, stop the host and mirrors and delete only the cache database and its matching WAL and SHM files.
 
 The desktop viewer checks its own cache first. On a miss it groups up to 12 matching shared keys in camera order. The read-only server routes stream a little-endian offset table followed by individual gzip members, with a maximum of 16 members and 16 MiB per request. Missing members invalidate that batch and the viewer rebuilds locally. After a new view settles, eligible desktop tabs revalidate the index at most once every 15 seconds. Unchanged indexes return HTTP 304. Refreshing the index does not evict displayed geometry.
 
-`forge/package.sh` downloads the pinned Java renderer libraries from Maven Central and verifies `forge/renderer.sha256`. Override the local build cache with `RENDERER_CACHE`. The two loader builds use the same private runtime. `engine/geometry-source.sh` assembles the server renderer from complete functions in `viewer.js`. The browser accelerates large coplanar face merges with WebAssembly. The Java worker and browsers without WebAssembly use the equivalent JavaScript implementation. After changing `engine/merge-grid.wat`, install wabt 1.0.37 in a development environment and run `node engine/build-grid.cjs` to update the embedded kernel.
+Both loader builds compile the same Java 8 mesh worker. When changing the geometry format, compare decoded buffers and draw metadata against `viewer.js` and update both producers together.
 
 Packed static exports derive their browser cache identity from the catalog, scene descriptors and compressed palettes before palette restoration. The scene contains immutable, content-addressed pack references. Desktop clients can read baked gzip members from an optional `meshes` table of mesh keys to pack ranges. The vanilla village demo uses this table for all 16 full-detail tiles. Its 512 × 512 area is centered at X 656, Z −304 on Java Edition 1.21.1 seed 42. To compare browser builds with the precomputed version, append `?sharedMeshes=0` to the locally hosted demo URL. The modded city demo and regular exports use the original packs and build missing geometry in the browser. No static page sends cache demand to the map API.
 
 Run `electron review/mesh-cache.cjs` to check codec round trips, cache invalidation and eviction in an isolated browser partition.
+
+## Developer tools
+
+These sections are for contributors building from source.
+
+Run these development examples from a source checkout. Set `MC_SERVER` to the installation that holds the world, mods and configuration. For example, use `export MC_SERVER="$HOME/minecraft-server"`.
+
+### Build the Forge bridge
+
+The source checkout contains the bridge source and build script. Build on a development machine with Bash and a JDK that supports `javac --release 8` (for example JDK 17). The result targets Java 8. Set `MC_SERVER` to the installed Forge 1.12.2 pack. The script uses its `minecraft_server.1.12.2.jar` and ASM 5.2 library.
+
+Use a ForgeGradle 1.12.2 development workspace with matching Forge and MCP mappings. Compile the workspace and run its `createMcpToSrg` task if needed. Supply the mapped Forge/Minecraft development JAR with named client and server classes, the MCP-to-SRG TSRG file, and Gson and Guava from the matching installation. In the workspace used here, the mapped JAR is under `build/fg_cache/` and the mapping file is `build/createMcpToSrg/output.tsrg`.
+
+```sh
+export MC_SERVER=/path/to/your/forge-server
+bash forge/build.sh /path/to/mapped-forge.jar \
+  /path/to/build/createMcpToSrg/output.tsrg \
+  /path/to/gson-2.8.0.jar /path/to/guava-21.0.jar
+```
+
+The intermediate `forge/.build/maimap-bridge.jar` is only used during packaging. Install the packaged JAR for both hosted and bridge modes.
+
+## Build the all-in-one JAR
+
+Use Bash, curl, sha256sum and a JDK 21 on Linux. For the 1.12.2 package, build the bridge above first. The dependency script verifies pinned hashes. Its NeoForge path downloads the official 1.21.1 client and mappings into a local development directory and remaps the compile classpath. Neither Minecraft nor the development classpath goes into the mod.
+
+```sh
+deps="$HOME/.cache/maimap-build"
+bash forge/dependencies.sh "$deps" both
+bash forge/package.sh "$deps" both
+java -jar forge/maimap.jar --help
+java -jar forge/maimap-neoforge-1.21.1.jar --help
+```
+
+The two release files are `forge/maimap.jar` and `forge/maimap-neoforge-1.21.1.jar`. Each works on both Linux and Windows x86-64. Distribute only the file for your Minecraft version.
+
+Substitute `forge` or `neoforge` for `both` in both scripts to build a single target. The NeoForge target does not require a 1.12.2 workspace. The Forge target skips the modern client download. Refresh the bridge with `forge/build.sh` after editing its sources.
+
+Both packages contain the same Java 8 engine JAR, viewer, Gson, SLF4J and the Linux and Windows x86-64 SQLite JDBC binaries. The outer JAR starts a separate JVM using the current Java installation. Allow native library loading from the JVM temporary directory. The 768 MiB default limits heap, not total process memory. One or two extraction workers share that heap. HTTP and SQLite stay outside the game JVM.
+
+### Local checks
+
+Run the session test in an empty directory. It starts two waiting pages on the same port in sequence. It requires no Minecraft process.
+
+```sh
+scratch=$(mktemp -d)
+cp forge/maimap.jar "$scratch/"
+javac --release 8 -cp forge/maimap.jar -d "$scratch" forge/SessionTest.java
+(cd "$scratch" && java -cp ".:maimap.jar" local.maimap.SessionTest)
+```
+
+To check the shared engine against the official 1.21.1 assets, run the following after building both packages. The fixture uses a new synthetic region containing Y −64 and Y 319, waterlogged stairs, joined panes and two biomes. It checks detail and LOD output and updates a Java 8 database on Java 21 while retaining earlier tile files.
+
+```sh
+JAVA8=/path/to/java8/bin/java bash engine/test/check.sh "$deps/client"
+```
+
+Set `MAIMAP_TEST_ARCHIVE` to the reference archive directory containing `index.html` for the location-specific regressions, including the cross-chunk dish and smaller antenna. The standard suite exercises synthetic links, empty supports, stale owners and portal rings without that private archive. Run `node engine/test/viewer-performance.cjs` to check the viewer mesher and layer filters separately.
+
+## Vanilla seed explorer
+
+Build the standalone 1.12.2 explorer on Linux with a JDK 21, Bash, curl, sha256sum, GNU find, cpio, gzip, bsdtar and ASM debug-all 5.2. The first build downloads pinned runtime dependencies. Serve the output directory over HTTP.
+
+```sh
+./build-vanilla-explorer --output ./public-vanilla --asm /path/to/asm-debug-all-5.2.jar
+```

@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
-if [[ $# == 0 || "$1" == --help ]]; then
-    echo 'Usage: gen-surface-pic --site SITE [--view URL | --center X Y Z] [--pixels W H] [--span N] [--az N] [--pitch N] [--dynmap-grid --tiles W H --zoom N] [--sun-az N --sun-alt N | --world-time N] [--no-shadows] [-o PNG]'
-    exit 0
-fi
-electron="${MAIMAP_ELECTRON:-$(command -v electron || command -v electron42 || true)}"
-[[ -n "$electron" ]] && command -v ffmpeg >/dev/null || { echo "Install Electron and FFmpeg" >&2; exit 1; }
-tmp="$(mktemp -d)"
-trap 'rm -rf -- "$tmp"' EXIT
-command=("$electron" "--user-data-dir=$tmp")
-if [[ -S "${XDG_RUNTIME_DIR:-}/${WAYLAND_DISPLAY:-wayland-0}" ]]; then
-    export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
-    command+=(--ozone-platform=wayland)
-elif command -v xvfb-run >/dev/null; then
-    command=(xvfb-run -a "${command[@]}")
-fi
-"${command[@]}" "$root/surface-picture.cjs" "$@"
+jar="$root/forge/maimap.jar"
+if [[ ! -f "$jar" ]]; then jar="$root/releases/maimap.jar"; fi
+exec java -jar "${MAIMAP_JAR:-$jar}" --screenshot "$@"

@@ -58,9 +58,28 @@ public final class GeometryTest {
         }
         check(!in.hasRemaining());
     }
+    // Exercise the compact wire format independently of the disk cache.
+    static void nativeMesh(Path dir)throws Exception{
+        byte[] model=bytes("[{\"kind\":\"solid\",\"faces\":[3,3,3,3,3,3]},{\"kind\":\"glass\",\"faces\":[4,4,4,4,4,4]}]");
+        String page=blob(dir,"models",gzip(buffer(4+model.length).putInt(model.length).put(model).array()));
+        MeshCatalog catalog=new MeshCatalog(dir,obj("pages",new String[]{page},"pageSize",256,"imageCount",5));
+        byte[] faces={'S',1,2,64,64,3,4,2,0,3,1,2,1,0,1,0,0,7,0,0,0};
+        String file=blob(dir,"lod-1",gzip(faces));
+        JsonObject tile=obj("width",8,"depth",8,"palette",new int[]{0,1},"files",obj("1",file));
+        MeshTerrain terrain=new MeshTerrain(catalog,obj("tile",tile,"step",1,"dx",-10,"dz",20));
+        MeshBuilder mesh=new MeshBuilder(catalog);
+        mesh.build(terrain);
+        check(mesh.solid.size()==0&&mesh.blend.size()==128&&mesh.rect.size()==32);
+        java.nio.ByteBuffer r=mesh.rect.data;
+        check(r.getFloat(0)==-9&&r.getFloat(4)==65&&r.getFloat(8)==23);
+        check(r.getFloat(12)==-6&&r.getFloat(16)==25&&r.getShort(20)==3&&r.get(25)==10&&r.getShort(30)==7);
+        check(mesh.blend.data.getShort(20)==4&&(mesh.blend.data.getShort(26)&65535)==42598);
+        check(mesh.centers.data.getFloat(0)==-7&&mesh.centers.data.getFloat(8)==24.5f);
+    }
     public static void main(String[] args)throws Exception{
         splitMesh();
         Path dir=Files.createTempDirectory(Paths.get("."),"geometry");
+        nativeMesh(dir);
         Properties p=new Properties();
         p.setProperty("geometryCacheMiB","1");
         publish(dir,12);

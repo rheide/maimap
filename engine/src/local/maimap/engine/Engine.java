@@ -376,6 +376,7 @@ public final class Engine {
             Pregen.main(Arrays.copyOfRange(args,1,args.length));
             return;
         }
+        if(args.length>0&&args[0].equals("--screenshot")){Picture.main(Arrays.copyOfRange(args,1,args.length));return;}
         if(args.length>0&&args[0].equals("--export")){
             StaticExport.main(Arrays.copyOfRange(args,1,args.length));
             return;

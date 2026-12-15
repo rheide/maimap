@@ -974,7 +974,7 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
     const rect=compact&&rectangles?new Vertices(Math.min(32768,rows.length)):null,rectRanges=[];
     let mat,aux,m,faceTextures, appearanceCache=new Map();
     function quad(points,f,uv,layerOpacity,vertexTint,lit,ox=0,oy=0,oz=0,sx=1,sy=1,sz=1,light=null,offset=0){
-        const key=(mat*65536+aux)*8+f;
+        const key=(mat*65536+aux)*16+f+(faceTextures===null?8:0);
         let surface=appearanceCache.get(key);
         if(!surface){surface=appearance(m,f,aux,catalog,faceTextures===null);appearanceCache.set(key,surface)}
         const [tex,tint,opacity]=surface;
@@ -994,7 +994,7 @@ function packMesh(rows,preview,catalog,template=false,rectangles=false){
                   [[0,0,0],[1,0,0],[1,1,0],[0,1,0]]];
     function face(x,y,z,X,Y,Z,f){
         if(rect){
-            const key=(mat*65536+aux)*8+f;
+            const key=(mat*65536+aux)*16+f+(faceTextures===null?8:0);
             let surface=appearanceCache.get(key);
             if(!surface){surface=appearance(m,f,aux,catalog,faceTextures===null);appearanceCache.set(key,surface)}
             const [tex,tint,alpha]=surface;
@@ -2764,7 +2764,7 @@ function districtWorker(){
 // The persistent cache is optional. Both GPU programs and the original
 // tile inputs must agree before a mesh can be reused after a reload.
 // Bump meshFormat whenever the vertex layout or meshing semantics change.
-const meshLimit=128*1024*1024,meshFormat=step=>step===4?10:step===2?9:staticDigest?1:3;
+const meshLimit=128*1024*1024,meshFormat=step=>step===4?12:step===2?11:staticDigest?1:3;
 let meshWriter,meshKeys,meshReady,staticDigest;
 const sharedMeshes=new Set();
 let sharedTag,sharedBusy=false,lastSharedCheck=-Infinity;

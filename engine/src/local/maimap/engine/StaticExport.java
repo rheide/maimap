@@ -69,7 +69,7 @@ public final class StaticExport {
                             String field=reader.nextName();
                             switch(field){
                                 case "tiles":scene.add(field,selectTiles(reader,x,z,width));break;
-                                case "x":case "z":case "size":case "height":case "name":case "dimension":
+                                case "home":case "focusSpan":case "x":case "z":case "size":case "height":case "name":case "dimension":
                                     scene.add(field,JsonParser.parseReader(reader));break;
                                 default:reader.skipValue();
                             }
@@ -85,6 +85,10 @@ public final class StaticExport {
     }
 
     StaticExport(Path source,Path output,String[] args)throws IOException{
+        this(source,output,args,false);
+    }
+    // A camera footprint may extend beyond a published map.
+    StaticExport(Path source,Path output,String[] args,boolean partial)throws IOException{
         this.source=source;this.output=output;
         Path index=source.resolve("index.html");
         int width=args.length==5?Integer.parseInt(args[4]):0;
@@ -107,7 +111,7 @@ public final class StaticExport {
         size=args.length==5?width:n;
         x=args.length==5?Math.subtractExact(Integer.parseInt(args[2]),size/2):left;
         z=args.length==5?Math.subtractExact(Integer.parseInt(args[3]),size/2):top;
-        if(size<1||x<left||z<top||(long)x+size>left+n||(long)z+size>top+n)
+        if(!partial&&(size<1||x<left||z<top||(long)x+size>left+n||(long)z+size>top+n))
             throw new IOException("Requested square lies outside the published map");
     }
     byte[] asset(String file)throws IOException{

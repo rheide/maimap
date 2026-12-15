@@ -29,27 +29,15 @@ Open the URL printed in the terminal on the same computer. The `-p 0` option pic
 
 ## Export a standalone map
 
-From the MaiMap source checkout, export a 1,000 × 1,000 square centered on X 1800, Z −13000 with one command.
+From the server directory, export a 1,000 × 1,000 square centered on X 1800, Z −13000. Use the JAR you installed in `mods/`. For NeoForge, substitute `maimap-neoforge-1.21.1.jar`.
 
 ```sh
-./export-demo /path/to/maimap/overworld ./my-map 1800 -13000 1000
-```
-
-The script uses Bash and Java with the packaged Forge JAR. Without the JAR it uses a JDK, curl and sha256sum to compile the exporter and cache its dependencies. With a current packaged JAR you can run the equivalent command directly, including on Windows.
-
-```sh
-java -jar maimap.jar --export /path/to/maimap/overworld ./my-map 1800 -13000 1000
+java -jar mods/maimap.jar --export maimap/overworld ./my-map 1800 -13000 1000
 ```
 
 Use the published directory containing `index.html` and a **new output folder**. The last three numbers are center X, center Z and size in blocks. Omit all three to export the full map. Both commands read the published terrain without starting Minecraft or generating chunks.
 
 Upload the output folder to a static web host. Serve `pack-*.bin` as binary files. These files can be cached indefinitely because their names change with their contents. Let the browser revalidate `index.html` on each visit. No HTTP range support is needed.
-
-To preview your export locally with JDK 18 or later, run the following command and open the URL it prints.
-
-```sh
-jwebserver -b 127.0.0.1 -p 0 -d "$PWD/my-map"
-```
 
 The browser needs HTTP access to the files. No MaiMap process, database, save, player feed or live connection is required. The export is a snapshot. Repeat the command with a new folder to refresh it.
 
@@ -65,12 +53,12 @@ The browser needs HTTP access to the files. No MaiMap process, database, save, p
 
 ## Quick start with Forge or NeoForge
 
-Choose one [experimental build](TECHNICAL.md#build-the-all-in-one-jar). Both include the map engine and web server. They use the Java installation already running Minecraft.
+Download one experimental build from the table below. Both include the map engine and web server. They use the Java installation already running Minecraft.
 
 | Minecraft | Loader | Java | File |
 |---|---|---|---|
-| 1.12.2 | Forge | 8 | `maimap.jar` |
-| 1.21.1 | NeoForge | 21 | `maimap-neoforge-1.21.1.jar` |
+| 1.12.2 | Forge | 8 | [maimap.jar](releases/maimap.jar) |
+| 1.21.1 | NeoForge | 21 | [maimap-neoforge-1.21.1.jar](releases/maimap-neoforge-1.21.1.jar) |
 
 Use 64-bit Java on x86-64 Linux or Windows. Remove older MaiMap JARs first. Test on a copy. The Java renderer supports saved overworld terrain and resource-pack JSON models. Custom renderers, modded block states and biome colors can differ from the game. The demo includes models captured with the older Forge tools.
 
@@ -78,7 +66,7 @@ Use 64-bit Java on x86-64 Linux or Windows. Remove older MaiMap JARs first. Test
 |---|---|
 | Dedicated server | Stop the server, put the matching JAR in `mods/`, then start the server. Players install nothing. |
 | Singleplayer | Put the JAR in your modded instance’s `mods/` folder and open a local world. Each save gets its own map. Leaving the world stops the map. Joining a remote server does not start one. |
-| Standalone | From the server directory, run `java -jar maimap.jar` against an existing save, substituting your JAR filename. See [independent hosting](#run-independently-or-share-one-map). |
+| Standalone | From the server directory, run `java -jar mods/maimap.jar` against an existing save, substituting your JAR filename. See [independent hosting](#run-independently-or-share-one-map). |
 
 **Textures.** Singleplayer looks for the running client’s assets. On a server, MaiMap checks Minecraft and Prism Launcher installations. If the server account lacks the matching Minecraft client JAR, copy the [sample config](forge/maimap.properties) to `config/maimap.properties` before the first render and set `clientJar` to your local copy.
 
@@ -272,7 +260,7 @@ For the least impact, run on another machine with a matching server copy and loc
 
 ## Run independently or share one map
 
-To run the renderer independently, use `java -jar /path/to/maimap.jar` from the server directory. Set `world` if your save folder differs from `world`. For live edits, install the same JAR on the game server with `mode=bridge`. A remote renderer needs read access to the save and mods and read/write access to the shared `bridgeDir`.
+To run the renderer independently, use `java -jar mods/maimap.jar` from the server directory. Set `world` if your save folder differs from `world`. For live edits, install the same JAR on the game server with `mode=bridge`. A remote renderer needs read access to the save and mods and read/write access to the shared `bridgeDir`.
 
 To keep a map online when Minecraft stops, leave the mod in `hosted` mode and start a second copy of the JAR with a separate properties file. **Only one process should update the map.**
 
@@ -284,14 +272,20 @@ To keep a map online when Minecraft stops, leave the mod in `hosted` mode and st
 | Available while Minecraft is offline | No | Yes, with the last published map |
 
 ```sh
-java -jar maimap.jar config/maimap-reader.properties
+java -jar mods/maimap.jar config/maimap-reader.properties
 ```
 
 Set `readOnly=true`, `port=8140` and the same `dataDir` in the reader file. Use the matching JAR filename. Both processes need the map directory and its adjacent SQLite database on the same local filesystem.
 
-## Optional tools
+## Save a screenshot
 
-See the technical guide for [PNG screenshots](TECHNICAL.md#screenshots) and the [vanilla seed explorer](TECHNICAL.md#vanilla-seed-explorer).
+Run this from the server directory. Use your installed JAR and the map folder containing `index.html`. The command works on a headless server with only Java.
+
+```sh
+java -jar mods/maimap.jar --screenshot --site maimap/overworld --center 1800 149 -13000 --pixels 1280 720 --span 340 -o surface.png
+```
+
+See [screenshot options](TECHNICAL.md#screenshots) to reuse a map URL, set the sun or align to a Dynmap grid.
 
 ## License
 

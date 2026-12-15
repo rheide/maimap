@@ -25,6 +25,7 @@ for jvm in "${JAVA8:-java}" java; do
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.BrowserCacheTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.JournalRotationTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.GeometryTest
+    "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.PictureTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.PlacesTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.StructureEvidenceTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.PregenTest

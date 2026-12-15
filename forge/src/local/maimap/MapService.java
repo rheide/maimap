@@ -310,7 +310,7 @@ public final class MapService {
     }
 
     public static void main(String[] args)throws Exception {
-        if(args.length>0&&(args[0].equals("--export")||args[0].equals("--export-models")||args[0].equals("pregen"))){
+        if(args.length>0&&(args[0].equals("--screenshot")||args[0].equals("--export")||args[0].equals("--export-models")||args[0].equals("pregen"))){
             MapService app=new MapService(null,null);
             app.thread=Thread.currentThread();
             Runtime.getRuntime().addShutdownHook(new Thread(app::stop));
@@ -322,6 +322,7 @@ public final class MapService {
         if(args.length>1 || (args.length==1 && args[0].equals("--help"))){
             System.out.println("Usage: java -jar maimap.jar [config/maimap.properties]");
             System.out.println("       java -jar maimap.jar pregen --help");
+            System.out.println("       java -jar maimap.jar --screenshot --site SITE [--help]");
             System.out.println("       java -jar maimap.jar --export-models INPUT_ZIP NEW_DIRECTORY [NAMESPACE]");
             System.out.println("       java -jar maimap.jar --export SITE NEW_FOLDER [CENTER_X CENTER_Z SIZE]");return;
         }

@@ -190,3 +190,12 @@ for(const step of [2,4]){
     live.forEach((group,i)=>assert.equal(group.batch,'batch/regions/'+hashes.join('-')+'#'+i));
     console.log('Historical region routing and live region batching passed');
 }
+// A raw capture uses its own sprite. A projected face of the same material
+// needs its overview sprite even when a model preceded it in this bucket.
+for(const reverse of [true,false]){
+    const rows=[[0,1,1,6,1,1,0,0],[1,1,1,2,1,1,0,0]];
+    const model={kind:'captured',name:'test',faces:Array(6).fill(-1),variants:{0:[[...face,false]]}};
+    const pack=packMesh(reverse?rows.reverse():rows,false,{images:[0],materials:[model]},false,true);
+    assert.equal(new DataView(pack.rect.buffer,pack.rect.byteOffset).getUint16(20,true),0);
+}
+console.log('Projected surface and model appearance cache separation passed');

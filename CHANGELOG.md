@@ -2,6 +2,10 @@
 
 ## 1.1.0 (unreleased)
 
+- Generate shared terrain meshes directly in Java for both loaders. Remove the embedded JavaScript runtime and keep browser-side meshing available on cache misses.
+- Save PNGs directly from either installed JAR with `--screenshot`, including on headless servers.
+- Keep overview face textures separate from full model textures when a tile contains both.
+
 ### Startup
 
 - Reuse lookup tables for unchanged model pages across restarts. MaiMap automatically rebuilds missing or damaged entries from the map.

@@ -33,6 +33,9 @@ final class StaticCatalog {
     // During dependency discovery skip vertex arrays entirely. During export
     // materialize only selected rows and read the header in place.
     JsonArray header(ByteBuffer b,int page,Set<Integer> selected,boolean refs)throws IOException{
+        return header(b,page,pageSize,selected,refs);
+    }
+    static JsonArray header(ByteBuffer b,int page,int pageSize,Set<Integer> selected,boolean refs)throws IOException{
         int n=b.getInt();
         if(n<0||n>b.remaining())throw new IOException("Invalid model header");
         InputStream in=new ByteArrayInputStream(b.array(),b.arrayOffset()+b.position(),n);
