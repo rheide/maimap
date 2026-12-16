@@ -41,6 +41,7 @@ done
 javac --release 8 -proc:none -cp ".:$deps/gson-2.10.1.jar" -d . "$root"/engine/src/local/maimap/engine/*.java "$root"/engine/http2/*.java
 cp "$root"/viewer.{html,js} .
 cp "$root/engine/NOTICE" "$root/engine/NETTY-LICENSE.txt" META-INF/
+cp -R "$root/engine/netty" META-INF/
 cd ..
 # Use conventional per-entry JDK compression and retain every dependency class.
 # Normalize timestamps including those from the earlier Forge remapping step.
@@ -53,6 +54,8 @@ package maimap-engine.jar local.maimap.engine.Engine -C engine .
 cp "$root/forge/maimap.properties" .
 if [[ "$target" == both || "$target" == forge ]]; then
     mkdir loader
+    mkdir -p loader/META-INF
+    cp "$root/engine/NOTICE" loader/META-INF/
     (cd loader; jar xf "$root/forge/.build/maimap-bridge.jar"; rm -f META-INF/MANIFEST.MF)
     package maimap.jar local.maimap.MapService -C loader . maimap-engine.jar maimap.properties
     cp maimap.jar "$root/forge/"
@@ -60,6 +63,7 @@ fi
 if [[ "$target" == both || "$target" == neoforge ]]; then
     cp "$root/neoforge/neoforge.mods.toml" neo/META-INF/
     cp "$root/LICENSE" neo/META-INF/
+    cp "$root/engine/NOTICE" neo/META-INF/
     classpath="$deps/mapped.jar:$deps/neo-universal.jar:$deps/mergetool-2.0.0-api.jar:$deps/loader-4.0.39.jar:$deps/bus-8.0.2.jar:$deps/gson-2.10.1.jar:$deps/brigadier-1.3.10.jar:$deps/datafixerupper-8.0.16.jar:$deps/guava-32.1.2-jre.jar"
     javac --release 21 -proc:none -cp "$classpath" -d neo "$root"/forge/src/local/maimap/{MapService,SaveJournal,SunClock,CaptureInbox}.java "$root/neoforge/src/local/maimap/NeoBridge.java"
     package maimap-neoforge-1.21.1.jar local.maimap.MapService -C neo . maimap-engine.jar maimap.properties

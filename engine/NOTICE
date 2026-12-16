@@ -20,3 +20,12 @@ THE SOFTWARE.
 
 Netty 4.1.142.Final, Copyright The Netty Project.
 Licensed under the Apache License, Version 2.0 (META-INF/NETTY-LICENSE.txt).
+The upstream Netty notice and license texts for incorporated code are in
+META-INF/netty/ inside maimap-engine.jar. The upstream notice also lists
+optional dependencies and build tools that MaiMap does not distribute.
+Source: https://github.com/netty/netty/tree/netty-4.1.142.Final
+
+MaiMap bundles selected Netty modules, Gson, SLF4J API and NOP, and
+SQLite JDBC with Windows and Linux x86-64 native libraries. The libraries
+are repackaged inside maimap-engine.jar. License paths above refer to that
+archive. MaiMap's own license applies only to original MaiMap material.

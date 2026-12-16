@@ -14,8 +14,14 @@ bash forge/package.sh "$deps" both
 for file in "${files[@]}"; do
     cmp "$tmp/$file" "forge/$file"
     jar --validate --file "$tmp/$file"
+    jar tf "$tmp/$file" >"$tmp/entries"
+    grep -Fxq META-INF/NOTICE "$tmp/entries"
+    grep -Fxq META-INF/LICENSE "$tmp/entries"
 done
 (cd "$tmp"; jar xf maimap.jar maimap-engine.jar; jar --validate --file maimap-engine.jar; jar tf maimap-engine.jar >files)
+for notice in NOTICE NETTY-LICENSE.txt netty/NOTICE.txt netty/license/LICENSE.{webbit,slf4j,jbzip2,libdivsufsort,jfastlz,protobuf,hyper-hpack,nghttp2-hpack}.txt maven/org.xerial/sqlite-jdbc/LICENSE{,.zentus}; do
+    grep -Fxq "META-INF/$notice" "$tmp/files"
+done
 grep -Fxq org/sqlite/native/Linux/x86_64/libsqlitejdbc.so "$tmp/files"
 grep -Fxq org/sqlite/native/Windows/x86_64/sqlitejdbc.dll "$tmp/files"
 bash engine/test/transport.sh

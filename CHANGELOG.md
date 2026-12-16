@@ -6,6 +6,7 @@
 - Save PNGs directly from either installed JAR with `--screenshot`, including on headless servers.
 - Keep overview face textures separate from full model textures when a tile contains both.
 - Package both loaders with the standard JDK archive tool and full Netty modules. Verify repeat builds, archive integrity and HTTP/2 on Java 8 and 21.
+- Include third-party notices in both loaders and the embedded map engine, including the licenses for code incorporated into Netty.
 
 ### Startup
 
