@@ -1,8 +1,8 @@
 <p align="center"><img src="assets/maimap.png" width="210" alt="MaiMap"></p>
 
-# MaiMap 1.1.1
+# MaiMap 1.1.2
 
-[What changed in 1.1.1](CHANGELOG.md)
+[What changed in 1.1.2](CHANGELOG.md)
 
 MaiMap turns a saved Forge 1.12.2 or NeoForge 1.21.1 overworld into a 3D surface map you can open in a browser. It includes its own web server. You can publish an existing save first and add the server-side bridge later if you want the map to follow edits.
 
@@ -32,10 +32,10 @@ Open the URL printed in the terminal on the same computer. The `-p 0` option pic
 
 ## Export a standalone map
 
-From the server directory, export a 1,000 × 1,000 square centered on X 1800, Z −13000. Use the JAR you installed in `mods/`. For NeoForge, substitute `maimap-1.1.1-neoforge-1.21.1.jar`.
+From the server directory, export a 1,000 × 1,000 square centered on X 1800, Z −13000. Use the JAR you installed in `mods/`. For NeoForge, substitute `maimap-1.1.2-neoforge-1.21.1.jar`.
 
 ```sh
-java -jar mods/maimap-1.1.1-forge-1.12.2.jar --export maimap/overworld ./my-map 1800 -13000 1000
+java -jar mods/maimap-1.1.2-forge-1.12.2.jar --export maimap/overworld ./my-map 1800 -13000 1000
 ```
 
 Use the published directory containing `index.html` and a **new output folder**. The last three numbers are center X, center Z and size in blocks. Omit all three to export the full map. Both commands read the published terrain without starting Minecraft or generating chunks.
@@ -60,8 +60,8 @@ Download one experimental build from the table below. Both include the map engin
 
 | Minecraft | Loader | Java | File |
 |---|---|---|---|
-| 1.12.2 | Forge | 8 | [maimap-1.1.1-forge-1.12.2.jar](releases/maimap-1.1.1-forge-1.12.2.jar) |
-| 1.21.1 | NeoForge | 21 | [maimap-1.1.1-neoforge-1.21.1.jar](releases/maimap-1.1.1-neoforge-1.21.1.jar) |
+| 1.12.2 | Forge | 8 | [maimap-1.1.2-forge-1.12.2.jar](releases/maimap-1.1.2-forge-1.12.2.jar) |
+| 1.21.1 | NeoForge | 21 | [maimap-1.1.2-neoforge-1.21.1.jar](releases/maimap-1.1.2-neoforge-1.21.1.jar) |
 
 Use 64-bit Java on x86-64 Linux or Windows. Remove older MaiMap JARs first. Test on a copy. The Java renderer supports saved overworld terrain and resource-pack JSON models. Custom renderers, modded block states and biome colors can differ from the game. The demo includes models captured with the older Forge tools.
 
@@ -69,7 +69,7 @@ Use 64-bit Java on x86-64 Linux or Windows. Remove older MaiMap JARs first. Test
 |---|---|
 | Dedicated server | Stop the server, put the matching JAR in `mods/`, then start the server. Players install nothing. |
 | Singleplayer | Put the JAR in your modded instance’s `mods/` folder and open a local world. Each save gets its own map. Leaving the world stops the map. Joining a remote server does not start one. |
-| Standalone | From the server directory, run `java -jar mods/maimap-1.1.1-forge-1.12.2.jar` against an existing save, substituting your JAR filename. See [independent hosting](#run-independently-or-share-one-map). |
+| Standalone | From the server directory, run `java -jar mods/maimap-1.1.2-forge-1.12.2.jar` against an existing save, substituting your JAR filename. See [independent hosting](#run-independently-or-share-one-map). |
 
 **Textures.** Singleplayer looks for the running client’s assets. On a server, MaiMap checks Minecraft and Prism Launcher installations. If the server account lacks the matching Minecraft client JAR, copy the [sample config](forge/maimap.properties) to `config/maimap.properties` before the first render and set `clientJar` to your local copy.
 
@@ -83,7 +83,7 @@ On the machine running MaiMap, open `http://127.0.0.1:8139/` or the address show
 
 This optional export lets a dedicated or standalone map use the shapes and textures that Forge prepares on a client, even for blocks nobody has placed yet. Only the person making the export needs MaiMap on their client. Without the ZIP, the server uses resource files. NeoForge 1.21.1 also uses resource files.
 
-1. Choose a Forge 1.12.2 client instance with matching mod versions and the resource packs you want the map to use. Put `maimap-1.1.1-forge-1.12.2.jar` in that instance’s `mods/` folder.
+1. Choose a Forge 1.12.2 client instance with matching mod versions and the resource packs you want the map to use. Put `maimap-1.1.2-forge-1.12.2.jar` in that instance’s `mods/` folder.
 2. Add `-Dmaimap.exportModels=true` to the instance’s **JVM arguments** in your launcher.
 3. Launch Minecraft and stay at the main menu. No world is needed. Wait for `[MaiMap] Exported` in the client log. The message gives the full path to `maimap-models.zip`.
 4. Remove the JVM argument. Copy the ZIP intact to the **server root**, beside the `mods/` folder. Start MaiMap to load it. If the hosted map is already running, use `/maimap stop` before replacing the ZIP and `/maimap start` afterward.
@@ -95,7 +95,7 @@ Repeat after changing mods or resource packs. Keep the ZIP private because it co
 From the server root, use the registry ZIP made above and a new output directory. Replace `examplemod` with the namespace before the colon in a block ID.
 
 ```sh
-java -jar mods/maimap-1.1.1-forge-1.12.2.jar --export-models maimap-models.zip packs examplemod
+java -jar mods/maimap-1.1.2-forge-1.12.2.jar --export-models maimap-models.zip packs examplemod
 ```
 
 Omit the last argument for one ZIP per namespace. Each ZIP includes the registry models, referenced sprites and a version manifest. Use only trusted packs that match the client setup. Check redistribution permissions for included assets before sharing.
@@ -253,11 +253,11 @@ Cleanup follows the retention settings. It keeps the first available capture in 
 From a configured dedicated server directory, use Java 8 to check the destination and workload first. The second command generates the same area.
 
 ```sh
-java -jar mods/maimap-1.1.1-forge-1.12.2.jar pregen --center 1800 -13000 --radius 500 --dry-run
-java -jar mods/maimap-1.1.1-forge-1.12.2.jar pregen --center 1800 -13000 --radius 500
+java -jar mods/maimap-1.1.2-forge-1.12.2.jar pregen --center 1800 -13000 --radius 500 --dry-run
+java -jar mods/maimap-1.1.2-forge-1.12.2.jar pregen --center 1800 -13000 --radius 500
 ```
 
-Radius is in blocks on both axes, including the center. This example covers 1,001 × 1,001 blocks. Omit `--center X Z` to use world spawn. Rerun the same command to resume. Run `java -jar mods/maimap-1.1.1-forge-1.12.2.jar pregen --help` for path overrides.
+Radius is in blocks on both axes, including the center. This example covers 1,001 × 1,001 blocks. Omit `--center X Z` to use world spawn. Rerun the same command to resume. Run `java -jar mods/maimap-1.1.2-forge-1.12.2.jar pregen --help` for path overrides.
 
 MaiMap runs Forge in temporary directories with your mods and world settings. It adds surface tiles to the configured map and leaves the Minecraft save alone. Actual terrain can differ from predictions. With live updates enabled, subsequent saves take precedence. The hosted mod never starts generation itself.
 
@@ -267,7 +267,7 @@ For the least impact, run on another machine with a matching server copy and loc
 
 ## Run independently or share one map
 
-To run the renderer independently, use `java -jar mods/maimap-1.1.1-forge-1.12.2.jar` from the server directory. Set `world` if your save folder differs from `world`. For live edits, install the same JAR on the game server with `mode=bridge`. A remote renderer needs read access to the save and mods and read/write access to the shared `bridgeDir`.
+To run the renderer independently, use `java -jar mods/maimap-1.1.2-forge-1.12.2.jar` from the server directory. Set `world` if your save folder differs from `world`. For live edits, install the same JAR on the game server with `mode=bridge`. A remote renderer needs read access to the save and mods and read/write access to the shared `bridgeDir`.
 
 To keep a map online when Minecraft stops, leave the mod in `hosted` mode and start a second copy of the JAR with a separate properties file. **Only one process should update the map.**
 
@@ -279,7 +279,7 @@ To keep a map online when Minecraft stops, leave the mod in `hosted` mode and st
 | Available while Minecraft is offline | No | Yes, with the last published map |
 
 ```sh
-java -jar mods/maimap-1.1.1-forge-1.12.2.jar config/maimap-reader.properties
+java -jar mods/maimap-1.1.2-forge-1.12.2.jar config/maimap-reader.properties
 ```
 
 Set `readOnly=true`, `port=8140` and the same `dataDir` in the reader file. Use the matching JAR filename. Both processes need the map directory and its adjacent SQLite database on the same local filesystem.
@@ -289,7 +289,7 @@ Set `readOnly=true`, `port=8140` and the same `dataDir` in the reader file. Use 
 Run this from the server directory. Use your installed JAR and the map folder containing `index.html`. The command works on a headless server with only Java.
 
 ```sh
-java -jar mods/maimap-1.1.1-forge-1.12.2.jar --screenshot --site maimap/overworld --center 1800 149 -13000 --pixels 1280 720 --span 340 -o surface.png
+java -jar mods/maimap-1.1.2-forge-1.12.2.jar --screenshot --site maimap/overworld --center 1800 149 -13000 --pixels 1280 720 --span 340 -o surface.png
 ```
 
 See [screenshot options](TECHNICAL.md#screenshots) to reuse a map URL, set the sun or align to a Dynmap grid.

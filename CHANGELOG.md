@@ -1,9 +1,15 @@
 # MaiMap changelog
 
-## 1.1.1 (unreleased)
+## 1.1.2
+
+- Let trusted Forge 1.12.2 players send configured tile models and textures over the game connection. The client mod is optional. Server settings control operator access, additional trusted UUIDs, offline trust and bandwidth.
+- Support nested saved dimension folders through `extraDimensions` and keep captures separate for each map.
+- Recover missing connections during offline Forge replay and check for disconnected models regardless of registry name.
 
 - Preserve clearance beneath multi-level structures over uneven ground, including high overhangs on mobile.
 - Use baked Forge geometry for missing vanilla models, resolve both halves of tall plants, and sample the ground below crossed sprites in zoomed-out views. Saved dimension maps refresh affected tiles automatically.
+
+## 1.1.1
 
 - Generate shared terrain meshes directly in Java for both loaders. Remove the embedded JavaScript runtime and keep browser-side meshing available on cache misses.
 - Save PNGs directly from either installed JAR with `--screenshot`, including on headless servers.
