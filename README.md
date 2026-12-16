@@ -16,7 +16,9 @@ All MaiMap project code is LLM-generated. Expect bugs. Back up your world and te
 2. [Modded Minecraft 1.12.2 district](https://maimap-previews.mrhazard.workers.dev/city/) · 2,000 × 2,000 blocks. Explore the Glassworks district around X 1800, Z −13000. To keep the download small, this demo has no precomputed geometry. Your browser builds it on the first visit, so it loads more slowly.
 3. [Tidewick](https://maimap-previews.mrhazard.workers.dev/tidewick/) · 2,880 × 2,880 blocks. Explore the island and its bridge approaches from [Paper Birch House](https://paper-birch-house.mrhazard.workers.dev/).
 
-[All three previews](https://maimap-previews.mrhazard.workers.dev/) use the live viewer’s desktop detail settings and WebAssembly face merging. On HTTPS or localhost, desktop browsers can cache geometry for repeat visits.
+Use the map dropdown to switch between [all three previews](https://maimap-previews.mrhazard.workers.dev/). In Tidewick, open **Places** to search the island’s 19 placemarks or hide the whole category.
+
+All three previews use the live viewer’s desktop detail settings and WebAssembly face merging. On HTTPS or localhost, desktop browsers can cache geometry for repeat visits.
 
 Shared links remember manual detail levels. Choose **Auto detail** to remove that setting from the URL. The logo arrow points north (−Z). **Shadows** starts with fixed lighting. Enable **Follow server sun** to follow the world clock. Pan with the arrow keys or WASD, zoom with + or −, rotate 90° with Q or E, and tilt with Page Up or Page Down. Press I for isometric view. On phones, tap the sliders to show the controls. Open **Shadows** to toggle shadows or adjust the sun.
 
