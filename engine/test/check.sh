@@ -13,7 +13,7 @@ done
 cmp maimap.jar.test/maimap-engine.jar maimap-neoforge-1.21.1.jar.test/maimap-engine.jar
 engine=maimap.jar.test/maimap-engine.jar
 javac --release 8 -proc:none -cp "$engine" -d . "$root"/engine/test/*.java
-javac --release 8 -proc:none -cp "$engine" -d . "$root"/forge/src/local/maimap/{SaveJournal,CapturePage,CapturePolicy,CaptureInbox}.java "$root"/forge/CaptureTest.java
+javac --release 8 -proc:none -cp "$engine" -d . "$root"/forge/src/local/maimap/{SaveJournal,CapturePage,CapturePolicy,CaptureInbox,CaptureWire}.java "$root"/forge/CaptureTest.java
 javac --release 8 -proc:none -cp "$engine" -d . "$root"/tools/replay/{RepairPlan,AreaPlan,AssemblyPlan,ProofTest,SupportProof,PublishReplay,VerifyReplay}.java
 for jvm in "${JAVA8:-java}" java; do
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.ProofTest

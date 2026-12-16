@@ -106,21 +106,21 @@ These packs contain no placement coordinates. A machine's configured appearance,
 
 ### Refresh configured blocks on Forge 1.12.2
 
-A registry export cannot show which texture you chose on a particular machine. In singleplayer, MaiMap automatically samples nearby loaded overworld chunks. On a dedicated server, you can opt in with **one trusted Forge client**. Other players need no extra software.
+Install the same Forge 1.12.2 MaiMap JAR on the dedicated server and on a trusted player's client. Join and visit the edited area. The client automatically sends configured modded tile models and textures from nearby loaded Overworld chunks over the Minecraft connection. No shared drive or extra port is needed. Joining a remote server starts no local MaiMap web server or database. Other players can join without MaiMap.
 
-1. Install the matching MaiMap JAR on the server and the trusted client. Use the same mod versions and your preferred resource packs.
-2. Create the `rendered` folder inside the server’s configured bridge directory (usually `maimap-bridge/rendered`). Give only the trusted client read and write access to that folder. It must support atomic file replacement.
-3. In that client’s launcher, add these JVM arguments. Use the exact server address saved in Minecraft, including the port if present, and an absolute path to the shared folder as seen from the client.
+Configure the server in `config/maimap.properties` and restart Minecraft.
 
-```text
--Dmaimap.captureServer=play.example.org -Dmaimap.captureRendered=Z:/rendered
-```
+| Setting | Default | Effect |
+|---|---|---|
+| `clientCapture` | `true` | Accept model captures from authorized clients. |
+| `clientCaptureTrustOps` | `true` | Authorize operators automatically. Turn off for UUID-only access. |
+| `clientCaptureTrustedPlayers` | empty | Additional comma-separated player UUIDs, independent of operator status. |
+| `clientCaptureBandwidthKiB` | `256` | Upload budget per client in KiB/s, from 1 to 2048. |
+| `clientCaptureAllowOffline` | `false` | Allow the same trust rules on offline-mode servers. Offline identities can be impersonated. |
 
-4. Join the server and visit the build. Look for **Trusted Forge capture active** in the client log. Leave the area loaded while the map refreshes. Remove the arguments to disable sharing.
+**Only authorize trusted players.** Their resource packs affect the map and custom screens can expose visible content. For multiplayer, set the client JVM argument `-Dmaimap.clientCapture=false` to disable network capture or `-Dmaimap.captureServer=play.example.org` to restrict it to one exact server address, including the port if entered. Singleplayer keeps its local sampling settings.
 
-For existing Forge 1.12.2 archives, the [offline repair tool](tools/replay/README.md) can find likely missing models and recapture them with a private Minecraft client. MaiMap renders blank signs and skips sign text in bridge updates.
-
-MaiMap revisits nearby chunks after edits, reconnects and texture reloads. After a mod update, restart with the matching client pack and revisit affected areas. The server keeps the last available captures when the client is offline. Only appearances the client receives and can render are available. Keep the folder private and separate for each world.
+Changes appear after the client renders the block and the map processes the saved chunk. Without a trusted client nearby, the map uses the last matching capture or its default model. See [capture details](TECHNICAL.md#forge-companion-uploads) and the [offline repair tool](tools/replay/README.md).
 
 ### First-run defaults
 

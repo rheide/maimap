@@ -8,7 +8,53 @@ import com.google.gson.*;
 
 public class CaptureTest {
     static void check(boolean ok){if(!ok)throw new AssertionError();}
+    static void companion()throws Exception{
+        Properties options=new Properties();
+        UUID id=UUID.randomUUID();
+        CaptureWire.Policy policy=new CaptureWire.Policy(options);
+        check(!policy.offline&&policy.rate==256*1024&&policy.allows(id,true)&&!policy.allows(id,false));
+        options.setProperty("clientCaptureTrustOps","false");
+        options.setProperty("clientCaptureTrustedPlayers"," "+id);
+        options.setProperty("clientCaptureAllowOffline","true");
+        options.setProperty("clientCaptureBandwidthKiB","32");
+        policy=new CaptureWire.Policy(options);
+        check(policy.offline&&policy.rate==32768&&policy.allows(id,false)&&!policy.allows(UUID.randomUUID(),true));
+        options.setProperty("clientCapture","false");
+        check(!new CaptureWire.Policy(options).allows(id,true));
+        CaptureWire.Budget budget=new CaptureWire.Budget(1024);
+        check(budget.take(budget.burst)&&!budget.take(10000));
+        byte[] pixels=new byte[4096];
+        UUID sprite=UUID.nameUUIDFromBytes(pixels);
+        Path dir=Files.createTempDirectory("companion");
+        Path page=dir.resolve("0_0.json.gz");
+        try{
+            CaptureWire.sprite(dir,sprite,pixels);
+            pixels[0]=42;
+            try{CaptureWire.sprite(dir,sprite,pixels);throw new AssertionError();}catch(IOException expected){}
+            Map<UUID,Integer> ids=new LinkedHashMap<>();
+            float[][] vertices=new float[4][3];
+            Object[] face={0,sprite+".png",vertices,new float[4][2],false,null,new float[4][3]};
+            Object[] block={3,"example:machine",2,Collections.singletonList(face)};
+            byte[] bytes=CaptureWire.encode(Collections.singletonList(block),ids);
+            List<CaptureWire.Row> rows=CaptureWire.decode(bytes,new ArrayList<>(ids.keySet()));
+            check(rows.size()==1&&rows.get(0).meta==2&&rows.get(0).p==3);
+            check(CaptureWire.merge(page,rows)&&!CaptureWire.merge(page,rows));
+            block[0]=5;
+            check(CaptureWire.merge(page,CaptureWire.decode(CaptureWire.encode(Collections.singletonList(block),ids),new ArrayList<>(ids.keySet()))));
+            try(Reader reader=new InputStreamReader(new GZIPInputStream(Files.newInputStream(page)),"UTF-8")){
+                check(new JsonParser().parse(reader).getAsJsonArray().size()==2);
+            }
+            vertices[1][2]=Float.NaN;
+            try{
+                CaptureWire.decode(CaptureWire.encode(Collections.singletonList(block),ids),new ArrayList<>(ids.keySet()));
+                throw new AssertionError();
+            }catch(IOException expected){}
+        }finally{
+            Files.deleteIfExists(page);Files.deleteIfExists(dir.resolve(sprite+".png"));Files.deleteIfExists(dir);
+        }
+    }
     public static void main(String[] args)throws Exception{
+        companion();
         check(!CapturePolicy.enabled("","dir",""));
         check(!CapturePolicy.enabled("host","dir","host:123"));
         check(!CapturePolicy.enabled("host","","host"));

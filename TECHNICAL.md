@@ -253,3 +253,11 @@ Build the standalone 1.12.2 explorer on Linux with a JDK 21, Bash, curl, sha256s
 ```sh
 ./build-vanilla-explorer --output ./public-vanilla --asm /path/to/asm-debug-all-5.2.jar
 ```
+
+### Forge companion uploads
+
+Forge 1.12.2 uses the optional `MaiMapModels1` channel. The dedicated server grants a connected player permission by UUID or op status. An offline server must explicitly enable offline trust. Clients sample non-vanilla tile entities in loaded Overworld chunks up to eight chunks away. The network path skips sign tiles and empty renders. This does not run Minecraft world generation. A resource reload, nearby block notification or periodic rescan revisits the model. A mod that never sends its changed appearance to the client cannot be captured this way.
+
+The client writer offers a compressed batch digest and sprite IDs. A connection-local cache skips the last identical batch for a chunk. The server requests missing 32×32 pixel arrays, verifies their IDs and encodes its own PNGs. Geometry is a bounded gzip stream of typed quads. No network packet specifies a filesystem path. The server checks up to 64 placements per sender per tick against an already loaded chunk watched by that player. A single background writer merges valid rows into the existing capture page and signals the normal journal. This validates block identities but cannot prove the client drew them truthfully.
+
+For manual shared-folder capture, set both `-Dmaimap.captureServer=play.example.org` and `-Dmaimap.captureRendered=/private/bridge/rendered` on one trusted client with write access. An active Forge grant takes precedence. Disable network capture when using a separate shared-folder writer. Keep these folders private.

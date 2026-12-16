@@ -43,6 +43,7 @@ public final class Bridge implements IWorldEventListener {
     private java.io.File overworld;
     private MapService map;
     private boolean integrated;
+    CaptureNetwork network;
     private volatile SaveJournal journal;
     interface ClientChange { void accept(int x,int z); }
     ClientChange clientChange;
@@ -77,6 +78,7 @@ public final class Bridge implements IWorldEventListener {
 
     @Mod.EventHandler
     public void stopping(net.minecraftforge.fml.common.event.FMLServerStoppingEvent event) {
+        if(network!=null)network.stop();
         flush();
         if(map!=null)map.stop();
         map=null;overworld=null;
@@ -95,6 +97,7 @@ public final class Bridge implements IWorldEventListener {
     public void start(FMLInitializationEvent event) {
         integrated=event.getSide().isClient();
         if (!integrated || (bundled && !Boolean.getBoolean("maimap.capture"))) {
+            if(bundled)network=new CaptureNetwork();
             MinecraftForge.EVENT_BUS.register(this);
             if(integrated)try{
                 if(Boolean.getBoolean("maimap.exportModels"))
@@ -129,6 +132,7 @@ public final class Bridge implements IWorldEventListener {
                         sampleTileRenderers=sampleModels&&map.enabled("clientTileRenderers");
                         journal=new SaveJournal(map.bridgeDir());
                         journal.trackModels=sampleModels;
+                        if(!integrated&&network!=null)network.start(new CaptureWire.Policy(map.captureOptions()),map.bridgeDir());
                         System.out.println("[MaiMap] Bridge directory: "+map.bridgeDir());
                     }catch(IOException | RuntimeException e){
                         map=null;
@@ -231,6 +235,7 @@ public final class Bridge implements IWorldEventListener {
 
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent event) {
+        if(network!=null&&!integrated&&event.phase==TickEvent.Phase.END)network.tick();
         if (!bundled && event.phase == TickEvent.Phase.END && ++ticks % 20 == 0) flush();
     }
 

@@ -20,7 +20,7 @@ import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
-/** Physical client only. Remote capture requires explicit server and private output settings. */
+/** Physical client only. Companion uploads are tied to the granting play connection. */
 public final class IntegratedModels {
     private final Bridge bridge;
     private SaveJournal journal;
@@ -31,6 +31,8 @@ public final class IntegratedModels {
     private final CapturePolicy edits=new CapturePolicy();
     private long started;
     private boolean remote,preferRefresh;
+    private CaptureNetwork.Sender upload;
+    private final Map<String,int[]> spriteData=new HashMap<>();
     private static final class Target {
         final String name;
         final boolean builtin;
@@ -63,24 +65,32 @@ public final class IntegratedModels {
 
     public IntegratedModels(Bridge bridge){this.bridge=bridge;}
     @SubscribeEvent public void reload(net.minecraftforge.client.event.TextureStitchEvent.Post e){
-        done.clear();sprites.clear();blendedSprites.clear();dispatcher=null;chunk=null;batch=null;
+        done.clear();sprites.clear();spriteData.clear();blendedSprites.clear();dispatcher=null;chunk=null;batch=null;
     }
     @SubscribeEvent public void tick(TickEvent.RenderTickEvent e){
         if(e.phase!=TickEvent.Phase.END)return;
         Minecraft mc=Minecraft.getMinecraft();
         SaveJournal current=bridge.clientJournal();
-        boolean companion=current==null&&matched(mc);
+        CaptureNetwork.Sender granted=bridge.network==null?null:bridge.network.sender;
+        if(granted!=null&&!granted.network.isChannelOpen()&&bridge.network.sender==granted)bridge.network.sender=null;
+        if(!server.isEmpty()&&(mc.getCurrentServerData()==null||
+                !server.equalsIgnoreCase(mc.getCurrentServerData().serverIP)))granted=null;
+        if(mc.getIntegratedServer()!=null||mc.getConnection()==null||granted==null||
+            granted.network!=mc.getConnection().getNetworkManager()||!granted.active())granted=null;
+        boolean companion=current==null&&(granted!=null||matched(mc));
         WorldClient next=(companion||current!=null&&mc.getIntegratedServer()!=null)&&mc.world!=null&&
             mc.world.provider.getDimension()==0?mc.world:null;
-        if(journal!=current||next!=listening||remote!=companion){
+        if(journal!=current||next!=listening||remote!=companion||upload!=granted){
+            upload=granted;
             if(listening!=null)listening.removeEventListener(bridge);
             listening=next;remote=companion;edits.clear();
             bridge.clientChange=next==null?null:this::changed;
             if(next!=null){
                 next.addEventListener(bridge);
-                if(remote)System.out.println("[MaiMap] Trusted Forge capture active for "+server);
+                if(upload!=null)System.out.println("[MaiMap] Server authorized model capture over Forge");
+                else if(remote)System.out.println("[MaiMap] Trusted Forge capture active for "+server);
             }
-            journal=current;targets.clear();done.clear();sprites.clear();blendedSprites.clear();chunk=null;batch=null;dispatcher=null;
+            journal=current;targets.clear();done.clear();sprites.clear();spriteData.clear();blendedSprites.clear();chunk=null;batch=null;dispatcher=null;
             delay=60;warned=false;
         }
         if(listening==null||mc.player==null||
@@ -88,14 +98,14 @@ public final class IntegratedModels {
         try{
             Set<String> wanted=remote?Collections.emptySet():current.requests;
             if(retry.getAndSet(false)){
-                done.clear();chunk=null;batch=null;sprites.clear();blendedSprites.clear();
+                done.clear();chunk=null;batch=null;sprites.clear();spriteData.clear();blendedSprites.clear();
                 delay=300;return;
             }
-            if(requests!=wanted){targets.clear();requests=wanted;done.clear();chunk=null;batch=null;sprites.clear();blendedSprites.clear();}
+            if(requests!=wanted){targets.clear();requests=wanted;done.clear();chunk=null;batch=null;sprites.clear();spriteData.clear();blendedSprites.clear();}
             int budget=CapturePolicy.budget(remote?null:mc.getIntegratedServer().tickTimeArray);
             if(budget==0){delay=10;return;}
             if(dispatcher==null)dispatcher=new WorldQuads(mc);
-            if(chunk!=null&&mc.world.getChunkProvider().getLoadedChunk(chunk.x,chunk.z)!=chunk){chunk=null;batch=null;sprites.clear();blendedSprites.clear();}
+            if(chunk!=null&&mc.world.getChunkProvider().getLoadedChunk(chunk.x,chunk.z)!=chunk){chunk=null;batch=null;sprites.clear();spriteData.clear();blendedSprites.clear();}
             long deadline=System.nanoTime()+budget;
             if(chunk==null){
                 int x=mc.player.chunkCoordX,z=mc.player.chunkCoordZ;
@@ -124,7 +134,7 @@ public final class IntegratedModels {
 
             ExtendedBlockStorage[] sections=chunk.getBlockStorageArray();
             while(cursor<sections.length*4096){
-                if(CapturePolicy.full(batch.count,batch.rows.size())){
+                if(CapturePolicy.full(batch.count,batch.rows.size())||upload!=null&&(batch.pixels.size()>=256||batch.count>=4096||batch.rows.size()>=512)){
                     writer.execute(batch);
                     batch=new Batch(current,chunk.x,chunk.z,batch.page);
                     return;
@@ -143,14 +153,16 @@ public final class IntegratedModels {
                     targets.put(block,target);
                 }
                 boolean builtin=target.builtin;
+                if(upload!=null&&(builtin||!block.hasTileEntity(s)))continue;
                 if(!builtin||requests.contains(target.name)&&
                     s.getRenderType()==net.minecraft.util.EnumBlockRenderType.MODEL&&!block.hasTileEntity(s)){
                     if(System.nanoTime()>deadline){cursor--;return;}
                     BlockPos pos=new BlockPos(chunk.x*16+x,y,chunk.z*16+z);
                     batch.skipped.set(p);
                     try{
-                        List<Object> faces=dispatcher.build(mc,pos,s,batch);
                         TileEntity tile=builtin?null:chunk.getTileEntity(pos,Chunk.EnumCreateEntityType.CHECK);
+                        if(upload!=null&&(tile==null||tile instanceof net.minecraft.tileentity.TileEntitySign))continue;
+                        List<Object> faces=dispatcher.build(mc,pos,s,batch);
                         if(!builtin&&tile==null&&block.hasTileEntity(s)&&faces.isEmpty())continue;
                         if(!builtin&&tile!=null&&TileEntityRendererDispatcher.instance.getRenderer(tile)!=null){
                             if(remote||bridge.sampleTiles()){
@@ -160,7 +172,7 @@ public final class IntegratedModels {
                         }
                         // Match BlockStateContainer.getDataForNBT, including non-bijective metadata.
                         int saved=Block.BLOCK_STATE_IDS.get(s);
-                        if(saved>=0&&faces.size()<=4096)batch.record(p,target.name,saved&15,faces);
+                        if((upload==null||!faces.isEmpty())&&saved>=0&&faces.size()<=4096)batch.record(p,target.name,saved&15,faces);
                     }catch(Exception|LinkageError error){
                         if(!warned){warned=true;System.err.println("[MaiMap] Client model skipped at "+pos+": "+error);}
                     }
@@ -172,7 +184,7 @@ public final class IntegratedModels {
             batch=null;chunk=null;
         }catch(Exception|LinkageError problem){
             if(!warned){warned=true;System.err.println("[MaiMap] Client renderer: "+problem);}
-            chunk=null;batch=null;delay=120;sprites.clear();blendedSprites.clear();
+            chunk=null;batch=null;delay=120;sprites.clear();spriteData.clear();blendedSprites.clear();
         }
     }
     // Copy frame pixels while on the render thread. PNG encoding and all disk IO run on the writer.
@@ -181,6 +193,7 @@ public final class IntegratedModels {
         final BitSet skipped=new BitSet();
         boolean last;
         final SaveJournal sink;
+        final CaptureNetwork.Sender destination=upload;
         final int x,z;
         final List<Object> rows=new ArrayList<>();
         final Map<String,int[]> pixels=new HashMap<>();
@@ -188,7 +201,10 @@ public final class IntegratedModels {
         Batch(SaveJournal sink,int x,int z,CapturePage page){this.page=page;this.sink=sink;this.x=x;this.z=z;}
         String sprite(TextureAtlasSprite s)throws IOException{
             String file=sprites.get(s);
-            if(file!=null)return file;
+            if(file!=null){
+                if(destination!=null)pixels.put(file,spriteData.get(file));
+                return file;
+            }
             if(s.getIconName().equals("missingno"))throw new IOException("Missing atlas sprite");
             int w=s.getIconWidth(),h=s.getIconHeight();
             int[] src=s.getFrameCount()>0?s.getFrameTextureData(0)[0]:null;
@@ -209,6 +225,10 @@ public final class IntegratedModels {
             int maxAlpha=0;
             for(int pixel:data)maxAlpha=Math.max(maxAlpha,pixel>>>24);
             if(maxAlpha>0&&maxAlpha<255)blendedSprites.add(file);
+            if(destination!=null){
+                if(spriteData.size()>=512){sprites.clear();spriteData.clear();}
+                spriteData.put(file,data);
+            }
             pixels.put(file,data);return file;
         }
         void record(int p,String name,int meta,List<Object> faces){
@@ -234,6 +254,7 @@ public final class IntegratedModels {
         public void run(){
             try{
                 if(page.failed)return;
+                if(destination!=null){destination.upload(x,z,rows,pixels);return;}
                 Path dir=sink==null?Paths.get(share):sink.directory.resolve("rendered");
                 Path file=dir.resolve(x+"_"+z+".json.gz");
                 if(sink==null){

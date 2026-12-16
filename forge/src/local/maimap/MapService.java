@@ -77,6 +77,7 @@ public final class MapService {
         return null;
     }
 
+    Properties captureOptions(){return options;}
     boolean enabled(String key){return Boolean.parseBoolean(options.getProperty(key,"true").trim());}
 
     Path bridgeDir(){
