@@ -12,20 +12,20 @@ All MaiMap project code is LLM-generated. Expect bugs. Back up your world and te
 
 ## Try the maps
 
-1. [Vanilla Minecraft 1.21.1 village](https://htmlpreview.github.io/?https://github.com/rheide/maimap/blob/main/demo-vanilla/index.html) · 512 × 512 blocks. Start here for a quick tour. Precomputed geometry adds 2.1 MiB to the demo and cuts the work your desktop browser does on first load.
-2. [Modded Minecraft 1.12.2 district](https://htmlpreview.github.io/?https://github.com/rheide/maimap/blob/main/demo/index.html) · 1,000 × 1,000 blocks. Explore a more complex city centered on X 1800, Z −13000. To keep the download small, this demo includes no precomputed geometry. Your browser builds it on the first visit, so it loads more slowly.
+1. [Vanilla Minecraft 1.21.1 village](https://maimap-previews.mrhazard.workers.dev/vanilla/) · 2,000 × 2,000 blocks. Start here for a quick tour. Desktop browsers can load precomputed geometry as you explore.
+2. [Modded Minecraft 1.12.2 district](https://maimap-previews.mrhazard.workers.dev/city/) · 2,000 × 2,000 blocks. Explore the Glassworks district around X 1800, Z −13000. To keep the download small, this demo has no precomputed geometry. Your browser builds it on the first visit, so it loads more slowly.
 
 Both demos use the live viewer’s desktop detail settings and WebAssembly face merging. On HTTPS or localhost, desktop browsers can cache geometry for repeat visits.
 
 Shared links remember manual detail levels. Choose **Auto detail** to remove that setting from the URL. The logo arrow points north (−Z). **Shadows** starts with fixed lighting. Enable **Follow server sun** to follow the world clock. Pan with the arrow keys or WASD, zoom with + or −, rotate 90° with Q or E, and tilt with Page Up or Page Down. Press I for isometric view. On phones, tap the sliders to show the controls. Open **Shadows** to toggle shadows or adjust the sun.
 
-To run the village locally, use JDK 18 or later from the repository root. For the city, change `demo-vanilla` to `demo`.
+The repository includes smaller offline copies of the village (512 × 512) and city (1,000 × 1,000). To run the village locally, use JDK 18 or later from the repository root. For the city, change `demo-vanilla` to `demo`.
 
 ```sh
 jwebserver -b 127.0.0.1 -p 0 -d "$PWD/demo-vanilla"
 ```
 
-Open the URL printed in the terminal on the same computer. The `-p 0` option picks a free port. To use a specific port, replace `0` with the port number. Drag to pan, right-drag to orbit, and scroll to zoom. **Fit district** shows the full square. You can also copy the folder to a static web host. All textures, models, and terrain are included.
+Open the URL printed in the terminal on the same computer. The `-p 0` option picks a free port. To use a specific port, replace `0` with the port number. Drag to pan, right-drag to orbit, and scroll to zoom. You can also copy the folder to a static web host. All textures, models, and terrain are included.
 
 ## Export a standalone map
 
@@ -71,6 +71,8 @@ Use 64-bit Java on x86-64 Linux or Windows. Remove older MaiMap JARs first. Test
 **Textures.** Singleplayer looks for the running client’s assets. On a server, MaiMap checks Minecraft and Prism Launcher installations. If the server account lacks the matching Minecraft client JAR, copy the [sample config](forge/maimap.properties) to `config/maimap.properties` before the first render and set `clientJar` to your local copy.
 
 **Modded blocks.** On Forge 1.12.2 servers, [export block models](#export-block-models-for-forge-1122) for more accurate shapes and textures. In Forge singleplayer, walk near your build and leave the world open while MaiMap samples loaded models. Details appear in batches.
+
+Hosted mode starts a separate Java process using Minecraft’s Java installation. Its web server listens only on the local machine by default. Set `webEnabled=false` to disable the web server.
 
 On the machine running MaiMap, open `http://127.0.0.1:8139/` or the address shown in the startup log if you changed the settings. The page refreshes while waiting for the first saved chunks. The hosted Forge build and both standalone builds have been tested on Linux. NeoForge in-game and Windows testing is pending.
 
