@@ -2,6 +2,9 @@
 
 ## 1.1.1 (unreleased)
 
+- Preserve clearance beneath multi-level structures over uneven ground, including high overhangs on mobile.
+- Use baked Forge geometry for missing vanilla models, resolve both halves of tall plants, and sample the ground below crossed sprites in zoomed-out views. Saved dimension maps refresh affected tiles automatically.
+
 - Generate shared terrain meshes directly in Java for both loaders. Remove the embedded JavaScript runtime and keep browser-side meshing available on cache misses.
 - Save PNGs directly from either installed JAR with `--screenshot`, including on headless servers.
 - Keep overview face textures separate from full model textures when a tile contains both.

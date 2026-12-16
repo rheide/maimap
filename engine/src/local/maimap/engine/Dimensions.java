@@ -243,6 +243,32 @@ final class Dimensions implements AutoCloseable {
                 if(done==null||!pack.equals(str(db.settings,"pack",""))){
                     done=obj();db.settings.add("cells",done);db.settings.addProperty("pack",pack);
                 }
+                // Old solid fallback cubes also culled the ground underneath.
+                // Re-extract only tiles referencing a replaced material, once.
+                if(models.legacy&&!db.settings.has("plantProjection")){
+                    Set<Integer> changedModels=new HashSet<>();
+                    WorldSource.Legacy legacy=(WorldSource.Legacy)world;
+                    Map<String,Integer> blockIds=new HashMap<>();
+                    legacy.ids.forEach((id,name)->blockIds.put(name,id));
+                    int count=models.rows.size();
+                    for(int i=0;i<count;i++){
+                        JsonObject row=models.rows.get(i);
+                        if(Models.crossed(row)){changedModels.add(i);continue;}
+                        String name=str(row,"name","");
+                        if(!name.startsWith("minecraft:")||!"cube".equals(str(row,"kind",""))||
+                           !row.has("source")||!row.has("stateKey"))continue;
+                        Integer block=blockIds.get(name);
+                        if(block==null)continue;
+                        WorldSource.State state=legacy.resolve((block<<4)|num(row,"meta"));
+                        if(state!=null&&models.resolve(state).id!=i)changedModels.add(i);
+                    }
+                    int before=done.size();
+                    for(JsonObject tile:db.tiles.values())for(JsonElement n:tile.getAsJsonArray("palette")){
+                        if(changedModels.contains(n.getAsInt())){done.remove(ArchiveUpdates.key(tile));break;}
+                    }
+                    if(before>done.size())System.out.println("[MaiMap] Refreshing "+(before-done.size())+" saved tiles for corrected models in "+info.name);
+                    db.settings.addProperty("plantProjection",true);
+                }
                 Map<String,Integer> ids=new HashMap<>();
                 db.tiles.forEach((id,t)->ids.put(ArchiveUpdates.key(t),id));
                 int id=db.tiles.isEmpty()?0:db.tiles.lastKey()+1;

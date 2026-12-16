@@ -24,6 +24,34 @@ final class Models implements Closeable {
     ForgeModels registry;
     static final List<String> SIDES=Arrays.asList("east","west","up","down","south","north");
     static final int[][] CORNERS={{1,3,7,5},{0,2,6,4},{2,3,7,6},{0,1,5,4},{4,5,7,6},{0,1,3,2}};
+    // Two intersecting upright sprite planes have no horizontal surface.
+    // Sampling their transparent texture as the ground punches holes in grids.
+    static boolean crossed(JsonObject row){
+        if(row.has("solid")&&row.get("solid").getAsBoolean())return false;
+        JsonArray quads=row.getAsJsonArray("quads");
+        if(quads==null&&row.has("variants"))quads=row.getAsJsonObject("variants").getAsJsonArray("0");
+        if(quads==null||quads.size()!=4)return false;
+        int directions=0;
+        for(JsonElement q:quads){
+            JsonArray points=q.getAsJsonArray().get(2).getAsJsonArray();
+            double[] first=values(points.get(0));
+            int direction=0;
+            boolean vertical=false;
+            for(JsonElement pt:points){
+                double[] p=values(pt);
+                double x=p[0]-first[0],z=p[2]-first[2];
+                if(Math.abs(x)<.001&&Math.abs(z)<.001){
+                    if(Math.abs(p[1]-first[1])>.1)vertical=true;
+                    continue;
+                }
+                if(Math.abs(Math.abs(x)-Math.abs(z))>.001||Math.abs(x)<.1)return false;
+                direction|=x*z>0?1:2;
+            }
+            if(!vertical||direction==0||direction==3)return false;
+            directions|=direction;
+        }
+        return directions==3;
+    }
     static final class Material {
         final int id;
         final String kind;
@@ -224,6 +252,25 @@ final class Models implements Closeable {
         int[] faces={-1,-1,-1,-1,-1,-1};
         JsonArray quads=new JsonArray();
         List<JsonElement> picks=select(s);
+        // In 1.12 a registry name need not be its blockstate resource path.
+        // Prefer the game's baked mesh over guessing a cube from a PNG.
+        if(legacy&&picks.isEmpty()&&kind.equals("cube")&&!s.prop("meta").isEmpty()){
+            int meta=Integer.parseInt(s.prop("meta"));
+            if(registry!=null&&s.name.startsWith("minecraft:")&&!s.name.equals("minecraft:double_plant")){
+                Material found=registry.find(s.name,meta);
+                if(found!=null){states.put(s.key,found);return found;}
+            }
+            String resource=null;
+            SortedMap<String,String> props=new TreeMap<>(s.props);
+            if(s.name.equals("minecraft:double_plant")){
+                int species=meta<8?meta:Integer.parseInt(props.getOrDefault("lower","0"));
+                if(species<6)resource="sunflower syringa double_grass double_fern double_rose paeonia".split(" ")[species];
+                props.put("half",meta<8?"lower":"upper");
+            }else if(s.name.equals("minecraft:tallgrass")&&meta<3){
+                resource=new String[]{"dead_bush","tall_grass","fern"}[meta];
+            }
+            if(resource!=null)picks=select(new State("minecraft:"+resource,props));
+        }
         Set<String> particles=new LinkedHashSet<>();
         boolean cube=picks.size()==1;
         for(JsonElement p:picks){
@@ -247,6 +294,10 @@ final class Models implements Closeable {
         JsonObject row=obj("name",s.name,"stateKey",s.key,"kind",kind,"faces",faces,"meta",s.prop("meta").isEmpty()?0:Integer.parseInt(s.prop("meta")));
         if(!source.equals("model"))row.addProperty("source",source);
         if(kind.equals("native"))row.add("quads",quads);
+        if(legacy&&kind.equals("native")&&(s.name.equals("minecraft:tallgrass")&&!s.prop("meta").equals("0")||
+                s.name.equals("minecraft:double_plant")&&Arrays.asList("2","3").contains(s.props.getOrDefault("lower",s.prop("meta"))))){
+            row.add("faceTints",JSON.toJsonTree(Collections.nCopies(6,new double[]{.51,.74,.36})));
+        }
         if(water&&!legacy){
             double[] tint={.247,.463,.894};
             row.add("faceTints",JSON.toJsonTree(new Object[]{tint,tint,tint,tint,tint,tint}));

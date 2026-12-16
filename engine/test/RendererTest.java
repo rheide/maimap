@@ -21,6 +21,8 @@ public class RendererTest {
             ModelPacks.put(zip,"mods.tsv",bytes("example\t1.0\texample.jar\nother\t2.0\tother.jar\n"));
             ModelPacks.put(zip,"sprites/unused.png",bytes("unused"));
             ModelPacks.put(zip,"models/other/block/1.json",bytes(JSON.toJson(obj("name","other:block","meta",1,"solid",false,"quads",new Object[]{quad}))));
+            ModelPacks.put(zip,"models/minecraft/tallgrass/1.json",bytes(JSON.toJson(obj("name","minecraft:tallgrass",
+                "meta",1,"solid",false,"quads",new Object[]{quad,quad,quad,quad}))));
             zip.putNextEntry(new ZipEntry("models/example/frame/5.json"));
             zip.write(bytes(JSON.toJson(obj("name","example:frame","meta",5,"solid",false,"quads",new Object[]{quad}))));
             zip.closeEntry();
@@ -34,6 +36,10 @@ public class RendererTest {
             JsonArray q=row.getAsJsonObject("variants").getAsJsonArray("0").get(0).getAsJsonArray();
             if(q.get(0).getAsInt()!=3||q.get(1).getAsInt()!=0||q.get(5).getAsJsonArray().get(2).getAsDouble()!=1)
                 throw new AssertionError("Sprite and tint mapping");
+            SortedMap<String,String> grass=new TreeMap<>();grass.put("meta","1");
+            Models.Material plant=m.resolve(new WorldSource.State("minecraft:tallgrass",grass));
+            if(plant.solid||!plant.model||m.rows.get(plant.id).getAsJsonObject("variants").getAsJsonArray("0").size()!=4)
+                throw new AssertionError("Vanilla fallback must keep the baked plant geometry");
             if(m.registry.find("example:frame",6)!=null||m.registry.find("example:other",5)!=null)
                 throw new AssertionError("Unrelated state matched");
         }
@@ -86,6 +92,11 @@ public class RendererTest {
     }
     public static void main(String[] args)throws Exception{
         tracks();
+        Object[] planeA={0,0,new int[][]{{0,0,0},{0,1,0},{1,1,1},{1,0,1}}};
+        Object[] planeB={0,0,new int[][]{{1,0,0},{1,1,0},{0,1,1},{0,0,1}}};
+        if(!Models.crossed(obj("quads",new Object[]{planeA,planeA,planeB,planeB}))||
+            Models.crossed(obj("quads",new Object[]{planeA,planeA,planeA,planeA})))
+            throw new AssertionError("Only crossed vertical sprites should yield to the ground in grids");
         Path root=Files.createTempDirectory(Paths.get("."),"model-test"),folder=Files.createDirectory(root.resolve("rendered"));
         Path jar=root.resolve("pack.jar");
         try(ZipOutputStream zip=new ZipOutputStream(Files.newOutputStream(jar))){

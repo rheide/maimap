@@ -43,8 +43,10 @@ final class MeshSpans {
             list.removeIf(g->!clear(columns,g,false));
             list.sort((a,b)->b[1]-a[1]);
             for(int i=1;i<list.size();){
-                int[] g=list.get(i);
-                if(g[8]>list.get(i-1)[1]||!clear(columns,g,true))list.remove(i);
+                int[] g=list.get(i),upper=list.get(i-1);
+                int[] top=t.tops.get(key(upper[0],upper[2]));
+                if(top!=null&&upper[8]>top[1]&&g[8]-upper[1]>=minGap)upper[8]=Math.min(upper[8],g[8]);
+                if(!clear(columns,g,true)||g[8]>upper[1])list.remove(i);
                 else i++;
             }
             Collections.reverse(list);
@@ -62,8 +64,9 @@ final class MeshSpans {
                 for(int[] r:column){
                     if(r[1]>=g[8])continue;
                     if(r[1]>g[1])g[8]=r[1];
-                    else if(r[1]<g[1])break;
-                    else if(r[3]!=3)floor=true;
+                    // Match viewer.js. The highest exposed floor bounds the
+                    // shared clearance over uneven ground.
+                    else {floor=r[3]!=3;break;}
                 }
                 if(!floor||g[8]-g[1]<minGap)return false;
             }else if(column!=null&&column.size()>=needed){

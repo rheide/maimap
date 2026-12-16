@@ -90,7 +90,10 @@ abstract class WorldSource {
             // Forge installs BlockDummyAir when a previously saved block is removed.
             Set<String> air=new HashSet<>(registry.<String>list("dummied"));
             ids.values().removeIf(air::contains);
+            ids.forEach((id,name)->{if(name.equals("minecraft:double_plant"))doublePlantId=id;});
         }
+        private int doublePlantId=-1;
+        private final Map<Integer,State> upperPlants=new ConcurrentHashMap<>();
         State resolve(int code){
             // BlockStateContainer.get returns air for an unregistered state.
             // Preserve registered names even when map assets are unavailable.
@@ -128,6 +131,7 @@ abstract class WorldSource {
         }
         Chunk decode(Tag t)throws IOException{
             Chunk c=new Chunk((byte[])t.get("Biomes"),t.list("TileEntities"));
+            BitSet uppers=new BitSet();
             for(Tag sec:t.<Tag>list("Sections")){
                 int sy=sec.number("Y",-1);if(sy<0||sy>=16)continue;
                 Section s=new Section(sec);
@@ -135,9 +139,26 @@ abstract class WorldSource {
                 if(ids==null||ids.length!=4096)throw new IOException("Invalid legacy section");
                 for(int i=0;i<4096;i++){
                     int id=(ids[i]&255)|(nibble(add,i)<<8)|(nibble(add2,i)<<12);
-                    if(id!=0)s.blocks[i]=states.computeIfAbsent(id*16+nibble(data,i),this::resolve);
+                    if(id==0)continue;
+                    int meta=nibble(data,i);
+                    s.blocks[i]=states.computeIfAbsent(id*16+meta,this::resolve);
+                    if(id==doublePlantId&&meta>=8)uppers.set(sy*4096+i);
                 }
                 c.add(sy,s);
+            }
+            // BlockDoublePlant.getActualState reads the lower half's species.
+            // Saved upper metadata only encodes the upper bit and direction.
+            for(int pos=uppers.nextSetBit(0);pos>=0;pos=uppers.nextSetBit(pos+1)){
+                Section s=c.sections.get(pos>>12),below=c.sections.get((pos-256)>>12);
+                State upper=s.blocks[pos&4095],base=below==null?null:below.blocks[(pos-256)&4095];
+                if(base==null||!base.name.equals(upper.name))continue;
+                int species=Integer.parseInt(base.prop("meta"));
+                if(species>=6)continue;
+                s.blocks[pos&4095]=upperPlants.computeIfAbsent(Integer.parseInt(upper.prop("meta"))*16+species,k->{
+                    SortedMap<String,String> props=new TreeMap<>(upper.props);
+                    props.put("lower",base.prop("meta"));
+                    return state(upper.name,props);
+                });
             }
             return c;
         }

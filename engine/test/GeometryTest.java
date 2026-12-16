@@ -67,6 +67,16 @@ public final class GeometryTest {
         String file=blob(dir,"lod-1",gzip(faces));
         JsonObject tile=obj("width",8,"depth",8,"palette",new int[]{0,1},"files",obj("1",file));
         MeshTerrain terrain=new MeshTerrain(catalog,obj("tile",tile,"step",1,"dx",-10,"dz",20));
+        String grid=blob(dir,"lod-2",gzip(new byte[]{76,2,2,(byte)201,1,0,0,0}));
+        JsonObject patch=obj("x",0,"z",0,"width",2,"depth",2,"palette",new int[]{0},"files",obj("2",grid));
+        MeshTerrain coarse=new MeshTerrain(new MeshCatalog(dir,catalog.files),obj("tile",patch,"step",2,"autoGrid",true,
+            "neighbors",new JsonArray(),"dx",-10,"dz",20));
+        coarse.regions.set(0);
+        List<int[]> hull=Arrays.asList(new int[]{0,66,0,2,1,2,0,0},new int[]{1,72,0,2,1,2,0,0},
+            new int[]{0,181,0,3,1,2,0,0},new int[]{1,189,0,3,1,2,0,0},
+            new int[]{0,181,0,2,1,1,0,0},new int[]{0,201,0,3,1,1,0,0});
+        List<int[]> gaps=new MeshSpans(coarse,hull).gaps.get(MeshTerrain.key(-10,20));
+        check(gaps.size()==2&&gaps.get(0)[1]==72&&gaps.get(0)[8]==181);
         MeshBuilder mesh=new MeshBuilder(catalog);
         mesh.build(terrain);
         check(mesh.solid.size()==0&&mesh.blend.size()==128&&mesh.rect.size()==32);

@@ -17,7 +17,8 @@ public class Upgrade {
         Anvil.Tag root=new Anvil.Tag(),fml=new Anvil.Tag(),registries=new Anvil.Tag();
         Anvil.Tag registry=new Anvil.Tag(),entry=new Anvil.Tag();
         root.put("FML",fml);fml.put("Registries",registries);registries.put("minecraft:blocks",registry);
-        registry.put("ids",Collections.singletonList(entry));
+        Anvil.Tag plant=new Anvil.Tag();plant.put("K","minecraft:double_plant");plant.put("V",2);
+        registry.put("ids",Arrays.asList(entry,plant));
         entry.put("K","minecraft:stone");entry.put("V",1);
         WorldSource.Legacy source=new WorldSource.Legacy(save,root);
         Anvil.Tag chunk=new Anvil.Tag(),section=new Anvil.Tag();
@@ -25,6 +26,12 @@ public class Upgrade {
         byte[] blocks=new byte[4096];blocks[0]=1;
         section.put("Blocks",blocks);section.put("Y",4);
         WorldSource.State stone=source.decode(chunk).sections.get(4).blocks[0];
+        Anvil.Tag top=new Anvil.Tag();byte[] upper=new byte[4096],a=new byte[2048],b=new byte[2048];
+        blocks[3840]=2;upper[0]=2;a[1920]=2;b[0]=11;
+        section.put("Data",a);top.put("Y",5);top.put("Blocks",upper);top.put("Data",b);
+        chunk.put("Sections",Arrays.asList(top,section));
+        if(!"2".equals(source.decode(chunk).sections.get(5).blocks[0].prop("lower")))
+            throw new AssertionError("Plant species lost at section boundary");
         try(Models models=new Models(Paths.get("."),"",source.version);
             Storage store=new Storage(site,models,settings)){
             Tile tile=new Tile(0,0,128,128);

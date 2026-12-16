@@ -108,7 +108,7 @@ final class MeshTerrain {
         boolean auto=job.get("autoGrid").getAsBoolean();
         if(!auto||files.has("structure")||step==2){
             hints("layered",step*12);hints("openSpans",step==2?4:16);
-        }
+        }else if(step==4)hints("openSpans",64);
         samples(tile,false);
         for(JsonElement n:job.getAsJsonArray("neighbors"))samples(n.getAsJsonObject(),true);
         MeshSpans spans=null;

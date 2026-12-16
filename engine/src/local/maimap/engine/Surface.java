@@ -29,6 +29,13 @@ final class Surface {
     Tile render(int x,int z,int width,int depth)throws IOException{
         Tile tile=extract(x,z,width,depth);
         if(tile==null||tile.rows.isEmpty())return null;
+        if(models.legacy){
+            BitSet crossed=new BitSet();
+            synchronized(models){
+                tile.palette.forEach((id,slot)->{if(Models.crossed(models.rows.get(id)))crossed.set(slot);});
+            }
+            if(!crossed.isEmpty())tile.resampleTops(crossed::get);
+        }
         tile.encode();return tile;
     }
     Tile extract(int x,int z,int width,int depth)throws IOException{

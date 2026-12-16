@@ -43,6 +43,23 @@ for(const step of [2,4]){
     const blocked=openings([...deck,[0,62,0,2,step-1,step,1,0]],new Set([0]),step,dx,dz,palette,tile);
     assert.deepEqual(blocked.get(key).map(r=>r[1]),[85]);
 }
+// A floating hull has internal openings above an uneven hillside. The
+// highest ground and lowest underside jointly delimit the clear region.
+for(const step of [2,4]){
+    const detail=[[0,66,0,2,step-1,step,1,0],[step-1,72,0,2,1,step,1,0],
+        [0,181,0,3,step-1,step,0,0],[step-1,189,0,3,1,step,0,0],
+        [0,181,0,2,1,1,0,0],[0,201,0,3,1,1,0,0]];
+    const spans=openings(detail,new Set([0]),step,0,0,palette,tile);
+    assert.deepEqual(spans.get(0).map(r=>[r[1],r[8]]),[[72,181],[181,201]]);
+}
+// Two uneven floors beneath the edge of a hull. The median terrain grid
+// samples a top below the higher underside. The lower underside still fits.
+{
+    const detail=[[0,84,0,2,2,4,0,0],[0,192,0,3,2,4,0,0],
+        [2,70,0,2,2,4,1,0],[2,184,0,3,2,4,0,0]];
+    const spans=openings(detail,new Set([0]),4,0,0,palette,tile,new Map([[0,[0,186]]]));
+    assert.deepEqual(spans.get(0).map(r=>[r[1],r[8]]),[[84,184]]);
+}
 // Different underside heights over the same water. A cable at 106
 // used to hide the lower deck at 88 when scanned first, so a cell
 // sampled at 93 grew a solid side all the way down to the river.

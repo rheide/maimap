@@ -1998,7 +1998,7 @@ function districtWorker(){
     // A span hint covers a whole chunk. Only remove the wall between
     // adjacent exposed surfaces in the same column. A model placement
     // (face 6) can be the deck or the floor of a modded bridge.
-    function openings(rows,regions,step,dx,dz,palette,tile){
+    function openings(rows,regions,step,dx,dz,palette,tile,tops){
         const columns=new Array(128*128),spans=new Map(),gap=step===2?4:16;
         for(const r of rows){
             const [x,,z,f,w,h]=r;
@@ -2058,7 +2058,10 @@ function districtWorker(){
             candidate:for(let j=1;j<gaps.length;j++){
                 const r=gaps[j];
                 // Clip the common clearance to the lowest beam or hanging fixture.
-                if(r[8]>gaps[used-1][1])continue;
+                const upper=gaps[used-1],ceiling=upper[1];
+                // Overlapping spans on sloped ground share the lower
+                // underside, even when their floor levels differ.
+                if(upper[8]>tops?.get(rKey)?.[1]&&r[8]-ceiling>=gap)upper[8]=Math.min(upper[8],r[8]);
                 for(let z=r[2]-dz;z<r[2]-dz+r[5];z++)for(let x=r[0]-dx;x<r[0]-dx+r[4];x++){
                     const col=columns[z*128+x];
                     if(!col)continue candidate;
@@ -2066,12 +2069,16 @@ function districtWorker(){
                     for(const face of col){
                         if(face[1]>=r[8])continue;
                         if(face[1]>r[1]){r[8]=face[1];continue}
-                        if(face[1]===r[1]&&face[3]!==3)floor=true;
-                        if(face[1]<r[1])break;
+                        // Columns can land on different terrain heights. The
+                        // highest floor bounds the shared opening. A downward
+                        // face alone is not evidence of ground beneath it.
+                        floor=face[3]!==3;
+                        break;
                     }
                     if(!floor||r[8]-r[1]<gap)continue candidate;
                 }
-                gaps[used++]=r;
+                // Compare after clipping to the lowest underside in the cell.
+                if(r[8]<=ceiling)gaps[used++]=r;
             }
             gaps.length=used;
             gaps.reverse();
@@ -2441,6 +2448,10 @@ function districtWorker(){
             if(step>1&&step<=4&&(!autoGrid||tile.files.structure||step===2)){
                 if(!openingsOnly)for(const [x,z,depth] of tile.layered??[])if(depth>=step*12)regions.add((z>>4)*8+(x>>4));
                 for(const [x,z,gap] of tile.openSpans??[])if(gap>=(step===2?4:16))regions.add((z>>4)*8+(x>>4));
+            }else if(step===4){
+                // Full-detail tiles are costly at wide zooms. Only request
+                // them for exceptional clearances (at least 16 grid cells).
+                for(const [x,z,gap] of tile.openSpans??[])if(gap>=64)regions.add((z>>4)*8+(x>>4));
             }
             // Preserve pre-clipped structure pages. A live repair can
             // instead point 'structure' to the entire full-detail tile.
@@ -2509,7 +2520,7 @@ function districtWorker(){
                 }
                 const walls=regions.size&&project?await decode(tile,tile.files.structure?'structure':1):null;
                 if(walls||structure)restoreTopData(walls||structure,lookup,dx,dz,tile.palette,step);
-                const spans=walls?openings(walls,regions,step,dx,dz,tile.palette,tile):null;
+                const spans=walls?openings(walls,regions,step,dx,dz,tile.palette,tile,lookup):null;
                 if(regions.size&&!project)rows=rows.filter(r=>!regions.has(((r[2]-dz)>>4)*8+((r[0]-dx)>>4)));
                 const begin=rows.length;
                 stitch(rows,step,lookup,source.facades,dx,dz,tile.palette,tile,spans);
@@ -2547,7 +2558,7 @@ function districtWorker(){
 // The persistent cache is optional. Both GPU programs and the original
 // tile inputs must agree before a mesh can be reused after a reload.
 // Bump meshFormat whenever the vertex layout or meshing semantics change.
-const meshLimit=128*1024*1024,meshFormat=step=>step===4?12:step===2?11:staticDigest?1:3;
+const meshLimit=128*1024*1024,meshFormat=step=>step===4?15:step===2?13:staticDigest?1:3;
 let meshWriter,meshKeys,meshReady,staticDigest;
 const sharedMeshes=new Set();
 let sharedTag,sharedBusy=false,lastSharedCheck=-Infinity;
