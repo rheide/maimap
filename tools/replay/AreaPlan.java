@@ -12,7 +12,33 @@ public final class AreaPlan {
         String name=registry.substring(registry.indexOf(':')+1);
         return name.matches(".*(pane|window|fence|door|iron_bars|railing|handrail|street_?light).*");
     }
+    // Refresh all metadata and all placements, even under opaque blocks or
+    // outside the existing archive. Only saved region slots are read.
+    static void family(Path world,String name,Path queue)throws Exception{
+        WorldSource.Legacy source=(WorldSource.Legacy)WorldSource.open(world,
+            Paths.get(System.getProperty("maimap.replayRoot",world.toString())));
+        int id=source.ids.entrySet().stream().filter(e->name.equals(e.getValue()))
+            .mapToInt(Map.Entry::getKey).findFirst().orElseThrow(()->new IOException("Unknown block "+name));
+        try(BufferedWriter out=Files.newBufferedWriter(queue,StandardOpenOption.CREATE_NEW)){
+            AssemblyPlan.chunks(world,(x,z,level)->{
+                if(level.number("xPos",Integer.MIN_VALUE)!=x||level.number("zPos",Integer.MIN_VALUE)!=z)
+                    throw new IOException("Mismatched chunk");
+                StringBuilder row=new StringBuilder();
+                for(Tag section:level.<Tag>list("Sections")){
+                    byte[] blocks=(byte[])section.get("Blocks"),add=(byte[])section.get("Add"),more=(byte[])section.get("Add2");
+                    if(blocks==null)continue;
+                    int base=section.number("Y",0)<<12;
+                    for(int i=0;i<4096;i++)if(blocks[i]==(byte)id&&nibble(add,i)==((id>>8)&15)&&nibble(more,i)==(id>>12))
+                        row.append(' ').append(base+i);
+                }
+                if(row.length()>0){out.write(x+" "+z+row);out.newLine();}
+            });
+        }
+    }
     public static void main(String[] args)throws Exception{
+        if(args.length==4&&args[1].equals("--block")){
+            family(Paths.get(args[0]),args[2],Paths.get(args[3]));return;
+        }
         if(args.length!=5)throw new IllegalArgumentException("Expected WORLD X Z RADIUS NEW_QUEUE");
         Path world=Paths.get(args[0]);
         int x=Integer.parseInt(args[1]),z=Integer.parseInt(args[2]),radius=Integer.parseInt(args[3]);

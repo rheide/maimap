@@ -65,7 +65,7 @@ public final class PublishReplay {
     }
     public static void main(String[] args)throws Exception{
         if(args.length!=4&&args.length!=5)throw new IllegalArgumentException("Expected WORLD QUEUE STAGING RENDERED [RESULTS]");
-        WorldSource.Legacy world=(WorldSource.Legacy)WorldSource.open(Paths.get(args[0]));
+        WorldSource.Legacy world=(WorldSource.Legacy)WorldSource.open(Paths.get(args[0]),Paths.get(System.getProperty("maimap.replayRoot",args[0])));
         Path stage=Paths.get(args[2]).toRealPath(),dest=Paths.get(args[3]).toRealPath();
         if(Files.isSameFile(stage,dest))throw new IOException("Use separate staging");
         Path ready=Files.createDirectories(dest.resolve("ready"));

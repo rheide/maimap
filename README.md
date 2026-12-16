@@ -191,6 +191,8 @@ Use the **Dimension** menu next to the logo to switch between the Overworld, the
 
 On Forge and NeoForge, MaiMap discovers saved dimension folders automatically. It builds the extra maps in the background and picks up changes after Minecraft saves them. Empty dimensions stay hidden. This uses the same surface view everywhere, so a dimension with a solid roof will show that roof.
 
+If a mod stores dimensions one folder deeper, list their save-relative paths in `config/maimap.properties`, for example `extraDimensions=example/DIM-2,example/DIM20`. Restart MaiMap to pick up the setting. Only include folders you want to publish.
+
 The Overworld keeps its original URL and database. Additional maps live in the adjacent `overworld-dimensions/` directory. For example, the End uses `overworld-dimensions/dim1.sqlite` and `overworld-dimensions/dim1/`. Include that directory when moving the map. To export the End, use its folder as the input to `export-demo`.
 
 Area commands, placemark commands, the player feed, position-specific Forge captures and standalone pregen currently target the Overworld.

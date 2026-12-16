@@ -38,7 +38,7 @@ public final class SavedReplay {
     String next;
     SavedReplay(Minecraft mc)throws Exception{
         terrain=new WorldQuads(mc);
-        try(InputStream input=Files.newInputStream(source.resolve("level.dat"))){
+        try(InputStream input=Files.newInputStream(Paths.get(System.getProperty("maimap.replayRoot",source.toString())).resolve("level.dat"))){
             NBTTagList ids=CompressedStreamTools.readCompressed(input).getCompoundTag("FML").getCompoundTag("Registries").getCompoundTag("minecraft:blocks").getTagList("ids",10);
             for(int i=0;i<ids.tagCount();i++){
                 NBTTagCompound pair=ids.getCompoundTagAt(i);
@@ -77,19 +77,36 @@ public final class SavedReplay {
             // replaying server callbacks for those tiles or scheduling server ticks.
             try{
                 if(client.getClass().getMethod("handleUpdateTag",NBTTagCompound.class).getDeclaringClass()==TileEntity.class)return;
-            }catch(NoSuchMethodException ignored){return;}
+            }catch(NoSuchMethodException|LinkageError ignored){
+                // Reflection resolves unrelated signatures too, including optional
+                // APIs absent from this pack. Still try the normal baked model.
+                return;
+            }
             BlockPos p=client.getPos();
             TileEntity server=getTileEntity(p);
             if(server==null)return;
+            refresh(p);
+            NBTTagCompound tag=server.getUpdateTag();
+            for(int i=1;i<=4;i++)tag.removeTag("Text"+i);
+            client.handleUpdateTag(tag);
+        }
+        void refresh(BlockPos p){
             IBlockState state=getBlockState(p);
             for(net.minecraft.util.EnumFacing direction:net.minecraft.util.EnumFacing.values()){
                 BlockPos other=p.offset(direction);
                 state.neighborChanged(this,p,getBlockState(other).getBlock(),other);
             }
-            NBTTagCompound tag=server.getUpdateTag();
-            for(int i=1;i<=4;i++)tag.removeTag("Text"+i);
-            client.handleUpdateTag(tag);
         }
+    }
+
+    static boolean inset(List<Object> faces){
+        if(faces.isEmpty())return false;
+        for(Object face:faces){
+            float[][] vertices=(float[][])((Map<?,?>)face).get("vertices");
+            for(float[] v:vertices)for(int i=0;i<3;i++)
+                if(v[i]<=.001f||v[i]>=.999f)return false;
+        }
+        return true;
     }
     NBTTagCompound read(int x,int z)throws IOException{
         Path file=source.resolve("region/r."+(x>>5)+"."+(z>>5)+".mca");
@@ -236,6 +253,19 @@ public final class SavedReplay {
                 try{
                     List<Object> faces=terrain.build(mc,pos,state,batch);
                     if(state.getBlock().hasTileEntity(state)){
+                        // A private network packet can carry connections missing from
+                        // the initial update tag. Ask the same Forge dispatcher for
+                        // the detached neighbor state. Never synthesize extensions.
+                        if(mirror!=null&&inset(faces)){
+                            try{
+                                mirror.refresh(pos);
+                                List<Object> candidate=terrain.build(mc,pos,state,batch,mirror);
+                                if(!candidate.isEmpty()&&!inset(candidate))faces=candidate;
+                            }catch(Exception|LinkageError problem){
+                                log.println("connection-error "+x+" "+z+" "+p+" "+problem);
+                                continue;
+                            }
+                        }
                         recording=true;
                         try{faces.addAll(SpecialQuads.capture(mc,mc.world.getTileEntity(pos),terrain,batch));}
                         catch(Exception|LinkageError problem){

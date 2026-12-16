@@ -60,9 +60,6 @@ public final class RepairPlan {
         }
         return seen;
     }
-    static boolean network(String name){
-        return name.substring(name.indexOf(':')+1).matches(".*(duct|pipe|cable|tube|conduit|wire|connector).*");
-    }
     void catalog(InputStream input)throws IOException{
         try(InputStream gz=new GZIPInputStream(input)){
             byte[] head=new byte[8];new DataInputStream(gz).readFully(head);
@@ -80,7 +77,9 @@ public final class RepairPlan {
                         case "kind": kind=reader.nextString();break;
                         case "source": source=reader.nextString();break;
                         case "variants":
-                            if(!name.isEmpty()&&network(name))inside=inset(JSON.fromJson(reader,JsonObject.class));
+                            // A custom registry name says nothing about connectivity.
+                            // Check actual geometry and let Forge decide which sides join.
+                            if(kind.isEmpty()||kind.equals("captured"))inside=inset(JSON.fromJson(reader,JsonObject.class));
                             else reader.skipValue();
                             break;
                         default: reader.skipValue();

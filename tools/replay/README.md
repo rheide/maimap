@@ -1,12 +1,12 @@
 # Review and repair a Forge 1.12.2 archive
 
-Use this developer tool for an existing SQLite archive with saved Forge chunks. It checks actual visible face placements against the save, including every block inside merged rectangles. It selects unresolved materials, filename guesses, representative textures, all compatibility cubes (even without prior samples), and other registry or compatibility substitutes for blocks already seen with custom geometry. It also flags captured pipe, duct and cable models that never reach a cell boundary. An isolated component may legitimately be disconnected. It skips known sprite aliases. This is a list of suspects. A visually plausible but incorrect captured model can still pass.
+Use this developer tool for an existing SQLite archive with saved Forge chunks. It checks actual visible face placements against the save, including every block inside merged rectangles. It selects unresolved materials, filename guesses, representative textures, all compatibility cubes (even without prior samples), and other registry or compatibility substitutes for blocks already seen with custom geometry. It also flags captured models that never reach a cell boundary, regardless of registry name. An isolated component may legitimately be disconnected. It skips known sprite aliases. This is a list of suspects. A visually plausible but incorrect captured model can still pass.
 
 The default full repair also walks the saved region files for tile entities pointing to a shared position. This extra pass reads the entire saved world. It includes hidden parts and controllers even when the visible texture appears valid. The private `assembly-report` lists controller X, Y, Z, linked group size and suspect count. Packed absolute and relative positions are heuristics. A blank controller can be a legitimate renderer state. Inspect the replay log before treating a flagged group as an error.
 
 Use a private test instance with the same trusted mods, resource pack, configuration and Java 8 as the world. Keep its game directory, saves and output separate from the real server. Never install the diagnostic client or Java agent on the server or a player client. The mod runs third-party block renderers and reads tile data locally. Keep the capture and bridge folders private. Never accept visitor uploads.
 
-Use a memory-limited process for the fixture and verify it has exited before starting another. The fixture replays neighbor notifications on detached tile copies and applies Forge initial update tags to client tiles with custom update handlers. It never runs these notifications against the production world. Inspect sync errors before publishing. Mods that require a full server tick or their own network protocol may need a real client visit.
+Use a memory-limited process for the fixture and verify it has exited before starting another. The fixture replays neighbor notifications on detached tile copies and applies Forge initial update tags to client tiles with custom update handlers. If a baked tile model stops short of every face, the fixture also renders the detached server view with the same Forge dispatcher. It keeps that result only if it reaches a cell boundary. The block implementation chooses the sides. It never runs these notifications against the production world. Inspect sync errors before publishing. Mods that require a full server tick or their own network protocol may need a real client visit.
 
 1. Build the normal Forge JAR. From the repository root with JDK 21 on PATH, set MC_SERVER to the Forge installation and use the four inputs to forge/build.sh plus the LWJGL 2 JAR and a new output directory.
 
@@ -82,3 +82,13 @@ java -Xmx512m -cp "/tmp/replay-build:/tmp/replay-build/maimap-engine.jar" local.
 ```
 
 Restart the map process with `maimap restart`. The writer uses the default states only for unresolved materials. Matching position captures still take priority. The isolated fixture uses temporary in-memory blocks. It does not write chunks to the Minecraft save.
+
+## Recheck an entire block family
+
+To include every saved placement of a block, even hidden ones, generate a queue with the same build and Java classpath as repair.sh. Use a separate staging directory for each dimension.
+
+```sh
+java -Xmx512m -Dmaimap.replayRoot="$world" -cp "$build:$build/maimap-engine.jar" local.maimap.engine.AreaPlan "$save" --block example:component "$queue"
+```
+
+Set `save` to the folder containing `region` and `world` to the root with `level.dat`. For another dimension, set `-Dmaimap.replayRoot` on the fixture and PublishReplay as well. Use the dimension folder as the replay source and PublishReplay input. Process the queue and inspect the log as in repair.sh. Use `-Dmaimap.areaRender=true` on PublishReplay for secondary dimensions and write to `bridgeDir/dimensions/<map key>/rendered`, where the key is the folder name from the map URL. Secondary maps monitor capture file times directly. The fixture uses the client world provider, so review blocks with dimension-dependent behavior before publishing.

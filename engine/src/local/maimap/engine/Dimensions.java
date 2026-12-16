@@ -51,6 +51,13 @@ final class Dimensions implements AutoCloseable {
                 return new Info(path,"dim"+id,id==1?"The End":"Dimension "+id,id);
             }catch(NumberFormatException e){return null;}
         }
+        if(path.matches("[A-Za-z0-9_][A-Za-z0-9_.-]*/DIM-?[0-9]+")){
+            int split=path.indexOf('/');
+            Info child=identify(path.substring(split+1));
+            if(child==null)return null;
+            return new Info(path,child.key+"-"+hex(hash(bytes(path))).substring(0,12),
+                path.substring(0,split)+" · "+child.name,child.id);
+        }
         String label;
         if(path.matches("dimensions/[a-z0-9_.-]+(/[a-z0-9_.-]+)+")){
             String[] parts=path.split("/");
@@ -99,6 +106,14 @@ final class Dimensions implements AutoCloseable {
         if(Files.isSymbolicLink(base))throw new IOException("Invalid dimension root");
         if(!reader){
             for(Info info:discover(root.save))register(info);
+            // Only read explicitly selected nested saves. Sibling folders may
+            // contain private copies of the world or unrelated mod data.
+            for(String folder:root.options.getProperty("extraDimensions","").split(",")){
+                Info info=identify(folder.trim());
+                if(info==null||!info.path.contains("/")||!(info.id instanceof Integer))continue;
+                Path dir=root.save.resolve(info.path);
+                if(Files.isDirectory(dir.resolve("region"),NOFOLLOW_LINKS)&&dir.toRealPath().equals(dir))register(info);
+            }
         }else if(Files.isDirectory(base,NOFOLLOW_LINKS)){
             try(DirectoryStream<Path> dirs=Files.newDirectoryStream(base)){
                 for(Path dir:dirs){
@@ -146,6 +161,7 @@ final class Dimensions implements AutoCloseable {
         }catch(InterruptedException e){Thread.currentThread().interrupt();}
     }
     static final Pattern REGION=Pattern.compile("r[.](-?[0-9]{1,6})[.](-?[0-9]{1,6})[.]mca");
+    static final Pattern SAMPLE=Pattern.compile("(-?[0-9]{1,7})_(-?[0-9]{1,7})[.]json[.]gz");
     static final class Cell {
         final int x,z;
         long digest=0xcbf29ce484222325L;
@@ -156,6 +172,9 @@ final class Dimensions implements AutoCloseable {
     }
     // Include the one-chunk border read by Surface, even across .mca boundaries.
     static List<Cell> cells(List<Path> files)throws IOException{
+        return cells(files,Collections.emptyMap());
+    }
+    static List<Cell> cells(List<Path> files,Map<Path,FileTime> samples)throws IOException{
         Map<Long,Cell> cells=new HashMap<>();
         for(Path file:files){
             Matcher m=REGION.matcher(file.getFileName().toString());
@@ -181,6 +200,17 @@ final class Dimensions implements AutoCloseable {
                         if(time==modified/1000000000L)c.add(modified);
                     }
                 }
+            }
+        }
+        // Include capture revisions in the same dependency footprint as a saved
+        // chunk. Samples alone must never create coverage or trigger worldgen.
+        for(Map.Entry<Path,FileTime> entry:samples.entrySet()){
+            Matcher m=SAMPLE.matcher(entry.getKey().getFileName().toString());
+            if(!m.matches())continue;
+            int x=Integer.parseInt(m.group(1)),z=Integer.parseInt(m.group(2));
+            for(int b=(z-1)>>3;b<=(z+1)>>3;b++)for(int a=(x-1)>>3;a<=(x+1)>>3;a++){
+                Cell c=cells.get(ArchiveUpdates.key(a,b));
+                if(c!=null){c.add(ArchiveUpdates.key(x,z));c.add(entry.getValue().to(TimeUnit.NANOSECONDS));}
             }
         }
         List<Cell> result=new ArrayList<>();
@@ -223,12 +253,22 @@ final class Dimensions implements AutoCloseable {
                 for(Path file:paths)if(REGION.matcher(file.getFileName().toString()).matches()&&Files.isRegularFile(file,NOFOLLOW_LINKS))
                     now.put(file,Files.getLastModifiedTime(file,NOFOLLOW_LINKS));
             }
+            Path captures=app.bridge.resolve("dimensions").resolve(info.key);
+            Path rendered=captures.resolve("rendered");
+            Map<Path,FileTime> samples=new TreeMap<>();
+            if(Files.isDirectory(rendered,NOFOLLOW_LINKS)){
+                try(DirectoryStream<Path> paths=Files.newDirectoryStream(rendered,"*_*.json.gz")){
+                    for(Path file:paths)if(SAMPLE.matcher(file.getFileName().toString()).matches()&&Files.isRegularFile(file,NOFOLLOW_LINKS))
+                        samples.put(file,Files.getLastModifiedTime(file,NOFOLLOW_LINKS));
+                }
+            }
+            now.putAll(samples);
             if(!more&&now.equals(stamp)){
                 if(visible()&&app.history.enabled)app.history.capture(app.web,java.time.Instant.now());
                 return false;
             }
             if(now.isEmpty()&&!visible())return false;
-            List<Cell> list=cells(new ArrayList<>(now.keySet()));
+            List<Cell> list=cells(new ArrayList<>(now.keySet()),samples);
             if(list.isEmpty()&&!visible())return false;
             Files.createDirectories(app.site);
             if(stamp==null)atomic(app.site.resolve("dimension.txt"),bytes(info.path));
@@ -237,6 +277,7 @@ final class Dimensions implements AutoCloseable {
             try(Models models=new Models(app.server,app.options.getProperty("clientJar",""),world.version);
                 Storage db=new Storage(app.site,models,settings)){
                 app.store=db;app.archive=db.db;app.surface=new Surface(world,models);
+                if(!samples.isEmpty()&&world instanceof WorldSource.Legacy)app.surface.samples=new RenderSamples(captures,models);
                 db.timeline=app.history.timeline;
                 String pack=models.registry==null?"":models.registry.version;
                 JsonObject done=db.settings.getAsJsonObject("cells");

@@ -28,6 +28,13 @@ public class DimensionsTest {
         }
         List<Dimensions.Cell> both=Dimensions.cells(files);
         check(both.size()==2&&both.get(0).x==0&&both.get(1).x==-128);
+        Map<Path,java.nio.file.attribute.FileTime> samples=new TreeMap<>();
+        samples.put(Paths.get("0_0.json.gz"),java.nio.file.attribute.FileTime.fromMillis(1));
+        List<Dimensions.Cell> captured=Dimensions.cells(files,samples);
+        check(captured.size()==2&&captured.get(0).digest!=both.get(0).digest&&captured.get(1).digest!=both.get(1).digest);
+        check(Dimensions.cells(Collections.emptyList(),samples).isEmpty());
+        samples.put(Paths.get("0_0.json.gz"),java.nio.file.attribute.FileTime.fromMillis(2));
+        check(Dimensions.cells(files,samples).get(0).digest!=captured.get(0).digest);
         List<Dimensions.Cell> alone=Dimensions.cells(Collections.singletonList(east));
         check(alone.size()==1&&alone.get(0).digest!=both.get(0).digest);
     }
@@ -40,6 +47,10 @@ public class DimensionsTest {
         copy(save,custom);
         copy(save,"DIM-27");
         copy(save,"DIM_STATION3");
+        copy(save,"example/DIM-2");
+        check(Dimensions.identify("example/DIM-1")==null);
+        check(Dimensions.identify("../DIM-2")==null);
+        check(!Dimensions.identify("example/DIM-2").key.equals(Dimensions.identify("DIM-2").key));
         check(Dimensions.discover(save).size()==4);
         check(Dimensions.identify("dimensions/../escape")==null);
         check(!Dimensions.identify("dimensions/a/b_c").key.equals(Dimensions.identify("dimensions/a_b/c").key));
@@ -52,6 +63,13 @@ public class DimensionsTest {
             root.web.dimensions=maps;
             root.web.start();maps.refresh();
             check(maps.jobs.size()==4);
+            root.options.setProperty("extraDimensions","example/DIM-2,../DIM-2");
+            maps.refresh();
+            check(maps.jobs.size()==5);
+            Dimensions.Job nested=maps.jobs.get(Dimensions.identify("example/DIM-2").key);
+            check(nested.info.id.equals(-2));
+            nested.step();
+            get("/d/"+nested.info.key+"/",200);
             get("/d/dim-1/",404);get("/d/dim1/",404);
             String key=Dimensions.identify(custom).key;
             Dimensions.Job a=maps.jobs.get("dim1"),b=maps.jobs.get(key);

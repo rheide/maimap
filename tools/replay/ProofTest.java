@@ -15,12 +15,15 @@ public final class ProofTest {
         String name="example:fixture";
         JsonObject cube=obj("name",name,"kind","cube","source","compatibility");
         JsonObject ordinary=obj("name","example:stone","kind","cube","source","native model");
-        byte[] rows=bytes(JSON.toJson(Arrays.asList(Arrays.asList(cube,ordinary),Collections.emptyList())));
+        JsonObject inset=obj("name","example:alpha","kind","captured","variants",
+            JsonParser.parseString("{\"0\":[[0,0,[[0.25,0.25,0.25],[0.75,0.75,0.75]]]]}"));
+        byte[] rows=bytes(JSON.toJson(Arrays.asList(Arrays.asList(cube,ordinary,inset),Collections.emptyList())));
         RepairPlan plan=new RepairPlan(null);
         plan.catalog(new ByteArrayInputStream(gzip(buffer(8+rows.length).put(bytes("MC01"))
             .putInt(rows.length).put(rows).array())));
         if(!plan.suspect.get(0)||!plan.substitutes.get(0)||plan.suspect.get(1))
             throw new AssertionError("Unknown compatibility cube escaped audit");
+        if(!plan.suspect.get(2))throw new AssertionError("Inset capture escaped audit");
         Path dir=Files.createTempDirectory("multipart"),jar=dir.resolve("models.jar");
         try{
             try(ZipOutputStream out=new ZipOutputStream(Files.newOutputStream(jar))){

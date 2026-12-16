@@ -58,6 +58,10 @@ public final class WorldQuads {
         return mc.getTextureMapBlocks().getMissingSprite();
     }
     List<Object> build(Minecraft mc,BlockPos pos,IBlockState state,Set<String> images) throws IOException {
+        return build(mc,pos,state,images,mc.world);
+    }
+
+    List<Object> build(Minecraft mc,BlockPos pos,IBlockState state,Set<String> images,net.minecraft.world.IBlockAccess view) throws IOException {
         if ((lightmap[255]&0xffffff)==0) throw new IOException("Wait for the client to finish lighting the world");
         List<Object> out=new ArrayList<>();
         try{
@@ -66,7 +70,7 @@ public final class WorldQuads {
                 ForgeHooksClient.setRenderLayer(layer);
                 buffer.begin(GL_QUADS,DefaultVertexFormats.BLOCK);
                 buffer.setTranslation(-pos.getX(),-pos.getY(),-pos.getZ());
-                try{mc.getBlockRendererDispatcher().renderBlock(state,pos,mc.world,buffer);}
+                try{mc.getBlockRendererDispatcher().renderBlock(state,pos,view,buffer);}
                 finally{buffer.finishDrawing();}
                 if(buffer.getVertexCount()==0)continue;
                 ByteBuffer data=buffer.getByteBuffer().duplicate().order(ByteOrder.nativeOrder());

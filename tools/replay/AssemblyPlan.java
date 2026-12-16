@@ -34,7 +34,13 @@ public final class AssemblyPlan {
             link(from,pack(a+x(v),b+y(v),c+z(v)));
         }
     }
+    interface Visitor { void visit(int x,int z,Tag level)throws IOException; }
     void scan(Path world)throws IOException{
+        chunks(world,(x,z,level)->{
+            for(Tag t:level.<Tag>list("TileEntities"))visit(t);
+        });
+    }
+    static void chunks(Path world,Visitor visitor)throws IOException{
         Pattern pattern=Pattern.compile("r[.](-?[0-9]+)[.](-?[0-9]+)[.]mca");
         int count=0;
         try(DirectoryStream<Path> files=Files.newDirectoryStream(world.resolve("region"),"*.mca")){
@@ -45,7 +51,7 @@ public final class AssemblyPlan {
                 try(DataInputStream in=new DataInputStream(new BufferedInputStream(Files.newInputStream(f)))){
                     for(int i=0;i<1024;i++)if((in.readInt()>>>8)>=2){
                         Tag root=Anvil.chunk(world,a+i%32,b+i/32);
-                        if(root!=null)for(Tag t:root.tag("Level").<Tag>list("TileEntities"))visit(t);
+                        if(root!=null)visitor.visit(a+i%32,b+i/32,root.tag("Level"));
                     }
                 }
                 if(++count%200==0)System.err.println(count+" regions");
