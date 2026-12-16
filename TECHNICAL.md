@@ -6,17 +6,17 @@ Planned integrations are documented separately in the [JourneyMap proposal](docs
 
 ## Using the installed JAR
 
-Download the [Forge 1.12.2 JAR](releases/maimap.jar) or [NeoForge 1.21.1 JAR](releases/maimap-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
+Download the [Forge 1.12.2 JAR](releases/maimap-1.1.1-forge-1.12.2.jar) or [NeoForge 1.21.1 JAR](releases/maimap-1.1.1-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
 
-Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap.jar` with `mods/maimap-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
+Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap-1.1.1-forge-1.12.2.jar` with `mods/maimap-1.1.1-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
 
 | Task | Command |
 |---|---|
-| List entry points | `java -jar mods/maimap.jar --help` |
-| Save a PNG | `java -jar mods/maimap.jar --screenshot --site maimap/overworld -o surface.png` |
-| Export a 1,000 × 1,000 static map | `java -jar mods/maimap.jar --export maimap/overworld my-map 1800 -13000 1000` |
-| Check a Forge pregen job | `java -jar mods/maimap.jar pregen --center 1800 -13000 --radius 500 --dry-run` |
-| Run a separate read-only host | `java -jar mods/maimap.jar config/maimap-reader.properties` |
+| List entry points | `java -jar mods/maimap-1.1.1-forge-1.12.2.jar --help` |
+| Save a PNG | `java -jar mods/maimap-1.1.1-forge-1.12.2.jar --screenshot --site maimap/overworld -o surface.png` |
+| Export a 1,000 × 1,000 static map | `java -jar mods/maimap-1.1.1-forge-1.12.2.jar --export maimap/overworld my-map 1800 -13000 1000` |
+| Check a Forge pregen job | `java -jar mods/maimap-1.1.1-forge-1.12.2.jar pregen --center 1800 -13000 --radius 500 --dry-run` |
+| Run a separate read-only host | `java -jar mods/maimap-1.1.1-forge-1.12.2.jar config/maimap-reader.properties` |
 
 For the reader, **first** create the [read-only configuration](README.md#run-independently-or-share-one-map) with `readOnly=true`, a different port and the same `dataDir`. Only one writer can own the map. The screenshot and export commands read the published map directly and exit. They can run with Minecraft online or offline. For custom paths, replace `maimap/overworld` with the published directory containing `index.html` and keep its sibling SQLite database in place.
 
@@ -25,13 +25,13 @@ For the reader, **first** create the [read-only configuration](README.md#run-ind
 No display, browser, source checkout or additional software is required. The camera center uses X, Y and Z in blocks. Span is the vertical field of view in blocks. The file defaults to `surface.png` in the current directory and replaces an existing file of the same name.
 
 ```sh
-java -jar mods/maimap.jar --screenshot --site maimap/overworld --center 1800 149 -13000 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
+java -jar mods/maimap-1.1.1-forge-1.12.2.jar --screenshot --site maimap/overworld --center 1800 149 -13000 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
 ```
 
 To reuse a view, copy the map URL after positioning the camera. Quote it so your shell preserves the ampersands. The command reads coordinates from the URL locally. Choose the correct dimension with `--site`.
 
 ```sh
-java -jar mods/maimap.jar --screenshot --site maimap/overworld --view "http://127.0.0.1:8139/?x=1800&y=149&z=-13000&az=45&pitch=30&span=340" -o town.png
+java -jar mods/maimap-1.1.1-forge-1.12.2.jar --screenshot --site maimap/overworld --view "http://127.0.0.1:8139/?x=1800&y=149&z=-13000&az=45&pitch=30&span=340" -o town.png
 ```
 
 | Option | Effect |
@@ -211,7 +211,7 @@ java -jar forge/maimap.jar --help
 java -jar forge/maimap-neoforge-1.21.1.jar --help
 ```
 
-The two release files are `forge/maimap.jar` and `forge/maimap-neoforge-1.21.1.jar`. Each works on both Linux and Windows x86-64. Distribute only the file for your Minecraft version.
+The local build outputs are `forge/maimap.jar` and `forge/maimap-neoforge-1.21.1.jar`. Each works on both Linux and Windows x86-64. Distribute only the file for your Minecraft version.
 
 For a release, use the following command with the same prepared dependencies and bridge. It requires Java 8 for compatibility tests, OpenSSL and curl with HTTP/2 support.
 
@@ -219,7 +219,7 @@ For a release, use the following command with the same prepared dependencies and
 JAVA8=/path/to/java8/bin/java bash forge/release.sh "$deps"
 ```
 
-Both packages use the JDK jar tool with conventional per-entry compression and fixed timestamps. The engine includes all classes from the selected Netty modules. The build preserves class and method names except for Minecraft’s required Forge name mapping. The release script builds twice with the same inputs and JDK, compares bytes, validates the archives, checks both bundled SQLite platforms, exercises HTTP/2 and runs the engine tests before copying the pair to `releases/`. Keep dependency hashes pinned and rerun these checks after upgrades. The HTTP/2 test uses a temporary local certificate and an ephemeral loopback port.
+Both packages use the JDK jar tool with conventional per-entry compression and fixed timestamps. The engine includes all classes from the selected Netty modules. The build preserves class and method names except for Minecraft’s required Forge name mapping. The release script builds twice with the same inputs and JDK, compares bytes, validates the archives, checks both bundled SQLite platforms, exercises HTTP/2 and runs the engine tests before copying the pair to `releases/` as `maimap-<version>-<loader>-<minecraft>.jar`. Both loaders must declare the same MaiMap version. Keep dependency hashes pinned and rerun these checks after upgrades. The HTTP/2 test uses a temporary local certificate and an ephemeral loopback port.
 
 Substitute `forge` or `neoforge` for `both` in both scripts to build a single target. The NeoForge target does not require a 1.12.2 workspace. The Forge target skips the modern client download. Refresh the bridge with `forge/build.sh` after editing its sources.
 

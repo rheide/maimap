@@ -24,10 +24,23 @@ for notice in NOTICE NETTY-LICENSE.txt netty/NOTICE.txt netty/license/LICENSE.{w
 done
 grep -Fxq org/sqlite/native/Linux/x86_64/libsqlitejdbc.so "$tmp/files"
 grep -Fxq org/sqlite/native/Windows/x86_64/sqlitejdbc.dll "$tmp/files"
+# Name the public artifacts from the packaged metadata, not a separate version flag.
+(cd "$tmp"; jar xf maimap-neoforge-1.21.1.jar META-INF/neoforge.mods.toml)
+version=$(sed -n 's/^version="\([^"]*\)"$/\1/p' "$tmp/META-INF/neoforge.mods.toml")
+javap -verbose -classpath "$tmp/maimap.jar" local.maimap.Bridge >"$tmp/bridge.txt"
+if [[ ! "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] || ! grep -Fxq "      version=\"$version\"" "$tmp/bridge.txt"; then
+    echo "Invalid or mismatched Forge and NeoForge versions" >&2
+    exit 1
+fi
 bash engine/test/transport.sh
 bash engine/test/check.sh "$deps/client"
 mkdir -p releases
 for file in "${files[@]}"; do
-    cp "$tmp/$file" "releases/$file"
-    wc -c "releases/$file"
+    case "$file" in
+        maimap.jar) target=forge-1.12.2 ;;
+        maimap-neoforge-1.21.1.jar) target=neoforge-1.21.1 ;;
+    esac
+    output="releases/maimap-$version-$target.jar"
+    cp "$tmp/$file" "$output"
+    wc -c "$output"
 done

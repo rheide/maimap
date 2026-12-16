@@ -2,6 +2,8 @@ __pycache__/
 
 *.sqlite*
 *.jar
+!/releases/maimap-*-forge-*.jar
+!/releases/maimap-*-neoforge-*.jar
 /forge/.build/
 *-site/
 district-2000/
