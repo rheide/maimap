@@ -219,7 +219,7 @@ For a release, use the following command with the same prepared dependencies and
 JAVA8=/path/to/java8/bin/java bash forge/release.sh "$deps"
 ```
 
-Each package build removes unreachable Netty class families, retains platform utilities and stores the inner engine uncompressed. The outer JAR compresses that engine as one stream. This reduces downloads at the cost of a larger extracted engine in the temporary directory. The release script builds twice with the same inputs and JDK, compares bytes, checks both bundled SQLite platforms, exercises HTTP/2 and runs the engine tests before copying the pair to `releases/`. Keep the dependency hashes pinned and rerun the checks after upgrades. The HTTP/2 test uses a temporary local certificate and an ephemeral loopback port.
+Both packages use the JDK jar tool with conventional per-entry compression and fixed timestamps. The engine includes all classes from the selected Netty modules. The build preserves class and method names except for Minecraft’s required Forge name mapping. The release script builds twice with the same inputs and JDK, compares bytes, validates the archives, checks both bundled SQLite platforms, exercises HTTP/2 and runs the engine tests before copying the pair to `releases/`. Keep dependency hashes pinned and rerun these checks after upgrades. The HTTP/2 test uses a temporary local certificate and an ephemeral loopback port.
 
 Substitute `forge` or `neoforge` for `both` in both scripts to build a single target. The NeoForge target does not require a 1.12.2 workspace. The Forge target skips the modern client download. Refresh the bridge with `forge/build.sh` after editing its sources.
 

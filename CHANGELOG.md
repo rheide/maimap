@@ -5,7 +5,7 @@
 - Generate shared terrain meshes directly in Java for both loaders. Remove the embedded JavaScript runtime and keep browser-side meshing available on cache misses.
 - Save PNGs directly from either installed JAR with `--screenshot`, including on headless servers.
 - Keep overview face textures separate from full model textures when a tile contains both.
-- Reduce both release JARs by compressing the engine once and trimming unused Netty classes. Verify repeat builds and HTTP/2 on Java 8 and 21.
+- Package both loaders with the standard JDK archive tool and full Netty modules. Verify repeat builds, archive integrity and HTTP/2 on Java 8 and 21.
 
 ### Startup
 

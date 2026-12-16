@@ -42,20 +42,26 @@ javac --release 8 -proc:none -cp ".:$deps/gson-2.10.1.jar" -d . "$root"/engine/s
 cp "$root"/viewer.{html,js} .
 cp "$root/engine/NOTICE" "$root/engine/NETTY-LICENSE.txt" META-INF/
 cd ..
-javac -proc:none -d . "$root/forge/ReleaseJar.java"
-jar cf0e engine-input.jar local.maimap.engine.Engine -C engine .
-java -Xmx192m ReleaseJar engine engine-input.jar maimap-engine.jar
+# Use conventional per-entry JDK compression and retain every dependency class.
+# Normalize timestamps including those from the earlier Forge remapping step.
+package(){
+    local output="$1" main="$2"
+    shift 2
+    jar --create --date=2000-01-01T00:00:00Z --file "$output" --main-class "$main" "$@"
+}
+package maimap-engine.jar local.maimap.engine.Engine -C engine .
 cp "$root/forge/maimap.properties" .
 if [[ "$target" == both || "$target" == forge ]]; then
-    cp "$root/forge/.build/maimap-bridge.jar" maimap.jar
-    jar ufe maimap.jar local.maimap.MapService maimap-engine.jar maimap.properties
-    java -Xmx192m ReleaseJar loader maimap.jar "$root/forge/maimap.jar"
+    mkdir loader
+    (cd loader; jar xf "$root/forge/.build/maimap-bridge.jar"; rm -f META-INF/MANIFEST.MF)
+    package maimap.jar local.maimap.MapService -C loader . maimap-engine.jar maimap.properties
+    cp maimap.jar "$root/forge/"
 fi
 if [[ "$target" == both || "$target" == neoforge ]]; then
     cp "$root/neoforge/neoforge.mods.toml" neo/META-INF/
     cp "$root/LICENSE" neo/META-INF/
     classpath="$deps/mapped.jar:$deps/neo-universal.jar:$deps/mergetool-2.0.0-api.jar:$deps/loader-4.0.39.jar:$deps/bus-8.0.2.jar:$deps/gson-2.10.1.jar:$deps/brigadier-1.3.10.jar:$deps/datafixerupper-8.0.16.jar:$deps/guava-32.1.2-jre.jar"
     javac --release 21 -proc:none -cp "$classpath" -d neo "$root"/forge/src/local/maimap/{MapService,SaveJournal,SunClock,CaptureInbox}.java "$root/neoforge/src/local/maimap/NeoBridge.java"
-    jar cfe maimap-neoforge-1.21.1.jar local.maimap.MapService -C neo . maimap-engine.jar maimap.properties
-    java -Xmx192m ReleaseJar loader maimap-neoforge-1.21.1.jar "$root/forge/maimap-neoforge-1.21.1.jar"
+    package maimap-neoforge-1.21.1.jar local.maimap.MapService -C neo . maimap-engine.jar maimap.properties
+    cp maimap-neoforge-1.21.1.jar "$root/forge/"
 fi
