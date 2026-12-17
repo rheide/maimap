@@ -30,7 +30,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 // Preserve the original registry ID in existing Forge saves.
-@Mod(modid="surfaceatlas_bridge",name="MaiMap",version="1.1.2",
+@Mod(modid="surfaceatlas_bridge",name="MaiMap",version="1.1.4",
      acceptableRemoteVersions="*",acceptedMinecraftVersions="[1.12.2]")
 public final class Bridge implements IWorldEventListener {
     private final Map<String,Long> pending = new LinkedHashMap<>();
@@ -130,7 +130,7 @@ public final class Bridge implements IWorldEventListener {
                         map=MapService.configured(overworld,integrated);
                         sampleModels=integrated&&map.enabled("clientModels");
                         sampleTileRenderers=sampleModels&&map.enabled("clientTileRenderers");
-                        journal=new SaveJournal(map.bridgeDir());
+                        journal=new SaveJournal(map.bridgeDir(),map.trackPlayers());
                         journal.trackModels=sampleModels;
                         if(!integrated&&network!=null)network.start(new CaptureWire.Policy(map.captureOptions()),map.bridgeDir());
                         System.out.println("[MaiMap] Bridge directory: "+map.bridgeDir());

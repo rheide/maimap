@@ -13,7 +13,8 @@ import java.util.concurrent.TimeUnit;
 public final class MapService {
     private static final String OS=System.getProperty("os.name").toLowerCase(Locale.ROOT);
     private static final boolean WINDOWS=OS.startsWith("windows");
-    private static final String PAYLOAD="/maimap-engine.jar";
+    private static final String FORGE_ENGINE="/META-INF/libraries/maimap-engine.jar";
+    private static final String NEO_ENGINE="/META-INF/jarjar/maimap-engine.jar";
     private final File config;
     private File save;
     private final Properties options=new Properties();
@@ -78,7 +79,13 @@ public final class MapService {
     }
 
     Properties captureOptions(){return options;}
-    boolean enabled(String key){return Boolean.parseBoolean(options.getProperty(key,"true").trim());}
+    boolean enabled(String key){return Boolean.parseBoolean(options.getProperty(key,"false").trim());}
+
+    boolean trackPlayers(){
+        int radius=Integer.parseInt(options.getProperty("playerRadius","0").trim());
+        if(radius<0||radius>32)throw new IllegalArgumentException("playerRadius must be 0..32");
+        return radius>0;
+    }
 
     Path bridgeDir(){
         String path=options.getProperty("bridgeDir","maimap-bridge").trim();
@@ -122,7 +129,7 @@ public final class MapService {
             }catch(Exception e){reason="Map process failed: "+e;}
             synchronized(this){
                 if(stopping||transitioning)return;
-                if(heapFailure)reason+=" (Java heap exhausted, processMemoryMiB="+options.getProperty("processMemoryMiB","768")+")";
+                if(heapFailure)reason+=" (Java heap exhausted, processMemoryMiB="+options.getProperty("processMemoryMiB","512")+")";
                 if(System.nanoTime()-began>=TimeUnit.MINUTES.toNanos(10))failures=0;
                 if(failures==RETRY_SECONDS.length||child!=null&&child.isAlive()){
                     progress=reason+". Automatic recovery stopped. Check logs and use maimap restart.";
@@ -244,11 +251,21 @@ public final class MapService {
         Path root=Files.createTempDirectory("maimap-");
         try {
             Path engine=root.resolve("maimap-engine.jar");
-            try(InputStream in=MapService.class.getResourceAsStream(PAYLOAD)){
+            String resource=MapService.class.getResource(FORGE_ENGINE)!=null?FORGE_ENGINE:NEO_ENGINE;
+            try(InputStream in=MapService.class.getResourceAsStream(resource)){
                 if(in==null)throw new IOException("Missing map engine");
                 Files.copy(in,engine);
             }
-            int heap=Integer.parseInt(options.getProperty("processMemoryMiB",command.length>0&&command[0].equals("pregen")?"1536":"768").trim());
+            // The engine manifest references its private JDBC driver beside it.
+            // Only the map JVM should resolve org.sqlite and its native libraries.
+            try(java.util.jar.JarFile jar=new java.util.jar.JarFile(engine.toFile())){
+                java.util.jar.JarEntry driver=jar.getJarEntry("META-INF/lib/maimap-sqlite.jar");
+                if(driver==null)throw new IOException("Missing SQLite JDBC driver");
+                try(InputStream in=jar.getInputStream(driver)){
+                    Files.copy(in,root.resolve("maimap-sqlite.jar"));
+                }
+            }
+            int heap=Integer.parseInt(options.getProperty("processMemoryMiB",command.length>0&&command[0].equals("pregen")?"1536":"512").trim());
             if(heap<256)throw new IOException("processMemoryMiB must be at least 256");
             String java=Paths.get(System.getProperty("java.home"),"bin",WINDOWS?"java.exe":"java").toString();
             // Some Prism instances ship Java 8u51, before ActiveProcessorCount.

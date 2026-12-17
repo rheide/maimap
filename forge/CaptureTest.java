@@ -12,7 +12,11 @@ public class CaptureTest {
         Properties options=new Properties();
         UUID id=UUID.randomUUID();
         CaptureWire.Policy policy=new CaptureWire.Policy(options);
-        check(!policy.offline&&policy.rate==256*1024&&policy.allows(id,true)&&!policy.allows(id,false));
+        check(!policy.offline&&policy.rate==256*1024&&!policy.allows(id,true)&&!policy.allows(id,false));
+        options.setProperty("clientCapture","true");
+        check(!new CaptureWire.Policy(options).allows(id,true));
+        options.setProperty("clientCaptureTrustOps","true");
+        check(new CaptureWire.Policy(options).allows(id,true));
         options.setProperty("clientCaptureTrustOps","false");
         options.setProperty("clientCaptureTrustedPlayers"," "+id);
         options.setProperty("clientCaptureAllowOffline","true");
@@ -103,7 +107,8 @@ public class CaptureTest {
         CaptureInbox.signal(rendered,-5,6);
         CaptureInbox.signal(rendered,-5,6);
         Files.createFile(rendered.resolve("ready/invalid"));
-        SaveJournal journal=new SaveJournal(dir);
+        SaveJournal journal=new SaveJournal(dir,false);
+        check(!journal.samplePlayers());
         journal.saved(0,-5,6,1234);
         journal.stop();
         check(Files.isRegularFile(dir.resolve("updates.lock")));

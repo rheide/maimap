@@ -25,8 +25,8 @@ final class CaptureWire {
         final int rate;
         final Set<UUID> trusted=new HashSet<>();
         Policy(Properties options){
-            enabled=Boolean.parseBoolean(options.getProperty("clientCapture","true").trim());
-            ops=Boolean.parseBoolean(options.getProperty("clientCaptureTrustOps","true").trim());
+            enabled=Boolean.parseBoolean(options.getProperty("clientCapture","false").trim());
+            ops=Boolean.parseBoolean(options.getProperty("clientCaptureTrustOps","false").trim());
             offline=Boolean.parseBoolean(options.getProperty("clientCaptureAllowOffline","false").trim());
             int n=256;
             try{n=Integer.parseInt(options.getProperty("clientCaptureBandwidthKiB","256").trim());}

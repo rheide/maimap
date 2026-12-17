@@ -10,9 +10,10 @@ openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=localhost \
 mkfifo monitor
 exec 3<>monitor
 for jvm in "${JAVA8:-java}" java; do
-    jar xf "$root/forge/maimap.jar" maimap-engine.jar
-    "$jvm" -Xmx192m -jar maimap-engine.jar readOnly=true dataDir="$root/demo-vanilla" \
-        httpEnabled=false httpsEnabled=true httpsPort=0 httpsCert=cert.pem httpsKey=key.pem \
+    echo "<title>MaiMap transport fixture</title>" > index.html
+    printf '%s\n' readOnly=true "dataDir=$tmp" httpEnabled=false httpsEnabled=true \
+        httpsPort=0 httpsCert=cert.pem httpsKey=key.pem processMemoryMiB=256 > test.properties
+    "$jvm" -Xmx96m -jar "$root/forge/maimap.jar" test.properties \
         >server.log 2>&1 <&3 &
     pid=$!
     for i in {1..100}; do

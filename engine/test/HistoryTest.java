@@ -17,6 +17,8 @@ public class HistoryTest {
     }
     public static void main(String[] args)throws Exception{
         Properties p=new Properties();
+        check(!new History(p).enabled);
+        p.setProperty("hourlyHistory","true");
         History h=new History(p);
         Instant now=Instant.parse("2026-12-12T12:34:56Z");
         check(h.bucket(now).equals(Instant.parse("2026-12-12T12:00:00Z")));

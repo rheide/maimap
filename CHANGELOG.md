@@ -1,5 +1,18 @@
 # MaiMap changelog
 
+## 1.1.4
+
+- Add Forge 1.12.2 `mcmod.info` and declare the engine with Forge `ContainedDeps` and NeoForge 1.21.1 Jar-in-Jar metadata.
+- Give Netty, Gson and SLF4J private package names. Load SQLite JDBC only in the separate map process to avoid conflicts with installed SQLite mods.
+- Keep the existing mod IDs, configuration and map format. No additional mod is required.
+
+## 1.1.3
+
+- Reduce default map size, heap and caches. Make history, structures, player tracking and client sampling opt-in.
+- Require Forge client and server consent for network captures. Require explicit permission for non-loopback web listeners.
+- Verify save identity before serving or updating a map. Existing writers need [one-time migration](README.md#upgrading-an-existing-map).
+- Remove demo-specific scene selection and private preview assets from the distribution. Add four example configurations.
+
 ## 1.1.2
 
 - Let trusted Forge 1.12.2 players send configured tile models and textures over the game connection. The client mod is optional. Server settings control operator access, additional trusted UUIDs, offline trust and bandwidth.

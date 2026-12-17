@@ -25,6 +25,6 @@ asm="$MC_SERVER/libraries/org/ow2/asm/asm-debug-all/5.2/asm-debug-all-5.2.jar"
 javac --release 8 -cp "$asm" -d "$out/agent" "$root/tools/replay/ReplayAgent.java"
 echo 'Premain-Class: local.maimap.review.ReplayAgent' >"$out/manifest"
 jar cfm "$out/replay-agent.jar" "$out/manifest" -C "$out/agent" .
-(cd "$out" && jar xf "$root/forge/maimap.jar" maimap-engine.jar)
-javac --release 8 -cp "$out/maimap-engine.jar" -d "$out" "$root"/tools/replay/{RepairPlan,PublishReplay,SupportProof,AssemblyPlan,AreaPlan,VerifyReplay,ProofTest}.java
+bash "$root/forge/extract-engine.sh" "$root/forge/maimap.jar" "$out/maimap-engine.jar"
+bash "$root/forge/compile-engine-tools.sh" "$out/maimap-engine.jar" "$out" "$root"/tools/replay/{RepairPlan,PublishReplay,SupportProof,AssemblyPlan,AreaPlan,VerifyReplay,ProofTest}.java
 java -Xmx96m -cp "$out:$out/maimap-engine.jar" local.maimap.engine.ProofTest

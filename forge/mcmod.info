@@ -1,0 +1,11 @@
+[
+  {
+    "modid": "surfaceatlas_bridge",
+    "name": "MaiMap",
+    "description": "View saved Minecraft terrain in a browser with a live 3D map.",
+    "version": "${version}",
+    "mcversion": "1.12.2",
+    "authorList": ["MaiMap contributors"],
+    "url": "https://github.com/rheide/maimap"
+  }
+]

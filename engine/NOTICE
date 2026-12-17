@@ -27,5 +27,7 @@ Source: https://github.com/netty/netty/tree/netty-4.1.142.Final
 
 MaiMap bundles selected Netty modules, Gson, SLF4J API and NOP, and
 SQLite JDBC with Windows and Linux x86-64 native libraries. The libraries
-are repackaged inside maimap-engine.jar. License paths above refer to that
-archive. MaiMap's own license applies only to original MaiMap material.
+are repackaged inside maimap-engine.jar. Netty, Gson and SLF4J use the
+local.maimap.shaded package prefix. SQLite JDBC is a private library at
+META-INF/lib/maimap-sqlite.jar with its own META-INF/maven license files.
+Other license paths above refer to the engine archive. MaiMap's own license applies only to original MaiMap material.

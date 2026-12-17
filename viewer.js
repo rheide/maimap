@@ -4108,7 +4108,7 @@ async function init(){
     });
     if(!overlap)await ready;else await palettesReady;
     area.hidden=data.scenes.length<2;
-    data.scenes.forEach((s,i)=>area.add(new Option(s.name,i)));area.selectedIndex=Math.max(0,data.scenes.findIndex(s=>s.name==='Glassworks'));area.onchange=()=>loadScene().catch(fail);
+    data.scenes.forEach((s,i)=>area.add(new Option(s.name,i)));area.selectedIndex=0;area.onchange=()=>loadScene().catch(fail);
     if(!data.seedMode){
         const opening=loadScene();
         // Texture upload and meshing use independent resources. Drawing waits

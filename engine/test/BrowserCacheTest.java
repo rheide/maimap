@@ -23,6 +23,7 @@ public final class BrowserCacheTest {
         Properties options=new Properties(),mirror=new Properties();
         options.setProperty("modelCacheMiB","1");options.setProperty("geometryCacheMiB","1");
         mirror.setProperty("readOnly","true");
+        mirror.setProperty("geometryCacheMiB","1");
         String mesh=key(1),name="models-"+key(2)+".bin.gz",parts="parts1-"+key(3)+".bin.gz";
         byte[] model=new byte[600000],geometry=new byte[600000];
         new Random(1).nextBytes(model);new Random(2).nextBytes(geometry);

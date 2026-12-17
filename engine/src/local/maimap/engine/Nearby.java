@@ -19,7 +19,7 @@ final class Nearby {
     final LinkedHashSet<Long> pending=new LinkedHashSet<>();
     Nearby(Engine app){
         this.app=app;
-        radius=Integer.parseInt(app.options.getProperty("playerRadius","8"));
+        radius=Integer.parseInt(app.options.getProperty("playerRadius","0"));
         if(radius<0||radius>32)throw new IllegalArgumentException("playerRadius must be 0..32");
         signal=app.bridge.resolve("nearby.tsv");
     }

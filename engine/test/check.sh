@@ -6,17 +6,16 @@ client="$(realpath "$1")"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
-for file in maimap.jar maimap-neoforge-1.21.1.jar; do
-    mkdir "$file.test"
-    (cd "$file.test" && jar xf "$root/forge/$file" maimap-engine.jar)
-done
-cmp maimap.jar.test/maimap-engine.jar maimap-neoforge-1.21.1.jar.test/maimap-engine.jar
-engine=maimap.jar.test/maimap-engine.jar
-javac --release 8 -proc:none -cp "$engine" -d . "$root"/engine/test/*.java
-javac --release 8 -proc:none -cp "$engine" -d . "$root"/forge/src/local/maimap/{SaveJournal,CapturePage,CapturePolicy,CaptureInbox,CaptureWire}.java "$root"/forge/CaptureTest.java
-javac --release 8 -proc:none -cp "$engine" -d . "$root"/tools/replay/{RepairPlan,AreaPlan,AssemblyPlan,ProofTest,SupportProof,PublishReplay,VerifyReplay}.java
+engine=maimap-engine.jar
+jar xf "$root/forge/maimap-neoforge-1.21.1.jar" META-INF/jarjar/maimap-engine.jar
+bash "$root/forge/extract-engine.sh" "$root/forge/maimap.jar" "$engine"
+cmp META-INF/jarjar/maimap-engine.jar "$engine"
+bash "$root/forge/compile-engine-tools.sh" "$engine" . "$root"/engine/test/*.java
+bash "$root/forge/compile-engine-tools.sh" "$engine" . "$root"/forge/src/local/maimap/{SaveJournal,CapturePage,CapturePolicy,CaptureInbox,CaptureWire}.java "$root"/forge/CaptureTest.java
+bash "$root/forge/compile-engine-tools.sh" "$engine" . "$root"/tools/replay/{RepairPlan,AreaPlan,AssemblyPlan,ProofTest,SupportProof,PublishReplay,VerifyReplay}.java
 for jvm in "${JAVA8:-java}" java; do
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.ProofTest
+    "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.SafetyTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.CaptureTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.HistoryTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.HistoryCleanupTest
@@ -39,15 +38,17 @@ java -Xmx512m -cp ".:$engine" local.maimap.engine.Upgrade "$client"
 mkdir recovery
 javac --release 8 -proc:none -cp "$root/forge/maimap.jar" -d recovery "$root/forge/RecoveryTest.java"
 (cd recovery && "${JAVA8:-java}" -Xmx96m -cp ".:$root/forge/maimap.jar" local.maimap.RecoveryTest)
-# Re-exporting the checked-in site also tests pack slicing and palette restoration.
-"${JAVA8:-java}" -Xmx256m -cp ".:$engine" local.maimap.engine.StaticExport "$root/demo" crop 1800 -13000 128
+# Test a portable export even when private visual regression fixtures are absent.
+java -Xmx256m -cp ".:$engine" local.maimap.engine.StaticExport nearby-test/overworld crop
 java -Xmx256m -cp ".:$engine" local.maimap.engine.StaticExport crop second
-# Verify the export against known client captures before and after a crop.
-java -Xmx256m -cp ".:$engine" local.maimap.engine.StructureTest "$root/demo"
-java -Xmx384m -cp ".:$engine" local.maimap.engine.StaticExport "$root/demo" tower 1844 -12854 128
-java -Xmx256m -cp ".:$engine" local.maimap.engine.StructureTest tower
-java -Xmx384m -cp ".:$engine" local.maimap.engine.StreetTest "$root/demo"
-java -Xmx384m -cp ".:$engine" local.maimap.engine.TrackTest "$root/demo"
+demo="${MAIMAP_TEST_DEMO:-$root/.local-fixtures/demo}"
+if [[ -d "$demo" ]]; then
+    java -Xmx256m -cp ".:$engine" local.maimap.engine.StructureTest "$demo"
+    java -Xmx384m -cp ".:$engine" local.maimap.engine.StaticExport "$demo" tower 1844 -12854 128
+    java -Xmx256m -cp ".:$engine" local.maimap.engine.StructureTest tower
+    java -Xmx384m -cp ".:$engine" local.maimap.engine.StreetTest "$demo"
+    java -Xmx384m -cp ".:$engine" local.maimap.engine.TrackTest "$demo"
+fi
 "${JAVA8:-java}" -Xmx96m -cp ".:$engine" local.maimap.engine.CatalogTest
 if [[ -n "${MAIMAP_TEST_ARCHIVE:-}" ]]; then
     for check in StructureTest StreetTest AssemblyTest DishTest ConnectionTest WindowTest TrackTest; do

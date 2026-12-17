@@ -102,7 +102,7 @@ public final class CaptureNetwork {
         int op=b.readUnsignedByte();
         if(op==GRANT&&b.readableBytes()==4){
             int rate=b.readInt();
-            if(rate>=1024&&rate<=2097152&&Boolean.parseBoolean(System.getProperty("maimap.clientCapture","true")))
+            if(rate>=1024&&rate<=2097152&&Boolean.getBoolean("maimap.clientCapture"))
                 sender=new Sender(network,rate);
             return;
         }

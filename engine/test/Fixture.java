@@ -54,6 +54,7 @@ public class Fixture {
         Files.createDirectory(world.resolve("region"));
         try(DataOutputStream out=new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(world.resolve("level.dat"))))){
             tag(out,10,"");tag(out,10,"Data");tag(out,3,"DataVersion");out.writeInt(3955);
+            tag(out,10,"WorldGenSettings");tag(out,4,"seed");out.writeLong(42);out.writeByte(0);
             out.writeByte(0);out.writeByte(0);
         }
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
@@ -100,7 +101,7 @@ public class Fixture {
         checkNearby(source,args[0]);
     }
     static void checkNearby(WorldSource source,String client)throws Exception{
-        Engine app=new Engine(new String[]{"dataDir=nearby-test","webEnabled=false","historyEnabled=false"});
+        Engine app=new Engine(new String[]{"dataDir=nearby-test","playerRadius=8","webEnabled=false","historyEnabled=false"});
         Files.createDirectories(app.site);
         Files.createDirectories(app.bridge);
         try(Models m=new Models(Paths.get("."),client,source.version);

@@ -165,13 +165,16 @@ public final class LiveIndexTest {
         check(live.region(previous)==original);
         check(text(unzip(live.region(next.get(0).getAsString()))).contains(b));
         Properties options=new Properties();
+        Properties writerOptions=new Properties();
+        writerOptions.setProperty("geometryCacheMiB","1");
+        options.setProperty("geometryCacheMiB","1");
         options.setProperty("readOnly","true");
         try(Web web=new Web(dir,dir,options)){
             String key=a.substring(6,70);
             check(web.geometryBatch(key)==null);
             Path cache=Files.createDirectory(dir.resolve("browser-geometry-v1"));
             Files.write(cache.resolve(key+".gz"),original);
-            try(BrowserCache writer=new BrowserCache(dir,new Properties())){
+            try(BrowserCache writer=new BrowserCache(dir,writerOptions)){
                 writer.start();
                 check(Arrays.equals(original,waitFor(web.browserCache,key,-1)));
                 check(!web.browserCache.put(key,original,true));

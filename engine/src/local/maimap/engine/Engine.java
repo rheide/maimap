@@ -111,13 +111,15 @@ public final class Engine {
                 FileLock exclusive=channel.tryLock()){
                 if(exclusive==null)throw new Busy();
                 System.out.println("[MaiMap] Map directory: "+site);
-                if(history.enabled)Timeline.upgrade(web.history);
-                web.start();
                 while(!Files.isRegularFile(save.resolve("level.dat"))){
                     if(!Boolean.parseBoolean(options.getProperty("waitForSave","false")))throw new IOException("No save in "+save);
                     if(stop.await(1,TimeUnit.SECONDS))return;
                 }
-                try{runWriter(index);}finally{
+                WorldSource source=WorldSource.open(save);
+                SaveIdentity.verify(site,save,source.seed,options.getProperty("adoptExistingMap",""));
+                if(history.enabled)Timeline.upgrade(web.history);
+                web.start();
+                try{runWriter(index,source);}finally{
                     stop.countDown();
                     if(dimensions!=null)dimensions.close();
                     places.flush();
@@ -125,9 +127,8 @@ public final class Engine {
             }
         }finally{pool.shutdownNow();}
     }
-    private void runWriter(Path index)throws Exception{
-        WorldSource world=WorldSource.open(save);
-        if(Boolean.parseBoolean(options.getProperty("structureLayers","true"))){
+    private void runWriter(Path index,WorldSource world)throws Exception{
+        if(Boolean.parseBoolean(options.getProperty("structureLayers","false"))){
             try{
                 structures=new Structures(site);
                 structures.restore();
@@ -158,7 +159,7 @@ public final class Engine {
                 return;
             }
         }
-        size=Integer.parseInt(options.getProperty("size","512"));
+        size=Integer.parseInt(options.getProperty("size","256"));
         if(size<1||size>65536)throw new IOException("Invalid map size");
         JsonObject settings=obj("world",hex(hash(bytes(save.toString()))),"size",size,
             "x",center("centerX",world.spawnX)-size/2,"z",center("centerZ",world.spawnZ)-size/2);

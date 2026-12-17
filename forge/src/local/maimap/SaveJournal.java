@@ -34,7 +34,8 @@ final class SaveJournal {
     private String written="";
     private long lastWrite;
 
-    boolean samplePlayers(){return ticks++%40==0;}
+    private final boolean trackPlayers;
+    boolean samplePlayers(){return trackPlayers&&ticks++%40==0;}
     void players(String chunks){positions=chunks;}
 
     // Replace the latest anonymous chunk positions, never append player history.
@@ -49,7 +50,8 @@ final class SaveJournal {
         written=sample;lastWrite=now;
     }
 
-    SaveJournal(Path directory){
+    SaveJournal(Path directory,boolean trackPlayers){
+        this.trackPlayers=trackPlayers;
         this.directory=directory;
         writer.scheduleWithFixedDelay(this::flush,1,1,TimeUnit.SECONDS);
     }

@@ -19,7 +19,7 @@ final class History {
 
 
     History(Properties p){
-        enabled=flag(p,p.containsKey("historyEnabled")?"historyEnabled":"hourlyHistory",true);
+        enabled=flag(p,p.containsKey("historyEnabled")?"historyEnabled":"hourlyHistory",false);
         timeline=enabled?new Timeline():null;
         cleanup=flag(p,"historyCleanup",true);
         dailyForever=flag(p,"keepDailyForever",false);

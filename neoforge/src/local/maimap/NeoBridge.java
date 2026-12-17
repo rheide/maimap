@@ -46,7 +46,7 @@ public final class NeoBridge {
             var world=server.getWorldPath(LevelResource.ROOT).toFile().getCanonicalFile();
             map=MapService.configured(world,!server.isDedicatedServer());
             clock=new SunClock();
-            journal=new SaveJournal(map.bridgeDir());
+            journal=new SaveJournal(map.bridgeDir(),map.trackPlayers());
             map.launch(world);
         }catch(Exception e){System.err.println("[MaiMap] Unable to start map: "+e);}
     }

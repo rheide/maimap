@@ -86,11 +86,11 @@ final class Pregen {
         z=number(options.getOrDefault("z",root.tag("Data").str("SpawnZ")),-29999984+radius,29999984-radius);
         Path base=server.resolve(options.getOrDefault("--data-dir",cfg.getProperty("dataDir","maimap"))).toFile().getCanonicalFile().toPath();
         List<String> settings=new ArrayList<>(Arrays.asList("server="+server,"world="+world,"dataDir="+base,
-            "webEnabled=false","structureLayers="+cfg.getProperty("structureLayers","true"),"liveUpdates="+cfg.getProperty("liveUpdates","true"),"workers=1","centerX="+x,"centerZ="+z,"size="+(2*radius+1),
+            "webEnabled=false","structureLayers="+cfg.getProperty("structureLayers","false"),"liveUpdates="+cfg.getProperty("liveUpdates","true"),"workers=1","centerX="+x,"centerZ="+z,"size="+(2*radius+1),
             "bridgeDir="+cfg.getProperty("bridgeDir","maimap-bridge")));
         String client=cfg.getProperty("clientJar","").trim();
         if(!client.isEmpty())settings.add("clientJar="+server.resolve(client));
-        for(String key:cfg.stringPropertyNames())if(key.startsWith("keep")||key.startsWith("history")||key.equals("snapshotIntervalMinutes")||key.equals("hourlyHistory"))
+        for(String key:cfg.stringPropertyNames())if(key.equals("adoptExistingMap")||key.startsWith("keep")||key.startsWith("history")||key.equals("snapshotIntervalMinutes")||key.equals("hourlyHistory"))
             settings.add(key+"="+cfg.getProperty(key));
         app=new Engine(settings.toArray(new String[0]));
         app.drain=true;

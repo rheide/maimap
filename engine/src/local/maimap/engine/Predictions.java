@@ -55,7 +55,7 @@ final class Predictions {
                 out.writeInt(detail.length);out.write(detail);
             }
             out.writeByte(0);
-            if(Boolean.parseBoolean(job.app.options.getProperty("structureLayers","true")))
+            if(Boolean.parseBoolean(job.app.options.getProperty("structureLayers","false")))
                 writeStructures(out,world.path,area);
         }
         Files.move(temp,area.ready(),StandardCopyOption.ATOMIC_MOVE);

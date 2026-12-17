@@ -6,17 +6,17 @@ Planned integrations are documented separately in the [JourneyMap proposal](docs
 
 ## Using the installed JAR
 
-Download the [Forge 1.12.2 JAR](releases/maimap-1.1.2-forge-1.12.2.jar) or [NeoForge 1.21.1 JAR](releases/maimap-1.1.2-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
+Download the [Forge 1.12.2 JAR](releases/maimap-1.1.4-forge-1.12.2.jar) or [NeoForge 1.21.1 JAR](releases/maimap-1.1.4-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
 
-Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap-1.1.2-forge-1.12.2.jar` with `mods/maimap-1.1.2-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
+Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap-1.1.4-forge-1.12.2.jar` with `mods/maimap-1.1.4-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
 
 | Task | Command |
 |---|---|
-| List entry points | `java -jar mods/maimap-1.1.2-forge-1.12.2.jar --help` |
-| Save a PNG | `java -jar mods/maimap-1.1.2-forge-1.12.2.jar --screenshot --site maimap/overworld -o surface.png` |
-| Export a 1,000 × 1,000 static map | `java -jar mods/maimap-1.1.2-forge-1.12.2.jar --export maimap/overworld my-map 1800 -13000 1000` |
-| Check a Forge pregen job | `java -jar mods/maimap-1.1.2-forge-1.12.2.jar pregen --center 1800 -13000 --radius 500 --dry-run` |
-| Run a separate read-only host | `java -jar mods/maimap-1.1.2-forge-1.12.2.jar config/maimap-reader.properties` |
+| List entry points | `java -jar mods/maimap-1.1.4-forge-1.12.2.jar --help` |
+| Save a PNG | `java -jar mods/maimap-1.1.4-forge-1.12.2.jar --screenshot --site maimap/overworld -o surface.png` |
+| Export a 1,000 × 1,000 static map | `java -jar mods/maimap-1.1.4-forge-1.12.2.jar --export maimap/overworld my-map 100 -100 1000` |
+| Check a Forge pregen job | `java -jar mods/maimap-1.1.4-forge-1.12.2.jar pregen --center 100 -100 --radius 500 --dry-run` |
+| Run a separate read-only host | `java -jar mods/maimap-1.1.4-forge-1.12.2.jar config/maimap-reader.properties` |
 
 For the reader, **first** create the [read-only configuration](README.md#run-independently-or-share-one-map) with `readOnly=true`, a different port and the same `dataDir`. Only one writer can own the map. The screenshot and export commands read the published map directly and exit. They can run with Minecraft online or offline. For custom paths, replace `maimap/overworld` with the published directory containing `index.html` and keep its sibling SQLite database in place.
 
@@ -25,13 +25,13 @@ For the reader, **first** create the [read-only configuration](README.md#run-ind
 No display, browser, source checkout or additional software is required. The camera center uses X, Y and Z in blocks. Span is the vertical field of view in blocks. The file defaults to `surface.png` in the current directory and replaces an existing file of the same name.
 
 ```sh
-java -jar mods/maimap-1.1.2-forge-1.12.2.jar --screenshot --site maimap/overworld --center 1800 149 -13000 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
+java -jar mods/maimap-1.1.4-forge-1.12.2.jar --screenshot --site maimap/overworld --center 100 149 -100 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
 ```
 
 To reuse a view, copy the map URL after positioning the camera. Quote it so your shell preserves the ampersands. The command reads coordinates from the URL locally. Choose the correct dimension with `--site`.
 
 ```sh
-java -jar mods/maimap-1.1.2-forge-1.12.2.jar --screenshot --site maimap/overworld --view "http://127.0.0.1:8139/?x=1800&y=149&z=-13000&az=45&pitch=30&span=340" -o town.png
+java -jar mods/maimap-1.1.4-forge-1.12.2.jar --screenshot --site maimap/overworld --view "http://127.0.0.1:8139/?x=100&y=149&z=-100&az=45&pitch=30&span=340" -o town.png
 ```
 
 | Option | Effect |
@@ -47,7 +47,7 @@ The PNG uses the latest saved map at full detail, including captured blocks and 
 
 ## Adding Minecraft versions
 
-* Keep loader APIs in the [Forge](forge/src/local/maimap/Bridge.java) or [NeoForge](neoforge/src/local/maimap/NeoBridge.java) entry point. The NeoForge adapter targets 21.1.272 on Java 21. Both share the supervisor, asynchronous save journal and clock sampler. Events carry only dimension, chunk coordinates and time. The map process opens saved regions read-only. It has no Minecraft classpath and cannot request chunks from a server.
+* Keep loader APIs in the [Forge](forge/src/local/maimap/Bridge.java) or [NeoForge](neoforge/src/local/maimap/NeoBridge.java) entry point. The NeoForge adapter targets 21.1.372 on Java 21. Both share the supervisor, asynchronous save journal and clock sampler. Events carry only dimension, chunk coordinates and time. The map process opens saved regions read-only. It has no Minecraft classpath and cannot request chunks from a server.
 * Add save adapters in [WorldSource](engine/src/local/maimap/engine/WorldSource.java) and asset handling in [Models](engine/src/local/maimap/engine/Models.java). Data versions 1343 and 3955 cover the two current targets. Unsupported saves fail explicitly. The 1.12.2 reader expects the Forge registry. Modern palette decoding supports full chunks, padded long arrays, signed section Y and waterlogging. Region compression supports gzip, zlib and uncompressed chunks. LZ4, complete biome tinting, arbitrary custom renderers and automatic client model capture are outside this first port.
 * Both readers feed the same [surface extractor](engine/src/local/maimap/engine/Surface.java). Keep new adapters within the same material and geometry contract. Future game versions that fit this contract require no schema or viewer changes. Genuinely new rendering primitives may require an extension.
 
@@ -64,7 +64,7 @@ The Java map writer resolves models from resource files. The model report beside
 | `particle` | Approximate surface using the model’s particle sprite |
 | `unresolved` | No usable texture. The viewer uses its placeholder. |
 
-A resolved texture does not guarantee the correct shape. In singleplayer the client samples loaded mod blocks up to eight chunks away using Minecraft’s terrain dispatcher and, optionally, the tile renderer’s tessellator submissions. The bridge writes local samples under `rendered/` in the save-specific bridge directory. The writer checks coordinates, registry name and saved metadata before using a sample. A successful empty submission can represent a multiblock part drawn by another position. Sampling can take a minute or more. Reloading resources or reopening the world starts another pass.
+A resolved texture does not guarantee the correct shape. With `clientModels=true` in singleplayer the client samples loaded mod blocks up to eight chunks away using Minecraft’s terrain dispatcher and, optionally, the tile renderer’s tessellator submissions. The bridge writes local samples under `rendered/` in the save-specific bridge directory. The writer checks coordinates, registry name and saved metadata before using a sample. A successful empty submission can represent a multiblock part drawn by another position. Sampling can take a minute or more. Reloading resources or reopening the world starts another pass.
 
 Sampling shares the render thread with the game. The time budget can be exceeded by a single expensive renderer. Shaders, direct OpenGL calls, very large meshes, animation and renderer-generated text may be missing or look different. A map can include visible content from custom screens. Inspect it before sharing. Disabling sampling stops new captures and leaves cached geometry and history in place. A dedicated Minecraft server has no client renderer. It cannot reproduce arbitrary client-side models from server JARs alone.
 
@@ -166,7 +166,7 @@ After GPU upload a worker encodes finished geometry as 32-bit words. Two bits pe
 
 The live viewer sends a GET for a settled selection after 650 ms. This carries a grid mode and up to 1,024 ordinals in the published map. The server resolves positions, neighbors, source assets, versions and output keys itself. No request accepts geometry, file paths, executable code or world data. The host holds up to 2,048 recent tasks in memory. Repeated interest and newer views take priority. The index tracks recently requested terrain for live edits. Changes are coalesced and rechecked for ten minutes after the last request. No task calls the Minecraft world or generator.
 
-The writable map host owns one low-priority Java worker, using its own JVM and a 320 MiB heap limit. MeshTerrain and MeshSpans extract the visible surfaces from published assets. MeshBuilder writes compact WebGL buffers in bounded segments. MeshCatalog retains up to 32 MiB of decoded asset bytes between jobs. The worker has a 60-second job and idle timeout. Errors leave ordinary browser meshing available. The cache is derived from public map data and can retain old meshes until eviction. The geometry and model budgets each default to 128 MiB of compressed payload. The geometry cache also limits entries to 4,096 and uses demand order for eviction. Models, including all groups of a page, expire together in insertion order. SQLite pages, reusable free space and journal files add overhead. Static exports and history are independent.
+With shared geometry enabled, the writable map host owns one low-priority Java worker, using its own JVM and a 320 MiB heap limit. MeshTerrain and MeshSpans extract the visible surfaces from published assets. MeshBuilder writes compact WebGL buffers in bounded segments. MeshCatalog retains up to 32 MiB of decoded asset bytes between jobs. The worker has a 60-second job and idle timeout. Errors leave ordinary browser meshing available. The cache is derived from public map data and can retain old meshes until eviction. The geometry and model budgets each default to 128 MiB of compressed payload. The geometry cache also limits entries to 4,096 and uses demand order for eviction. Models, including all groups of a page, expire together in insertion order. SQLite pages, reusable free space and journal files add overhead. Static exports and history are independent.
 
 The host owns a separate `<site>-cache.sqlite` database in WAL mode. One writer drains up to 32 entries per commit from a queue bounded by 64 entries and 8 MiB. A full queue skips optional writes. Readers use independent connections and release statements before streaming responses. The geometry index is derived from committed entries and refreshed on demand. On startup, enabled caches import recognized files from `browser-models-v1` and `browser-geometry-v1` and remove them after commit. To clear the shared cache, stop the host and mirrors and delete only the cache database and its matching WAL and SHM files.
 
@@ -219,11 +219,17 @@ For a release, use the following command with the same prepared dependencies and
 JAVA8=/path/to/java8/bin/java bash forge/release.sh "$deps"
 ```
 
-Both packages use the JDK jar tool with conventional per-entry compression and fixed timestamps. The engine includes all classes from the selected Netty modules. The build preserves class and method names except for Minecraft’s required Forge name mapping. The release script builds twice with the same inputs and JDK, compares bytes, validates the archives, checks both bundled SQLite platforms, exercises HTTP/2 and runs the engine tests before copying the pair to `releases/` as `maimap-<version>-<loader>-<minecraft>.jar`. Both loaders must declare the same MaiMap version. Keep dependency hashes pinned and rerun these checks after upgrades. The HTTP/2 test uses a temporary local certificate and an ephemeral loopback port.
+Both packages use the JDK jar tool with conventional per-entry compression and fixed timestamps. The engine includes all classes from the selected Netty modules. The build remaps Forge game references and relocates Netty, Gson and SLF4J into `local.maimap.shaded` using ASM. The release script builds twice with the same inputs and JDK, compares bytes, validates the archives, checks both bundled SQLite platforms, exercises HTTP/2 and runs the engine tests before copying the pair to `releases/` as `maimap-<version>-<loader>-<minecraft>.jar`. Both loaders must declare the same MaiMap version. Keep dependency hashes pinned and rerun these checks after upgrades. The HTTP/2 test uses a temporary local certificate and an ephemeral loopback port.
 
 Substitute `forge` or `neoforge` for `both` in both scripts to build a single target. The NeoForge target does not require a 1.12.2 workspace. The Forge target skips the modern client download. Refresh the bridge with `forge/build.sh` after editing its sources.
 
-Both packages contain the same Java 8 engine JAR, viewer, Gson, SLF4J and the Linux and Windows x86-64 SQLite JDBC binaries. The outer JAR starts a separate JVM using the current Java installation. Allow native library loading from the JVM temporary directory. The 768 MiB default limits heap, not total process memory. One or two extraction workers share that heap. HTTP and SQLite stay outside the game JVM.
+Both packages contain the same Java 8 engine JAR, viewer, Gson, SLF4J and the Linux and Windows x86-64 SQLite JDBC binaries. The outer JAR starts a separate JVM using the current Java installation. Allow native library loading from the JVM temporary directory. The 512 MiB default limits heap, not total process memory. One or two extraction workers share that heap. HTTP and SQLite stay outside the game JVM.
+
+### Embedded engine
+
+The Forge 1.12.2 package includes `mcmod.info` with the original `surfaceatlas_bridge` ID. Its manifest declares `ContainedDeps: maimap-engine.jar`. Forge extracts the library from `META-INF/libraries/` using its versioned `Maven-Artifact` coordinate. NeoForge 1.21.1 uses `META-INF/jarjar/metadata.json` to select the same engine under `META-INF/jarjar/`. The engine declares the automatic module `local.maimap.engine`. See [Forge dependency extraction](https://docs.minecraftforge.net/en/1.12.x/gettingstarted/dependencymanagement/) and [NeoForge Jar-in-Jar](https://docs.neoforged.net/toolchain/docs/dependencies/jarinjar/).
+
+The game loaders can see the engine classes. The SQLite native interface requires the original `org.sqlite` names, which other mods may already supply. The engine therefore carries a private `META-INF/lib/maimap-sqlite.jar`. The launcher copies the engine and that driver into the same temporary directory for the child JVM. Its manifest class path loads the driver there. The same launch procedure works without a game loader. For developer tools run `bash forge/extract-engine.sh forge/maimap.jar /tmp/maimap-engine.jar` and keep both extracted files together.
 
 ### Local checks
 
@@ -256,7 +262,7 @@ Build the standalone 1.12.2 explorer on Linux with a JDK 21, Bash, curl, sha256s
 
 ### Forge companion uploads
 
-Forge 1.12.2 uses the optional `MaiMapModels1` channel. The dedicated server grants a connected player permission by UUID or op status. An offline server must explicitly enable offline trust. Clients sample non-vanilla tile entities in loaded Overworld chunks up to eight chunks away. The network path skips sign tiles and empty renders. This does not run Minecraft world generation. A resource reload, nearby block notification or periodic rescan revisits the model. A mod that never sends its changed appearance to the client cannot be captured this way.
+Forge 1.12.2 uses the optional `MaiMapModels1` channel. Both sides must opt in as described in the [capture guide](README.md#refresh-configured-blocks-on-forge-1122). The dedicated server grants a connected player permission by UUID or op status. An offline server must explicitly enable offline trust. Clients sample non-vanilla tile entities in loaded Overworld chunks up to eight chunks away. The network path skips sign tiles and empty renders. This does not run Minecraft world generation. A resource reload, nearby block notification or periodic rescan revisits the model. A mod that never sends its changed appearance to the client cannot be captured this way.
 
 The client writer offers a compressed batch digest and sprite IDs. A connection-local cache skips the last identical batch for a chunk. The server requests missing 32×32 pixel arrays, verifies their IDs and encodes its own PNGs. Geometry is a bounded gzip stream of typed quads. No network packet specifies a filesystem path. The server checks up to 64 placements per sender per tick against an already loaded chunk watched by that player. A single background writer merges valid rows into the existing capture page and signals the normal journal. This validates block identities but cannot prove the client drew them truthfully.
 

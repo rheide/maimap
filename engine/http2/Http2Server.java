@@ -55,9 +55,8 @@ public final class Http2Server implements Closeable {
                     }
                 });
             int port=Integer.parseInt(p.getProperty("httpsPort","8140"));
-            for(String address:p.getProperty("bind","127.0.0.1").split(",",-1)){
-                if(address.trim().isEmpty())throw new IOException("Missing bind address");
-                Channel c=b.bind(address.trim(),port).syncUninterruptibly().channel();
+            for(InetAddress address:web.addresses){
+                Channel c=b.bind(address,port).syncUninterruptibly().channel();
                 sockets.add(c);
                 InetSocketAddress a=(InetSocketAddress)c.localAddress();
                 String host=a.getHostString();

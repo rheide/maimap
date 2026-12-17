@@ -13,6 +13,7 @@ abstract class WorldSource {
     Structures structures;
     final int spawnX,spawnZ;
     final String version;
+    final Long seed;
     final int bottom,top;
     final Map<String,State> intern=new ConcurrentHashMap<>();
     static final class State {
@@ -53,6 +54,9 @@ abstract class WorldSource {
     static int nibble(byte[] a,int i){return a==null?0:(a[i>>>1]>>((i&1)*4))&15;}
     WorldSource(Path path,Tag root,String version,int bottom,int top){
         this.path=path;this.version=version;this.bottom=bottom;this.top=top;
+        Anvil.Tag data=root.tag("Data");
+        Object value=data.containsKey("WorldGenSettings")?data.tag("WorldGenSettings").get("seed"):data.get("RandomSeed");
+        seed=value instanceof Long?(Long)value:null;
         spawnX=root.tag("Data").number("SpawnX",0);spawnZ=root.tag("Data").number("SpawnZ",0);
     }
     static WorldSource open(Path path)throws IOException{

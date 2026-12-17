@@ -46,8 +46,25 @@ final class Web implements AutoCloseable {
         browserCache=new BrowserCache(site,config);meshCache=new MeshCache(browserCache,config);
         liveIndex.serveParts=meshCache.limit>0;geometry=new GeometryCache(browserCache,config,liveIndex);
     }
+    // Resolve once so both listeners bind exactly the addresses checked here.
+    final List<InetAddress> addresses=new ArrayList<>();
+    void checkAddresses()throws IOException{
+        boolean remote=false;
+        for(String name:config.getProperty("bind","127.0.0.1").split(",",-1)){
+            if(name.trim().isEmpty())throw new IOException("Missing bind address");
+            InetAddress address=InetAddress.getByName(name.trim());
+            remote|=!address.isLoopbackAddress();
+            addresses.add(address);
+        }
+        if(remote){
+            if(!Boolean.parseBoolean(config.getProperty("allowRemote","false")))
+                throw new IOException("Non-loopback bind requires allowRemote=true. MaiMap has no login. Prefer a local authenticated proxy.");
+            System.err.println("[MaiMap] WARNING: No viewer authentication. Restrict network access to trusted users. Terrain, pins and history can be visible.");
+        }
+    }
     void start()throws IOException{
         if(!Boolean.parseBoolean(config.getProperty("webEnabled","true")))return;
+        checkAddresses();
         browserCache.start();geometry.start();
         boolean plain=Boolean.parseBoolean(config.getProperty("httpEnabled","true"));
         if(Boolean.parseBoolean(config.getProperty("httpsEnabled","false"))){
@@ -67,9 +84,8 @@ final class Web implements AutoCloseable {
         if(System.getProperty("sun.net.httpserver.nodelay")==null)
             System.setProperty("sun.net.httpserver.nodelay","true");
         int port=Integer.parseInt(config.getProperty("port","8139"));
-        for(String address:config.getProperty("bind","127.0.0.1").split(",")){
-            if(address.trim().isEmpty())throw new IOException("Missing bind address");
-            HttpServer server=HttpServer.create(new InetSocketAddress(address.trim(),port),64);
+        for(InetAddress address:addresses){
+            HttpServer server=HttpServer.create(new InetSocketAddress(address,port),64);
             servers.add(server);
             server.createContext("/",this::handle);
             server.setExecutor(pool);server.start();
@@ -195,7 +211,7 @@ final class Web implements AutoCloseable {
             else if(route.equals("places.json")){
                 if(Files.isRegularFile(site.resolve(route),LinkOption.NOFOLLOW_LINKS))file=site.resolve(route);
                 else body=bytes("[]");
-            }else if(route.equals("structures.json")&&Boolean.parseBoolean(config.getProperty("structureLayers","true"))){
+            }else if(route.equals("structures.json")&&Boolean.parseBoolean(config.getProperty("structureLayers","false"))){
                 file=site.resolve("structures.json.gz");
                 headers.set("Content-Encoding","gzip");
             }

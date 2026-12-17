@@ -37,7 +37,7 @@ final class BrowserCache implements AutoCloseable {
             &&!Boolean.parseBoolean(p.getProperty("readOnly","false"));
     }
     private static long budget(Properties p,String key){
-        return 1048576L*Math.max(0,Math.min(4096,Integer.parseInt(p.getProperty(key,"128").trim())));
+        return 1048576L*Math.max(0,Math.min(4096,Integer.parseInt(p.getProperty(key,key.equals("modelCacheMiB")?"32":"0").trim())));
     }
     private static class Reader implements AutoCloseable {
         final Connection db;

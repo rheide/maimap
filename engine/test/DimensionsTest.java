@@ -57,7 +57,7 @@ public class DimensionsTest {
         check(num(Dimensions.home(Arrays.asList(obj("x",0,"z",0,"columns",256),
             obj("x",1024,"z",0,"columns",16384),obj("x",1152,"z",0,"columns",16384))),"x")==1024);
         try(ServerSocket s=new ServerSocket(0)){port=s.getLocalPort();}
-        Engine root=new Engine(new String[]{"dataDir=multitest","geometryCacheMiB=0","modelCacheMiB=0","clientJar="+args[0],"port="+port});
+        Engine root=new Engine(new String[]{"dataDir=multitest","historyEnabled=true","geometryCacheMiB=0","modelCacheMiB=0","clientJar="+args[0],"port="+port});
         Dimensions maps=new Dimensions(root);
         try{
             root.web.dimensions=maps;

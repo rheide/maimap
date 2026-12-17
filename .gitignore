@@ -6,7 +6,7 @@ __pycache__/
 !/releases/maimap-*-neoforge-*.jar
 /forge/.build/
 *-site/
-district-2000/
+district-*/
 on-demand-cache/
 review/capture/
 review/*.png
@@ -16,13 +16,11 @@ review/client-geometry.html
 /seed-inland.*
 /seed-preview.html
 /seed-preview.json
-/district-2000.json
-/glassworks-site.json
+/district-*.json
+/*-site.json
 /seed/runtime/
 /seed-export/
-district-5000/
 .maimap-worldgen-*/
-/district-5000.json
 
 *.live.lock
 *.publish.lock
@@ -47,9 +45,13 @@ sprites-*.bin.gz
 
 pack-*.bin
 
-# The static demos intentionally ship their immutable browser assets.
-!/demo/pack-*.bin
-!/demo-vanilla/pack-*.bin
+# Private exports and host-specific helper links
+/demo/
+/demo-vanilla/
+/.local-fixtures/
+/district.py
+/pregen-map-tiles
+*.world-id
 
 *.live-render.json.gz
 *.live-render.state
