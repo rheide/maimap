@@ -4,9 +4,14 @@
 
 Explore your Minecraft world in 3D from a browser. Fly to a landmark, share a view of your build, or play back how a town grew. On a multiplayer server, **players only need the map link**. The server operator installs MaiMap.
 
-![Tidewick grows from open terrain into a city with roads, towers and bridges](assets/tidewick-timeline.gif)
+## [Try the interactive maps](https://maimap-previews.mrhazard.workers.dev/)
 
-*Tidewick, December 13–17. The first view shows regenerated terrain from before construction.*
+Open a preview in your browser. Drag to pan, right-drag to orbit and scroll to zoom.
+
+| [Vanilla village](https://maimap-previews.mrhazard.workers.dev/vanilla/) | [Glassworks district](https://maimap-previews.mrhazard.workers.dev/city/) | [Tidewick](https://maimap-previews.mrhazard.workers.dev/tidewick/) |
+|:---:|:---:|:---:|
+| [![Village on a wooded shoreline](assets/preview-vanilla.webp)](https://maimap-previews.mrhazard.workers.dev/vanilla/) | [![Glass towers and city streets](assets/preview-city.webp)](https://maimap-previews.mrhazard.workers.dev/city/) | [![Tidewick island and its bridges](assets/preview-tidewick.webp)](https://maimap-previews.mrhazard.workers.dev/tidewick/) |
+| Vanilla 1.21.1 | Modded 1.12.2 | Modded 1.12.2 |
 
 [Install MaiMap](#quick-start-with-forge-or-neoforge) · [Explore the map](#viewer-controls) · [Share with players](#sharing-safely) · [Server commands](#server-commands)
 
@@ -49,6 +54,8 @@ On a phone, tap the sliders icon to show the controls. **Dimension** appears whe
 Edits appear after Minecraft saves the affected chunks. If a build looks out of date, wait for the next save, then check `/maimap status` for progress.
 
 When the server records history, open **Timeline** and choose a UTC date. **Back** and **Next** step through captures without moving the camera. **Play timeline** continues from a selected date or starts at the oldest available view from **Latest**. The map stays visible while the next capture loads.
+
+![New buildings and roads fill in around downtown Tidewick from December 15 to 17](assets/tidewick-timeline.gif)
 
 Choose **Latest** to return to the live map. Historical views hide Places because pins have no saved history.
 
