@@ -11,7 +11,7 @@
 
 - Reduce default map size, heap and caches. Make history, structures, player tracking and client sampling opt-in.
 - Require Forge client and server consent for network captures. Require explicit permission for non-loopback web listeners.
-- Verify save identity before serving or updating a map. Existing writers need [one-time migration](README.md#upgrading-an-existing-map).
+- Verify save identity before serving or updating a map. Existing writers need [one-time migration](TECHNICAL.md#opening-a-pre-release-archive).
 - Remove demo-specific scene selection and private preview assets from the distribution. Add four example configurations.
 
 ## 1.1.2

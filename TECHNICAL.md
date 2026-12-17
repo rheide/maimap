@@ -118,6 +118,14 @@ The offline exporter tries maximum gzip compression on each asset and keeps the 
 
 Static exports group compressed assets by detail level and location in content-addressed binary files. The viewer downloads each requested file as a Blob. URL fragments identify byte offsets locally. Workers share downloads and decompress the members they need. Wide views start with an 8-block grid while the final detail loads. Close links go straight to the requested detail. Tile palettes are stored as compressed JSON in the page. Re-exporting an existing static site verifies pack hashes.
 
+## Opening a pre-release archive
+
+1. Stop the writer. Back up the map folder, adjacent databases and bridge directory. Preserve your settings. Older configs can still enable capture, structure publishing, tracking or history. Review them before starting. LAN listeners require `allowRemote=true`.
+2. On first start with a pre-1.1.3 archive the writer stops before serving it and logs an `adoptExistingMap` value. Verify that the archive belongs to the selected save. Only then copy that exact line into the properties file and restart. Remove the line after successful migration. A boolean cannot approve a migration.
+3. Keep the new `overworld.world-id` file beside the archive. The writer checks a digest of the save path, directory identity and world seed before opening the listener. The map format stays the same. The read-only mirror serves its selected publication independently of any save.
+
+For a replacement world use fresh `dataDir` and `bridgeDir` paths. A changed save directory can trigger a mismatch even after restoring a backup. Replacing files in place with another world using the same seed may go undetected. Stop any independent mirrors before switching worlds.
+
 ## Timeline storage and recovery
 
 The writer reconciles the published index with `snapshots/timeline.sqlite` on the first eligible interval after startup. It tracks subsequent changed tile keys in memory, including removals and refreshed overview pages. Individual tile records reference immutable assets. Each row is valid from its first timestamp up to, and excluding, its replacement. One SQLite transaction commits the versions and date together. If no descriptor changed, the timeline gains no entry. Expiration deletes closed versions only when no retained date needs them. Earlier gzip snapshots remain readable.
