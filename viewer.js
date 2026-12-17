@@ -2392,22 +2392,23 @@ function districtWorker(){
     }
     // A wide page owns 64² surface samples, four neighbor height strips,
     // and only the appearance fields needed to texture those faces.
-    function wideMesh(buffer,step,dx,dz){
-        const n=64,edge=n*n*7,view=new DataView(buffer);
-        const materials=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,edge+8*n)));
+    function wideMesh(buffer,step,dx,dz,signed=false){
+        const n=64,stride=signed?10:7,heightBytes=signed?4:1,edge=n*n*stride,view=new DataView(buffer);
+        const height=p=>signed?view.getInt32(p,true):view.getUint8(p);
+        const materials=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,edge+(signed?16:8)*n)));
         const rows=[];
         for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-            const p=7*(j*n+i),mat=view.getUint32(p+1,true)-1;
+            const p=stride*(j*n+i),mat=view.getUint32(p+heightBytes,true)-1;
             if(mat<0)continue;
-            const y=view.getUint8(p),aux=view.getUint16(p+5,true),x=dx+i*step,z=dz+j*step;
+            const y=height(p),aux=view.getUint16(p+heightBytes+4,true),x=dx+i*step,z=dz+j*step;
             rows.push([x,y,z,2,step,step,mat,aux]);
             for(let side=0;side<4;side++){
                 const off=side===0?1:side===1?-1:side===2?n:-n;
                 const border=side===0?i===n-1:side===1?i===0:side===2?j===n-1:j===0;
-                const q=p+off*7;
-                const low=border?view.getUint16(edge+2*(side*n+(side<2?j:i)),true)-1:
-                    view.getUint32(q+1,true)?view.getUint8(q):-1;
-                if(low<0||low>=y)continue;
+                const q=p+off*stride,index=side*n+(side<2?j:i);
+                const low=border?(signed?view.getInt32(edge+4*index,true):view.getUint16(edge+2*index,true)-1):
+                    view.getUint32(q+heightBytes,true)?height(q):-2147483648;
+                if(low===-2147483648||(!signed&&low<0)||low>=y)continue;
                 rows.push([x+(side===0?step-1:0),low+1,z+(side===2?step-1:0),
                     side<2?side:side+2,step,y-low,mat,aux]);
             }
@@ -2437,7 +2438,7 @@ function districtWorker(){
         try{
             const {tile,step,neighbors,dx,dz,autoGrid}=job;
             if(tile.wide){
-                const pack=wideMesh(await catalogBuffer(tile.files[step]),step,dx,dz);
+                const pack=wideMesh(await catalogBuffer(tile.files[step]),step,dx,dz,tile.signedY);
                 self.postMessage(pack,[pack.all.buffer,pack.centers.buffer]);
                 return;
             }
@@ -3993,7 +3994,7 @@ async function checkLiveTiles(){
             for(const t of tilesNear(active,u.x,u.z,128,128))
                 if(Math.abs(u.x-t.x)+Math.abs(u.z-t.z)<=128)t.neighborKey=revision;
         }
-        if(patch.wide)active.wide=data.regions?batchWide(patch.wide):patch.wide;
+        if(patch.wide)active.wide=batchWide(patch.wide);
         liveRevision=revision;
         if(changed.length||newModels)loadDistrictView(active).catch(fail);
     }catch(error){console.warn('Live district update will retry',error)}
@@ -4191,6 +4192,7 @@ async function init(){
     if(!gl)throw Error('This viewer needs WebGL 2. Enable hardware acceleration or open it in a WebGL-capable browser.');
     const prog=terrainProgram=program();uniforms=Object.fromEntries(['camera','sun','oldSun','shadowMix','shadowStrength','shadowPass','pickPass','shadows','atlasGrid','useTemplates','pointPixels','railPass'].map(n=>[n,gl.getUniformLocation(prog,n)]));
     gl.uniform1i(gl.getUniformLocation(prog,'atlas'),0);gl.uniform1i(gl.getUniformLocation(prog,'depth'),1);gl.uniform1i(gl.getUniformLocation(prog,'oldDepth'),2);gl.uniform1i(gl.getUniformLocation(prog,'templates'),3);
+    if(!data.regions&&!data.staticDemo)batchWide(data.scenes[0]?.wide);
     if(data.regions){
         prepareRegions(data);
         const sharedReady=loadSharedMeshes();

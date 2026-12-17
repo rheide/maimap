@@ -310,11 +310,18 @@ public final class Engine {
             tile.addProperty("liveVersion",hex(hash(bytes(JSON.toJson(tile)))));
             tiles.add(tile.get("x")+","+tile.get("z"),tile);
         }
-        byte[] patch=gzip(bytes(JSON.toJson(obj("complete",true,"tiles",tiles,"catalogFiles",files))));
+        JsonObject overview=Overview.build(store);
+        JsonObject update=obj("complete",true,"tiles",tiles,"catalogFiles",files);
+        if(overview!=null){
+            update.add("wide",overview);
+            store.sql("UPDATE map_state SET settings=?",JSON.toJson(store.settings));
+        }
+        byte[] patch=gzip(bytes(JSON.toJson(update)));
         String revision="live-"+hex(hash(patch))+".json.gz";
         JsonObject scene=obj("name",dimensionName,"dimension",dimensionId,"x",left,"z",top,"size",Math.max(right-left,bottom-top),"home",new int[]{x+size/2,z+size/2},"height",(min+max)/2,
             "focusSpan",size,"ymin",min,"ymax",max,"minY",Math.min(min,surface.world.bottom),
             "maxY",Math.max(max,surface.world.top),"tiles",store.tiles.values(),"predict",false,"savedOnly",true);
+        if(overview!=null)scene.add("wide",overview);
         if(home!=null)scene.addProperty("height",(num(home,"ymin")+num(home,"ymax"))/2);
         web.meshCache.warmSprites(files);
         JsonObject data=obj("surfaceFormat",1,"catalogFiles",files,"scenes",Collections.singletonList(scene),"liveUpdates",live);

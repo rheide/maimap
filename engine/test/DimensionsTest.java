@@ -1,6 +1,8 @@
 package local.maimap.engine;
 
 import java.io.*;
+import java.nio.*;
+import com.google.gson.*;
 import java.nio.file.*;
 import java.util.*;
 import java.net.*;
@@ -18,6 +20,31 @@ public class DimensionsTest {
     static Path copy(Path save,String path)throws IOException{
         Path dir=Files.createDirectories(save.resolve(path).resolve("region"));
         return Files.copy(save.resolve("region/r.0.0.mca"),dir.resolve("r.0.0.mca"));
+    }
+    static void overview(String client)throws Exception{
+        try(Models models=new Models(Paths.get("."),client,"1.21.1");
+            Storage store=new Storage(Paths.get("overview-test"),models,obj("world","test"))){
+            models.rows.add(obj("name","stone"));
+            for(int x=-128;x<=0;x+=128){
+                ByteBuffer grid=buffer(643);
+                grid.put((byte)'G').put((byte)128).put((byte)16);
+                for(int i=0;i<64;i++)grid.putInt(x<0?-23:345).putInt(1).putShort((short)32);
+                String file=Published.put(store.db,"lod-16",gzip(grid.array()));
+                store.tiles.put(x,obj("x",x,"z",0,"liveVersion",file,"palette",new int[]{0},"files",obj("16",file)));
+            }
+            JsonObject levels=new Overview(store,0,0).generate();
+            check(levels.size()==5&&levels.equals(new Overview(store,0,0).generate()));
+            for(JsonElement e:levels.getAsJsonArray("16")){
+                JsonObject page=e.getAsJsonObject();
+                String name=page.getAsJsonObject("files").get("16").getAsString();
+                ByteBuffer b=ByteBuffer.wrap(unzip(Published.read(store.db,store.site,name))).order(ByteOrder.LITTLE_ENDIAN);
+                boolean west=num(page,"x")<0;
+                check(b.getInt(west?630:0)==(west?-23:345));
+                check(b.getInt(Overview.EDGE+(west?0:256))==(west?345:-23));
+            }
+            store.tiles.remove(-128);
+            check(new Overview(store,0,0).generate().getAsJsonArray("16").size()==1);
+        }
     }
     static void border()throws Exception{
         // Removing the last chunk at negative X must invalidate its positive neighbor.
@@ -40,6 +67,7 @@ public class DimensionsTest {
     }
     public static void main(String[] args)throws Exception{
         border();
+        overview(args[0]);
         Path save=Paths.get("world");
         for(String skip:new String[]{"DIM-1","dimensions/minecraft/the_nether","dimensions/minecraft/overworld"})copy(save,skip);
         Path end=copy(save,"DIM1");
