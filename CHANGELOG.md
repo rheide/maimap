@@ -2,6 +2,7 @@
 
 ## 1.1.4
 
+- Keep the map visible during timeline playback and date changes. Use Back, Next and Latest to navigate without moving the camera.
 - Add Forge 1.12.2 `mcmod.info` and declare the engine with Forge `ContainedDeps` and NeoForge 1.21.1 Jar-in-Jar metadata.
 - Give Netty, Gson and SLF4J private package names. Load SQLite JDBC only in the separate map process to avoid conflicts with installed SQLite mods.
 - Keep the existing mod IDs, configuration and map format. No additional mod is required.

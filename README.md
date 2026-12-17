@@ -226,7 +226,7 @@ With `structureLayers=true`, choose structure layers in **Places**. Layers start
 
 Turn on **Include unverified** for dashed pins from incomplete saves, unsupported structures and standalone seed predictions. Checks run incrementally and never generate terrain. Modified or partially explored structures may be missed. Forge 1.12.2 uses saved structure records. NeoForge indexes starts as it reads chunks.
 
-The current map stores server pins and structures in `places.json` and `structures.json.gz` in the map directory. Timeline views and static exports omit them.
+The current map stores server pins and structures in `places.json` and `structures.json.gz` in the map directory. These files are not versioned with terrain or included in static exports. Historical views hide Places, including local pins. Choose **Latest** to see them again.
 
 Move the mouse over terrain to see X, Y and Z in the footer. Each live map also shows the biome when the map process can read that saved chunk. Static exports, snapshots and unsaved terrain omit biome names. The reading follows the visible surface. **≈** indicates simplified terrain. Zoom in for block detail.
 
@@ -238,7 +238,13 @@ MaiMap follows Minecraft’s chunk saves. Several edits in one chunk can appear 
 
 Ordinary edits and new models that reuse existing textures update in place. A change to the texture atlas or tile coverage can still reload the page at your current camera position.
 
-Enable `historyEnabled=true` to start recording. Open **Timeline** to revisit a date or play the history at your current camera position. Configure snapshots in `config/maimap.properties` on the writer and restart to apply changes.
+Set `historyEnabled=true` in `config/maimap.properties` on the writer and restart to start recording.
+
+Open **Timeline** and choose a capture by its UTC timestamp. **Back** and **Next** step through captures at the same camera position. From **Latest**, **Play timeline** starts at the oldest capture with terrain in view. From a historical date, playback continues from that capture. The map stays visible while the next view loads. **Latest** ends playback and returns to the live map.
+
+![Tidewick from December 13 to 17, from original terrain to a city with roads, towers and bridges](assets/tidewick-timeline.gif)
+
+*Tidewick, December 2026. Selected captures include a regenerated pre-build view.*
 
 | Setting | Default | Meaning |
 |---|---|---|

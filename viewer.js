@@ -309,7 +309,7 @@ function batchWide(wide){
     }
     return wide;
 }
-function prepareRegions(){
+function prepareRegions(data){
     data.catalogFiles=batchCatalog(data.catalogFiles);
     const scene=data.scenes[0];
     batchWide(scene.wide);
@@ -554,7 +554,7 @@ async function textures(catalog=data){
     atlasGrids.set(t,grid);
     const tile=document.createElement('canvas');tile.width=tile.height=32;const ctx=tile.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingEnabled=false;
     let spritePage,spriteBatch,rawCells=false,rawIndices;
-    const stride=catalog.catalogFiles&&data.regions&&!compactMobile?64:16;
+    const stride=catalog.catalogFiles&&catalog.regions&&!compactMobile?64:16;
     for(let offset=0;offset<layers;offset+=stride){
         if(catalog.catalogFiles && offset<layers-1 && offset%64===0){
             const page=offset/64;
@@ -1403,6 +1403,8 @@ function pointNorth(projection,width,height){
 }
 function draw(){
     pending=false;
+    // Keep the compositor's last complete frame until all visible tiles are ready.
+    if(stagingCapture)return;
     if(moving && active?.tiles && mesh?.parts && performance.now()-lastTileSelection>90){
         lastTileSelection=performance.now();
         loadDistrictView(active).catch(fail);
@@ -2861,7 +2863,7 @@ function readMeshBuffer(key,member){
 let demandTimer;
 function hintGeometry(tiles,step,autoGrid){
     clearTimeout(demandTimer);
-    if(!data.regions||captureDate||compactMobile||coverageStep||![1,2,4].includes(step)||
+    if(!data.regions||stagingCapture||captureDate||compactMobile||coverageStep||![1,2,4].includes(step)||
        mapParams().get('sharedMeshes')==='0'||mapParams().get('meshCache')==='0')return;
     demandTimer=setTimeout(()=>{
         if(document.hidden||tiles!==wantedTiles)return;
@@ -2927,7 +2929,7 @@ async function readMesh(key,geometry){
 
 const districtWorkers=[];
 let buildingTile;
-const tileMeshes=new Map();
+let tileMeshes=new Map();
 let wantedKeys=new Set(),wantedTiles=[],tileBytes=0;
 function pixelMargin(){
     return pixelBudget?Math.min(96,Math.max(16,.18*span*Math.max(1,canvas.clientWidth/canvas.clientHeight))):0;
@@ -3054,7 +3056,7 @@ function showDistrictTiles(){
         mesh.sunDirty=true;
 
     }
-    statusBox.hidden=mesh.parts.length>0||!wantedTiles.length;
+    statusBox.hidden=stagingCapture||mesh.parts.length>0||!wantedTiles.length;
     const now=performance.now();
     if(!previous.length||moving||!loadingKey||now-lastTilePaint>=paintInterval()){
         lastTilePaint=now;requestDraw();
@@ -3069,6 +3071,13 @@ async function loadDistrictView(scene){
         return loadDistrictTiles(scene,final);
     }
 }
+function cancelTileBuild(){
+    for(const worker of districtWorkers.splice(0))worker.terminate();
+    if(!buildingTile)return;
+    buildingTile.cancelled=true;
+    for(const finish of buildingTile.pending.values())finish(null);
+    buildingTile=null;
+}
 async function loadDistrictTiles(scene,step){
     const autoGrid=step>1&&!Number(el('detail').value);
     const selected=coverageStep?selectDistrictTiles(scene,step,0):selectDistrictTiles(scene,step);
@@ -3079,12 +3088,7 @@ async function loadDistrictTiles(scene,step){
         planMeshes(selected,step,autoGrid,data.catalogFiles);
         wantedTiles=selected;wantedKeys=new Set(selected.map(t=>t.key));loadingKey=key;activeStep=step;showDistrictTiles();
     }
-    if(buildingTile && (buildingTile.step!==step||buildingTile.autoGrid!==autoGrid||buildingTile.catalog!==data.catalogFiles)){
-        buildingTile.cancelled=true;
-        for(const worker of districtWorkers.splice(0))worker.terminate();
-        for(const finish of buildingTile.pending.values())finish(null);
-        buildingTile=null;
-    }
+    if(buildingTile && (buildingTile.step!==step||buildingTile.autoGrid!==autoGrid||buildingTile.catalog!==data.catalogFiles))cancelTileBuild();
     if(buildingTile)return buildingTile.promise;
     if(!loadingKey)return;
     const cores=navigator.hardwareConcurrency??2;
@@ -3279,7 +3283,7 @@ function pan(dx,dy){
 // including cutouts and translucent surfaces, without retaining a CPU mesh.
 let pickBuffer, orbitAnchor;
 function surfaceDepth(center){
-    if(!mesh)return null;
+    if(stagingCapture||!mesh)return null;
     if(!pickBuffer){
         pickBuffer=gl.createFramebuffer();
         gl.bindFramebuffer(gl.FRAMEBUFFER,pickBuffer);
@@ -3472,7 +3476,7 @@ function moveKeys(now){
     keyFrame=requestAnimationFrame(moveKeys);
 }
 window.addEventListener('keydown',e=>{
-    if(pinEditor.open)return;
+    if(stagingCapture||pinEditor.open)return;
     if(e.key==='Escape'){
         if(!helpPanel.hidden){showHelp(false);helpButton.focus()}
         closeTools();heldKeys.clear();return;
@@ -3560,8 +3564,9 @@ for(const [id,key] of [['sun-bearing','sunAz'],['sun-alt','sunAlt']]){
     control.oninput=()=>{el(id+'-value').textContent=control.value+'°'};
     control.onchange=()=>{configureSun();syncCameraUrl()};
 }
-const captureDate=sunQuery.get('at');
-const canFollowSun=!data.staticDemo&&!captureDate&&!data.seedMode&&/^https?:$/.test(location.protocol)&&!location.pathname.includes('/snapshots/');
+let captureDate=sunQuery.get('at')||'';
+const liveViewer=!data.staticDemo&&!data.seedMode&&/^https?:$/.test(location.protocol)&&!location.pathname.includes('/snapshots/');
+let canFollowSun=liveViewer&&!captureDate;
 el('sun-follow-label').hidden=!canFollowSun;el('sun-follow').checked=canFollowSun&&sunQuery.get('sunSync')==='1';
 el('sun-follow').onchange=()=>{configureSun();syncCameraUrl()};
 el('shadow').onclick=()=>{shadows=!shadows;el('shadow').setAttribute('aria-pressed',shadows);requestDraw()};
@@ -3906,12 +3911,13 @@ function followPlayer(){
     target=next;interact();syncCameraUrl();
 }
 async function pollPlayers(){
-    if(playerPollBusy||document.hidden||!active?.tiles)return;
+    if(!canFollowSun||timelineBusy||playerPollBusy||document.hidden||!active?.tiles)return;
     playerPollBusy=true;
     try{
         const response=await fetch('players.json',{cache:'no-store'});
         if(!response.ok)throw Error('Player feed unavailable');
         const sample=await response.json(),panel=el('players-panel');
+        if(!canFollowSun||timelineBusy)return;
         if(sample.enabled===false){panel.hidden=true;return}
         panel.hidden=false;
         updatePlayers(sample);
@@ -3937,7 +3943,7 @@ function updatePlayers(sample){
 // Poll a small publication pointer. Immutable tile assets stay in the browser cache.
 let liveRevision=data.liveRevision,livePolling=false;
 async function checkLiveTiles(){
-    if(livePolling||!active?.tiles||document.hidden)return;
+    if(captureDate||timelineBusy||livePolling||!active?.tiles||document.hidden)return;
     livePolling=true;
     try{
         const res=await fetch('live-revision.json',{cache:'no-store'});
@@ -3945,6 +3951,7 @@ async function checkLiveTiles(){
         const {revision}=await res.json();
         if(!revision||revision===liveRevision||!/^live-[0-9a-f]{64}\.json\.gz$/.test(revision))return;
         const patch=JSON.parse(new TextDecoder().decode(await catalogBuffer(revision)));
+        if(captureDate||timelineBusy)return;
         // Validate partial patches against their own bins. Opening every
         // bin for a single edit retains the entire world index on phones.
         const bins=liveBins.get(active);
@@ -3992,13 +3999,143 @@ async function checkLiveTiles(){
     }catch(error){console.warn('Live district update will retry',error)}
     finally{livePolling=false}
 }
-let captureDates=[],playTimer;
-function gotoCapture(date,playing){
-    syncCameraUrl();
+let captureDates=[],playTimer,playing=false,timelineBusy=false,stagingCapture=false;
+function captureIndex(){
+    return captureDate?captureDates.indexOf(captureDate):captureDates.length;
+}
+function updateTimeline(){
+    const index=captureIndex(),panel=el('timeline');
+    panel.querySelector('summary').textContent=captureDate?'Timeline · '+captureDate.slice(0,10):'Timeline';
+    el('capture-date').value=captureDate;
+    el('capture-date').disabled=timelineBusy;
+    el('latest-capture').disabled=timelineBusy||!captureDate;
+    el('previous-capture').disabled=timelineBusy||index<=0;
+    el('next-capture').disabled=timelineBusy||index<0||!captureDate;
+    el('play-captures').disabled=timelineBusy&&!playing;
+    el('play-captures').textContent=playing?'Stop playback':'Play timeline';
     const url=new URL(location.href);
-    if(date)url.searchParams.set('at',date);else url.searchParams.delete('at');
+    if(captureDate)url.searchParams.set('at',captureDate);else url.searchParams.delete('at');
     if(playing)url.searchParams.set('play','1');else url.searchParams.delete('play');
-    location.assign(url);
+    if(url.href!==location.href)history.replaceState(history.state,'',url);
+}
+async function captureData(date){
+    if(date){
+        if(!/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/.test(date))throw Error('Invalid snapshot date');
+        const response=await fetch('timeline/'+date+'?packed=1');
+        if(!response.ok)throw Error('Snapshot unavailable: '+date);
+        return response.json();
+    }
+    // Latest is embedded in the viewer page. Read only its JSON, including
+    // when the visitor opened a historical deep link with no live index.
+    const response=await fetch(location.pathname,{cache:'no-store'});
+    if(!response.ok)throw Error('Latest map unavailable');
+    const page=await response.text(),tag='<script id="data" type="application/json">';
+    const start=page.indexOf(tag),end=page.indexOf('</'+'script>',start);
+    if(start<0||end<0)throw Error('Missing map index');
+    return JSON.parse(page.slice(start+tag.length,end));
+}
+function disposeTiles(tiles){
+    const bytes=tileBytes;
+    for(const part of tiles.values())releaseMesh(part);
+    tileBytes=bytes; // releaseMesh charges shared models to the current scene.
+}
+function setCaptureStaging(value){
+    stagingCapture=value;
+    canvas.inert=detailMenu.inert=placesPanel.inert=el('players-panel').inert=value;
+    for(const button of tools.querySelectorAll('button:not(#timeline button)'))button.inert=value;
+}
+class EmptyCapture extends Error {}
+async function swapCapture(next,autoplay){
+    prepareRegions(next);
+    next.images={length:next.catalogFiles.imageCount};
+    const sprites=c=>JSON.stringify([c.imageCount,c.rgba,c.sprites,c.pngPages]);
+    const texture=sprites(data.catalogFiles)===sprites(next.catalogFiles)?atlas:await textures(next);
+    // Region IDs and worker catalogs are local to each index. Keep the current
+    // resources for rollback, but never look them up with the new tile keys.
+    const old={data,active,target,mesh,tileMeshes,tileBytes,wantedKeys,wantedTiles,displayedTiles,loadedKey,activeStep};
+    setCaptureStaging(true);
+    clearTimeout(settleTimer);moving=false;heldKeys.clear();
+    cancelTileBuild();
+    data=next;active=data.scenes[0];
+    target=[target[0]+old.active.x-active.x,target[1],target[2]+old.active.z-active.z];
+    mesh=null;tileMeshes=new Map();tileBytes=0;
+    loadedKey=loadingKey='';coverageStep=0;
+    try{
+        if(!selectDistrictTiles(active,desiredStep(),0).length)throw new EmptyCapture();
+        await loadDistrictView(active);
+        if(autoplay&&!playing)throw new DOMException('Playback stopped','AbortError');
+    }catch(error){
+        cancelTileBuild();
+        disposeTiles(tileMeshes);
+        if(texture!==atlas)gl.deleteTexture(texture);
+        ({data,active,target,mesh,tileMeshes,tileBytes,wantedKeys,wantedTiles,displayedTiles,loadedKey,activeStep}=old);
+        throw error;
+    }finally{
+        setCaptureStaging(false);
+    }
+    disposeTiles(old.tileMeshes);
+    trimPixelViews(pixelBudget);
+    if(texture!==atlas)gl.deleteTexture(atlas);
+    atlas=texture;liveRevision=data.liveRevision;
+}
+let liveStarted=false;
+function startLive(){
+    if(liveStarted)return;
+    liveStarted=true;
+    if(!location.pathname.includes('/snapshots/'))initPlaces();
+    if(canFollowSun&&data.liveUpdates){
+        setInterval(checkLiveTiles,3000);
+        document.addEventListener('visibilitychange',checkLiveTiles);
+        el('player-follow').onchange=followPlayer;el('player-visible').onchange=requestDraw;
+        pollPlayers();setInterval(pollPlayers,2000);
+        document.addEventListener('visibilitychange',pollPlayers);
+    }
+}
+let followLatest=false;
+async function gotoCapture(date,autoplay=false){
+    if(timelineBusy)return;
+    clearTimeout(playTimer);
+    playing=autoplay;timelineBusy=true;
+    const status=el('timeline-status');
+    updateTimeline();
+    try{
+        for(;;){
+            status.textContent='Loading '+(date?date.slice(0,10):'Latest')+'…';
+            const next=await captureData(date);
+            if(autoplay&&!playing){status.textContent='';return}
+            try{
+                await swapCapture(next,autoplay);
+                break;
+            }catch(error){
+                if(!playing||!date||!(error instanceof EmptyCapture))throw error;
+                date=captureDates[captureDates.indexOf(date)+1]??'';
+            }
+        }
+        if(!captureDate)followLatest=el('sun-follow').checked;
+        captureDate=date;
+        canFollowSun=!date;
+        el('sun-follow-label').hidden=!!date;
+        el('sun-follow').checked=!date&&followLatest;
+        el('render-chunk').hidden=!!date||!active.predict;
+        placesPanel.hidden=el('map-pins').hidden=el('player-markers').hidden=!!date;
+        if(date){
+            placesPanel.open=false;el('players-panel').hidden=true;
+            el('player-follow').value='';
+        }else{
+            playing=false;startLive();
+        }
+        cursorLabel='';configureSun();syncCameraUrl();
+        status.textContent='';
+    }catch(error){
+        playing=false;
+        if(error.name==='AbortError'){status.textContent='';return}
+        status.textContent=error instanceof EmptyCapture?'No terrain here on this date.':'Capture unavailable. Try another date.';
+        console.warn('Timeline change failed',error);
+    }finally{
+        timelineBusy=false;updateTimeline();requestDraw();
+        if(!captureDate&&data.liveUpdates)pollPlayers();
+        advanceTimeline();
+    }
 }
 async function dimensionMenu(){
     const menu=el('dimension');
@@ -4018,33 +4155,31 @@ async function dimensionMenu(){
     }catch(e){/* A standalone export does not have a map directory. */}
 }
 async function setupTimeline(){
-    if(data.staticDemo||data.seedMode||!/^https?:$/.test(location.protocol)||location.pathname.includes('/snapshots/'))return;
+    if(!liveViewer)return;
     if(captureDate){
-        if(!/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/.test(captureDate))throw Error('Invalid snapshot date');
-        const response=await fetch('timeline/'+captureDate+'?packed=1');
-        if(!response.ok)throw Error('Snapshot unavailable: '+captureDate);
-        data=await response.json();el('render-chunk').hidden=true;
+        data=await captureData(captureDate);el('render-chunk').hidden=true;
     }
     try{
         const response=await fetch('timeline.json',{cache:'no-store'});if(!response.ok)return;
         captureDates=await response.json();if(!captureDates.length)return;
-        const menu=el('capture-date'),button=el('play-captures');
+        const menu=el('capture-date');
         for(const date of [...captureDates].reverse())menu.add(new Option(date.slice(0,10)+' '+date.slice(11,19).replaceAll('-',':')+' UTC',date));
-        menu.value=captureDate??'';menu.onchange=()=>gotoCapture(menu.value,false);
-        el('timeline').hidden=false;
-        el('timeline').querySelector('summary').textContent=captureDate?'Timeline · '+captureDate.slice(0,10):'Timeline';
-        const playing=sunQuery.get('play')==='1';
-        if(playing){button.textContent='Stop playback';el('timeline').open=true}
-        button.onclick=()=>{
-            if(playing){clearTimeout(playTimer);gotoCapture(captureDate,false)}
-            else gotoCapture(captureDates[0],true);
+        menu.onchange=()=>gotoCapture(menu.value);
+        el('latest-capture').onclick=()=>gotoCapture('');
+        el('previous-capture').onclick=()=>gotoCapture(captureDates[captureIndex()-1]);
+        el('next-capture').onclick=()=>gotoCapture(captureDates[captureIndex()+1]??'');
+        playing=!!captureDate&&sunQuery.get('play')==='1'&&captureIndex()>=0;
+        if(playing)el('timeline').open=true;
+        el('play-captures').onclick=()=>{
+            if(playing){
+                clearTimeout(playTimer);playing=false;updateTimeline();
+            }else gotoCapture(captureDates[captureDate?captureIndex()+1:0]??'',true);
         };
     }catch(error){console.warn('Timeline list unavailable',error)}
 }
 function advanceTimeline(){
-    if(!captureDate||sunQuery.get('play')!=='1'||!captureDates.includes(captureDate))return;
-    const next=captureDates[captureDates.indexOf(captureDate)+1];
-    playTimer=setTimeout(()=>gotoCapture(next??'',!!next),2500);
+    if(!playing)return;
+    playTimer=setTimeout(()=>gotoCapture(captureDates[captureIndex()+1]??'',true),2500);
 }
 async function init(){
     const timeline=setupTimeline();
@@ -4057,7 +4192,7 @@ async function init(){
     const prog=terrainProgram=program();uniforms=Object.fromEntries(['camera','sun','oldSun','shadowMix','shadowStrength','shadowPass','pickPass','shadows','atlasGrid','useTemplates','pointPixels','railPass'].map(n=>[n,gl.getUniformLocation(prog,n)]));
     gl.uniform1i(gl.getUniformLocation(prog,'atlas'),0);gl.uniform1i(gl.getUniformLocation(prog,'depth'),1);gl.uniform1i(gl.getUniformLocation(prog,'oldDepth'),2);gl.uniform1i(gl.getUniformLocation(prog,'templates'),3);
     if(data.regions){
-        prepareRegions();
+        prepareRegions(data);
         const sharedReady=loadSharedMeshes();
         // A blocked database must never prevent the map from opening.
         meshReady=Promise.race([Promise.all([new Promise(connectMeshes),sharedReady]),new Promise(ok=>setTimeout(ok,80))]);
@@ -4114,17 +4249,11 @@ async function init(){
         // Texture upload and meshing use independent resources. Drawing waits
         // for both an initialized atlas and an available mesh.
         const sceneReady=Promise.all([ready,opening]);
-        if(!captureDate&&data.liveUpdates&&canFollowSun){
-            setInterval(checkLiveTiles,3000);
-            document.addEventListener('visibilitychange',checkLiveTiles);
+        if(!captureDate)startLive();
+        await sceneReady;await timeline;
+        if(captureDates.length){
+            el('timeline').hidden=false;updateTimeline();advanceTimeline();
         }
-        if(!captureDate&&!location.pathname.includes('/snapshots/'))initPlaces();
-        if(!captureDate && canFollowSun && data.liveUpdates){
-            el('player-follow').onchange=followPlayer;el('player-visible').onchange=requestDraw;
-            pollPlayers();setInterval(pollPlayers,2000);
-            document.addEventListener('visibilitychange',pollPlayers);
-        }
-        await sceneReady;await timeline;advanceTimeline();
     }
     configureSun();
 }
