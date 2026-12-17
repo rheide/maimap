@@ -32,6 +32,14 @@ public class Upgrade {
         chunk.put("Sections",Arrays.asList(top,section));
         if(!"2".equals(source.decode(chunk).sections.get(5).blocks[0].prop("lower")))
             throw new AssertionError("Plant species lost at section boundary");
+        WorldSource.State actual=source.decode(chunk).sections.get(5).blocks[0];
+        int code=source.states.entrySet().stream().filter(e->e.getValue()==actual)
+            .findFirst().orElseThrow(AssertionError::new).getKey();
+        WorldSource.Legacy receiver=new WorldSource.Legacy(save,root);
+        if(code>=0||!receiver.predictedState(code).key.equals(actual.key)||
+            !receiver.predictedState(16).key.equals(stone.key))throw new AssertionError("Prediction state lost");
+        try{receiver.predictedState(Integer.MIN_VALUE);throw new AssertionError("Bad palette code");}
+        catch(IOException expected){}
         try(Models models=new Models(Paths.get("."),"",source.version);
             Storage store=new Storage(site,models,settings)){
             Tile tile=new Tile(0,0,128,128);

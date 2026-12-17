@@ -113,8 +113,7 @@ final class Predictions {
                 Tile t=new Tile(x,z,w,d);int[] palette=new int[n];
                 for(int i=0;i<n;i++){
                     int code=in.readInt();
-                    if(!world.ids.containsKey(code>>4))throw new IOException("Unknown predicted block");
-                    palette[i]=models.resolve(world.resolve(code)).id;
+                    palette[i]=models.resolve(world.predictedState(code)).id;
                 }
                 int spans=in.readInt();
                 if(spans<0||spans>64)throw new IOException("Bad span count");

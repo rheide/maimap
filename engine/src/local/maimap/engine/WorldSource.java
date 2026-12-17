@@ -97,7 +97,27 @@ abstract class WorldSource {
             ids.forEach((id,name)->{if(name.equals("minecraft:double_plant"))doublePlantId=id;});
         }
         private int doublePlantId=-1;
-        private final Map<Integer,State> upperPlants=new ConcurrentHashMap<>();
+        // Negative palette codes cannot collide with packed Forge block IDs.
+        // Keep actual states in the same reverse lookup used by prediction export.
+        private State upperPlant(int meta,int species){
+            int code=~(meta*16+species);
+            return states.computeIfAbsent(code,k->{
+                State upper=resolve(doublePlantId*16+meta);
+                SortedMap<String,String> props=new TreeMap<>(upper.props);
+                props.put("lower",Integer.toString(species));
+                return state(upper.name,props);
+            });
+        }
+        State predictedState(int code)throws IOException{
+            if(code>=0){
+                State raw=resolve(code);
+                if(raw!=null)return raw;
+            }else{
+                int meta=(~code)>>>4,species=(~code)&15;
+                if(doublePlantId>=0&&meta>=8&&meta<=15&&species<6)return upperPlant(meta,species);
+            }
+            throw new IOException("Unknown predicted block state "+code);
+        }
         State resolve(int code){
             // BlockStateContainer.get returns air for an unregistered state.
             // Preserve registered names even when map assets are unavailable.
@@ -158,11 +178,7 @@ abstract class WorldSource {
                 if(base==null||!base.name.equals(upper.name))continue;
                 int species=Integer.parseInt(base.prop("meta"));
                 if(species>=6)continue;
-                s.blocks[pos&4095]=upperPlants.computeIfAbsent(Integer.parseInt(upper.prop("meta"))*16+species,k->{
-                    SortedMap<String,String> props=new TreeMap<>(upper.props);
-                    props.put("lower",base.prop("meta"));
-                    return state(upper.name,props);
-                });
+                s.blocks[pos&4095]=upperPlant(Integer.parseInt(upper.prop("meta")),species);
             }
             return c;
         }

@@ -292,6 +292,7 @@ final class Models implements Closeable {
         }
         for(int i=0;i<6;i++)if(faces[i]<0)faces[i]=fallback;
         JsonObject row=obj("name",s.name,"stateKey",s.key,"kind",kind,"faces",faces,"meta",s.prop("meta").isEmpty()?0:Integer.parseInt(s.prop("meta")));
+        if(legacy&&s.props.containsKey("lower"))row.addProperty("derivedKey",s.key);
         if(!source.equals("model"))row.addProperty("source",source);
         if(kind.equals("native"))row.add("quads",quads);
         if(legacy&&kind.equals("native")&&(s.name.equals("minecraft:tallgrass")&&!s.prop("meta").equals("0")||

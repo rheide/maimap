@@ -75,7 +75,7 @@ final class ArchiveCatalog {
                     m.materialIds.put(r.get("digest").getAsString(),i);
                     surfaces.put(i,summary(r));
                 }else if(!kind.equals("captured")&&!kind.equals("rail")){
-                    known.putIfAbsent(name+"#"+str(r,"meta","0"),new Models.Material(i,kind));
+                    known.putIfAbsent(str(r,"derivedKey",name+"#"+str(r,"meta","0")),new Models.Material(i,kind));
                     surfaces.put(i,summary(r));
                 }
             }
@@ -111,7 +111,7 @@ final class ArchiveCatalog {
             String kind=str(r,"kind","cube"),source=str(r,"source","");
             boolean registry=source.equals("forge-registry"),capture=kind.equals("captured");
             JsonObject row=registry||(!capture&&!kind.equals("rail"))?summary(r):obj();
-            for(String key:new String[]{"name","kind","meta","source","solid"})
+            for(String key:new String[]{"name","kind","meta","source","solid","derivedKey"})
                 if(r.has(key))row.add(key,r.get(key));
             if(capture&&!registry&&singleQuad(r)!=null)row.add("variants",r.get("variants"));
             if(registry||(capture&&source.equals("forge")))row.addProperty("digest",hex(hash(bytes(JSON.toJson(r)))));
@@ -168,6 +168,7 @@ final class ArchiveCatalog {
         return world instanceof WorldSource.Legacy?((WorldSource.Legacy)world).registryNames.getOrDefault(s,s.name):s.name;
     }
     Models.Material find(WorldSource.State s){
+        if(world instanceof WorldSource.Legacy&&s.props.containsKey("lower"))return known.get(s.key);
         return known.get(name(s)+"#"+s.props.getOrDefault("meta","0"));
     }
     String name(int i){return i<names.size()?names.get(i):models.rows.get(i).get("name").getAsString();}
