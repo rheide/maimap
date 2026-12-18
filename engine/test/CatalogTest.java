@@ -7,6 +7,18 @@ import com.google.gson.*;
 import static local.maimap.engine.IO.*;
 
 public final class CatalogTest {
+    static void numericSharing()throws Exception{
+        String json="[[0,0,0.0,-0,1e-12,1.2345678901234567,9007199254740993,true,null,\"0\",{\"v\":[0,1]}],[8]]";
+        byte[] raw=bytes(json);
+        ByteBuffer buf=buffer(raw.length+4);
+        buf.putInt(raw.length).put(raw).rewind();
+        JsonArray rows=StaticCatalog.header(buf,0,2,null,false);
+        JsonArray values=rows.get(0).getAsJsonArray();
+        if(!JSON.toJson(rows).equals(JSON.toJson(JsonParser.parseString(json)))||
+           values.get(0)!=values.get(1)||values.get(0)==values.get(2)||
+           values.get(0)!=values.get(10).getAsJsonObject().getAsJsonArray("v").get(0))
+            throw new AssertionError("Numeric sharing changed model metadata");
+    }
     static void startupIndex()throws Exception{
         Path dir=Files.createTempDirectory(Paths.get("."),"maimap-index"),file=dir.resolveSibling(dir.getFileName()+"-cache.mv");
         try{
@@ -37,6 +49,7 @@ public final class CatalogTest {
         }finally{Files.deleteIfExists(file);Files.delete(dir);}
     }
     public static void main(String[] args)throws Exception{
+        numericSharing();
         startupIndex();
         Tile tile=new Tile(0,0,32,16);
         for(int z=0;z<16;z++)for(int x=0;x<32;x++){

@@ -35,7 +35,36 @@ final class StaticCatalog {
     JsonArray header(ByteBuffer b,int page,Set<Integer> selected,boolean refs)throws IOException{
         return header(b,page,pageSize,selected,refs);
     }
+    // Repeated vertices, UVs and colors can otherwise retain millions of
+    // identical Gson numbers. Share immutable scalars only, keyed by their
+    // original numeric spelling so no coordinates are rounded or retyped.
+    private static JsonElement compact(com.google.gson.stream.JsonReader r,Map<String,JsonPrimitive> numbers,int depth)throws IOException{
+        if(depth>128)throw new IOException("Deep model metadata");
+        switch(r.peek()){
+            case BEGIN_ARRAY:
+                JsonArray a=new JsonArray(3);
+                r.beginArray();
+                while(r.hasNext())a.add(compact(r,numbers,depth+1));
+                r.endArray();
+                return a;
+            case BEGIN_OBJECT:
+                JsonObject o=new JsonObject();
+                r.beginObject();
+                while(r.hasNext())o.add(r.nextName(),compact(r,numbers,depth+1));
+                r.endObject();
+                return o;
+            case NUMBER:
+                JsonPrimitive number=JsonParser.parseReader(r).getAsJsonPrimitive();
+                String key=number.getAsString();
+                JsonPrimitive existing=numbers.get(key);
+                if(existing!=null)return existing;
+                if(numbers.size()<16384)numbers.put(key,number);
+                return number;
+            default:return JsonParser.parseReader(r);
+        }
+    }
     static JsonArray header(ByteBuffer b,int page,int pageSize,Set<Integer> selected,boolean refs)throws IOException{
+        Map<String,JsonPrimitive> numbers=new HashMap<>();
         int n=b.getInt();
         if(n<0||n>b.remaining())throw new IOException("Invalid model header");
         InputStream in=new ByteArrayInputStream(b.array(),b.arrayOffset()+b.position(),n);
@@ -52,7 +81,7 @@ final class StaticCatalog {
                         else r.skipValue();
                     }
                     r.endObject();rows.add(row);
-                }else if(selected==null||selected.contains(page*pageSize+rows.size()))rows.add(JsonParser.parseReader(r));
+                }else if(selected==null||selected.contains(page*pageSize+rows.size()))rows.add(compact(r,numbers,0));
                 else{r.skipValue();rows.add(JsonNull.INSTANCE);}
             }
             r.endArray();

@@ -4,6 +4,7 @@
 
 - Add optional, read-only WebSocket streaming for cached full-detail meshes on the existing map ports. It uses the JDK and falls back to HTTP on disconnect.
 - Start uncached builds earlier, reduce full-detail HTTP batch size and prefetch nearby geometry during rapid zooms. No changes to the storage format or Forge client capture protocol.
+- Share repeated coordinate values while decoding model pages to keep complex tiles within the geometry worker heap.
 
 ## 1.2.2
 
