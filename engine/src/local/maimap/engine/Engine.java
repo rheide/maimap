@@ -22,6 +22,7 @@ public final class Engine {
     final Places places;
     Structures structures;
     final JournalRotation rotation=new JournalRotation();
+    final LiveEdits edits=new LiveEdits();
     final AreaRender areas=new AreaRender();
     final CountDownLatch stop;
     Dimensions dimensions;
@@ -166,6 +167,10 @@ public final class Engine {
             x=db.settings.get("x").getAsInt();z=db.settings.get("z").getAsInt();
             size=db.settings.get("size").getAsInt();cols=(size+127)/128;
             nearby.index();
+            edits.covered=(a,b)->{
+                Integer id=nearby.id((a-x)>>7,(b-z)>>7,false);
+                return id!=null&&LiveEdits.inside(store.tiles.get(id),a,b);
+            };
             if(drain){
                 db.settings.addProperty("built",true);
                 while(stop.getCount()!=0&&predictions.consume()){}
@@ -193,7 +198,7 @@ public final class Engine {
             db.settings.addProperty("rendererV2",true);
             publish();
             ready();
-            while(!stop.await(areas.pending()?100:2000,TimeUnit.MILLISECONDS)){
+            while(!edits.waitForWork(this,surface,System.currentTimeMillis()+(areas.pending()?100:2000))){
                 areas.batch(this,null);
                 if(predictions!=null)predictions.consume();
                 try{
@@ -236,6 +241,7 @@ public final class Engine {
         Path journal=bridge.resolve("updates.tsv");
         if(!Files.isRegularFile(journal))return;
         Set<Integer> dirty=new LinkedHashSet<>();
+        Map<Long,Long> confirmed=new HashMap<>();
         String source=JournalRotation.identity(journal),previous=str(store.settings,"journalSource",null);
         long offset=store.settings.has("cursor")?store.settings.get("cursor").getAsLong():0,end;
         long start=JournalRotation.resume(previous,source,offset,Files.size(journal));
@@ -258,7 +264,9 @@ public final class Engine {
                     nearby.dirty(a,b,extra);
                     int extent=cols*128;
                     if(!extra.isEmpty()||a<extent+h&&a+16+h>0&&b<extent+h&&b+16+h>0){
-                        if(now-stamp<1500||Anvil.timestamp(save,cx,cz)<stamp&&now-stamp<30000)break;
+                        long saved=Anvil.timestamp(save,cx,cz);
+                        if(now-stamp<250||saved<stamp&&now-stamp<30000)break;
+                        if(stamp>0&&saved>=stamp)confirmed.merge(ArchiveUpdates.key(cx,cz),stamp,Math::max);
                         if(stamp==0&&surface.samples!=null)surface.samples.invalidate(cx,cz);
                         dirty.addAll(extra);
                         for(int j=Math.max(0,b-h)>>7;j<=Math.min(cols-1,(b+15+h)>>7);j++)
@@ -281,6 +289,7 @@ public final class Engine {
             store.db.put("map_state","1",bytes(JSON.toJson(store.settings)));
             store.db.commit();
         }
+        edits.confirmed(confirmed);
     }
     void publish()throws Exception{
         JsonObject files=store.catalog();
@@ -324,6 +333,7 @@ public final class Engine {
         MapStore.publish(store.db,data);
         store.db.commit();
         publication=data;
+        web.changes.committed();
         web.geometry.changed();
         if(history.enabled)history.timeline.publish(data,store.tiles.values());
         System.out.println("[MaiMap] Published "+store.tiles.size()+" tiles in "+site);
@@ -387,7 +397,8 @@ public final class Engine {
             try(BufferedReader input=new BufferedReader(new InputStreamReader(System.in,java.nio.charset.StandardCharsets.US_ASCII))){
                 String line;
                 while((line=input.readLine())!=null){
-                    if(line.startsWith("mark ")||line.startsWith("unmark ")||line.startsWith("category "))engine.places.request(line);
+                    if(line.startsWith("edit "))engine.edits.offer(line.substring(5));
+                    else if(line.startsWith("mark ")||line.startsWith("unmark ")||line.startsWith("category "))engine.places.request(line);
                     else engine.areas.request(line);
                 }
             }

@@ -91,8 +91,13 @@ final class ArchiveUpdates implements AutoCloseable {
         if(app.stop.getCount()==0)return;
         MapStore.publish(db,data);db.commit();
         publish();
+        app.edits.covered=(x,z)->{
+            for(JsonObject t:bins.getOrDefault(key(x>>7,z>>7),Collections.emptyList()))
+                if(LiveEdits.inside(t,x,z))return true;
+            return false;
+        };
         app.ready();
-        while(!app.stop.await(app.areas.pending()?100:2000,TimeUnit.MILLISECONDS)){
+        while(!app.edits.waitForWork(app,surface,System.currentTimeMillis()+(app.areas.pending()?100:2000))){
             app.areas.batch(app,this);
             if(app.live){poll();expandNearby();}
             if(app.predictions!=null)consume();
@@ -250,7 +255,7 @@ final class ArchiveUpdates implements AutoCloseable {
         return changed;
     }
     void publish()throws IOException{
-        app.publication=data;app.archive=db;
+        app.publication=data;app.archive=db;app.web.changes.committed();
         if(app.history.enabled)app.history.timeline.publish(data,tiles.values());
     }
     // Replay from the beginning when the journal has rotated or shrunk.
@@ -264,7 +269,7 @@ final class ArchiveUpdates implements AutoCloseable {
         if(!Files.isRegularFile(journal))return;
         seek();
         if(app.rotation.retire(journal,identity,cursor))return;
-        Map<Long,Long> pending=new LinkedHashMap<>();
+        Map<Long,Long> pending=new LinkedHashMap<>(),confirmed=new HashMap<>();
         long end=cursor,now=System.currentTimeMillis();
         try(RandomAccessFile f=new RandomAccessFile(journal.toFile(),"r")){
             f.seek(cursor);
@@ -275,9 +280,10 @@ final class ArchiveUpdates implements AutoCloseable {
                 if(fields.length>=4&&fields[1].equals("0"))try{
                     long stamp=Long.parseLong(fields[0]);
                     int x=Integer.parseInt(fields[2]),z=Integer.parseInt(fields[3]);
-                    if(now-stamp<1200)break;
+                    if(now-stamp<250)break;
                     long saved=Anvil.timestamp(world.path,x,z);
                     if(saved<stamp&&now-stamp<20000)break;
+                    if(stamp>0&&saved>=stamp)confirmed.merge(key(x,z),stamp,Math::max);
                     if(saved>0)pending.merge(key(x,z),stamp,Math::min);
                 }catch(NumberFormatException ignored){}
                 end=next;
@@ -329,7 +335,7 @@ final class ArchiveUpdates implements AutoCloseable {
         }
         if(!changed.isEmpty())revision(changed);
         db.put("map_journal","1",MvFormat.pack(bytes(identity),bytes(Long.toString(end))));
-        db.commit();cursor=end;
+        db.commit();cursor=end;app.edits.confirmed(confirmed);
         if(!changed.isEmpty()){
             publish();
             System.out.println("[MaiMap] Published "+changed.size()+" changed tiles "+data.get("liveRevision"));
@@ -347,6 +353,7 @@ final class ArchiveUpdates implements AutoCloseable {
         if(scene.has("wide"))patch.add("wide",scene.get("wide"));
         byte[] body=bytes(JSON.toJson(patch));
         String revision="live-"+hex(hash(body))+".json.gz";
+        app.web.changes.stage(str(data,"liveRevision",""),revision,changed,tiles,patch);
         Published.revision(db,revision,gzip(body));
         for(String key:changed)MapStore.metadata(db,ids.get(key),tiles.get(key));
         data.addProperty("liveRevision",revision);

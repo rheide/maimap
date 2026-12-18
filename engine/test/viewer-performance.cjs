@@ -288,3 +288,23 @@ console.log('Projected surface and model appearance cache separation passed');
     assert.equal(detailMenu.value,'0');
     console.log('Wide desktop refinement, mobile budget and map-specific detail controls passed');
 }
+
+// Cut a block out of each orientation of a merged face without dropping
+// untouched rectangles. Newly exposed and placed faces use global IDs.
+{
+    const patch=extract('previewRows');
+    for(let f=0;f<6;f++){
+        const face=[-40,55,312,f,4,3,9,7],u=f<2?2:0,v=f===2||f===3?2:1;
+        const changed=[0,55,0,-1,0,0];changed[u]+=2;changed[v]++;
+        const parts=patch([face],[changed],-40,312);
+        assert.equal(parts.reduce((n,r)=>n+r[4]*r[5],0),11);
+        for(const r of parts){
+            assert.deepEqual(r.slice(6),[9,7]);
+            assert(!(r[u]<=face[u]+2&&r[u]+r[4]>face[u]+2&&r[v]<=face[v]+1&&r[v]+r[5]>face[v]+1));
+        }
+    }
+    const model=patch([[10,32,-40,6,1,1,10,0]],[[0,32,0,99,64,7]],10,-40);
+    assert.deepEqual(model,[[10,32,-40,6,1,1,99,7]]);
+    assert.equal(patch(model,[[0,32,0,1,63,0]],10,-40).length,6);
+    console.log('Preview placement, removal, neighbor masks and merged rectangle cuts passed');
+}

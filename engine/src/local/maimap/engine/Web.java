@@ -29,6 +29,7 @@ final class Web implements AutoCloseable {
         }
         return new LiveIndex.Batch(new Path[files.length],files,ends);
     }
+    final LiveFeed changes=new LiveFeed();
     final Properties config;
     final LiveIndex liveIndex;
     final MeshCache meshCache;
@@ -267,6 +268,12 @@ final class Web implements AutoCloseable {
                 batch=geometryBatch(route.substring(15));
                 if(batch==null)code=404;
                 else type="application/octet-stream";
+            }
+            else if(route.equals("live-changes.json")){
+                body=changes.response(MapStore.read(site,"revision"),req.getRequestURI().getRawQuery());
+                if(body.length>1024&&String.valueOf(req.getRequestHeaders().getFirst("Accept-Encoding")).contains("gzip")){
+                    body=gzip(body);headers.set("Content-Encoding","gzip");
+                }
             }
             else if(route.equals("live-revision.json")){body=MapStore.read(site,"revision");if(body==null)code=404;}
             else if(route.startsWith("batch/")||route.matches("(?:directory|region)-[a-f0-9]{64}[.]json[.]gz")){

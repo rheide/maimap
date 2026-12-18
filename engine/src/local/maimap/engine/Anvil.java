@@ -15,14 +15,27 @@ final class Anvil {
         @SuppressWarnings("unchecked") <T> List<T> list(String k){return (List<T>)getOrDefault(k,Collections.emptyList());}
     }
     private final DataInputStream in;
+    // One conservative decoding allowance across all chunks in a preview.
+    // Charge array lengths before allocation, plus tags, list slots and strings.
+    static final class PreviewBudget {int remaining=4*1024*1024;}
+    private boolean preview;
     private int count;
+    private String string()throws IOException{
+        String value=in.readUTF();
+        if(preview&&(count+=48+3*value.length())>LIMIT)throw new IOException("Preview NBT budget");
+        return value;
+    }
     private Anvil(InputStream src){in=new DataInputStream(new BufferedInputStream(src));}
-    static Tag read(InputStream input)throws IOException{
+    static Tag read(InputStream input)throws IOException{return read(input,null);}
+    static Tag read(InputStream input,PreviewBudget budget)throws IOException{
         try(InputStream src=input){
             Anvil n=new Anvil(src);
+            if(budget!=null){n.preview=true;n.count=LIMIT-budget.remaining;}
             if(n.in.readUnsignedByte()!=10)throw new IOException("Expected compound NBT");
-            n.in.readUTF();
-            return (Tag)n.value(10,0);
+            n.string();
+            Tag tag=(Tag)n.value(10,0);
+            if(budget!=null)budget.remaining=LIMIT-n.count;
+            return tag;
         }
     }
     int length(int bytes)throws IOException{
@@ -41,7 +54,7 @@ final class Anvil {
             case 5:return in.readFloat();
             case 6:return in.readDouble();
             case 7:byte[] b=new byte[length(1)];in.readFully(b);return b;
-            case 8:return in.readUTF();
+            case 8:return string();
             case 9:{
                 int element=in.readUnsignedByte(),n=length(8);
                 List<Object> list=new ArrayList<>();
@@ -50,7 +63,7 @@ final class Anvil {
             }
             case 10:{
                 Tag result=new Tag();int t;
-                while((t=in.readUnsignedByte())!=0)result.put(in.readUTF(),value(t,depth+1));
+                while((t=in.readUnsignedByte())!=0)result.put(string(),value(t,depth+1));
                 return result;
             }
             case 11:int[] ints=new int[length(4)];for(int i=0;i<ints.length;i++)ints[i]=in.readInt();return ints;
@@ -98,7 +111,8 @@ final class Anvil {
             return Math.min((f.readInt()&0xffffffffL)*1000+999,Files.getLastModifiedTime(path).toMillis());
         }
     }
-    static Tag chunk(Path save,int x,int z)throws IOException{
+    static Tag chunk(Path save,int x,int z)throws IOException{return chunk(save,x,z,null);}
+    static Tag chunk(Path save,int x,int z,PreviewBudget budget)throws IOException{
         Path path=region(save,x,z);
         if(!Files.isRegularFile(path))return null;
         try(RandomAccessFile f=new RandomAccessFile(path.toFile(),"r")){
@@ -113,9 +127,9 @@ final class Anvil {
             else{byte[] bytes=new byte[length];f.readFully(bytes);raw=new ByteArrayInputStream(bytes);}
             try(InputStream stream=raw){
                 switch(type&127){
-                    case 1:return read(new GZIPInputStream(stream));
-                    case 2:return read(new InflaterInputStream(stream));
-                    case 3:return read(stream);
+                    case 1:return read(new GZIPInputStream(stream),budget);
+                    case 2:return read(new InflaterInputStream(stream),budget);
+                    case 3:return read(stream,budget);
                     default:throw new IOException("Unsupported region compression "+type+" in "+path);
                 }
             }

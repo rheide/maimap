@@ -526,6 +526,7 @@ function openTileStream(){
         let ws;
         try{ws=new WebSocket(address,'maimap.v1')}catch{retry=Infinity;return}
         socket=ws;ws.binaryType='arraybuffer';
+        ws.onopen=()=>{if(ws===socket&&data.liveUpdates)ws.send(Uint8Array.of(5))};
         ws.onerror=()=>fail(ws);
         ws.onclose=()=>{
             if(ws!==socket)return;
@@ -536,6 +537,7 @@ function openTileStream(){
             if(ws!==socket)return;
             if(frame.byteLength<8||frame.byteLength>61448)return fail(ws);
             const view=new DataView(frame),job=jobs.get(view.getUint32(0)),size=view.getUint32(4);
+            if(frame.byteLength===8&&!view.getUint32(0)&&!size){scheduleLiveCheck();return}
             ws.send(ack);
             stats.bytes+=frame.byteLength;
             if(!job)return; // A cancelled frame can still be in flight.
@@ -1909,6 +1911,46 @@ function drawOverview(part,transparent,picking=false){
     gl.uniform1i(uniforms.useTemplates,0);gl.activeTexture(gl.TEXTURE0);
 }
 
+// A merged face may span many edited blocks. Split just the affected
+// rectangles, keeping the original coordinates, material and orientation.
+function previewRows(rows,edits,dx,dz){
+    const cells=new Set(),planes=[new Set(),new Set(),new Set()];
+    const key=(x,y,z)=>x+128*z+16384*y;
+    for(const [x,y,z] of edits){
+        cells.add(key(x,y,z));planes[0].add(x);planes[1].add(y);planes[2].add(z);
+    }
+    const out=[];
+    for(const r of rows){
+        const x=r[0]-dx,y=r[1],z=r[2]-dz,f=r[3];
+        if(f===6||r[4]===1&&r[5]===1){
+            if(!cells.has(key(x,y,z)))out.push(r);
+            continue;
+        }
+        const normal=f>>1,u=f<2?2:0,v=normal===1?2:1;
+        if(!planes[normal].has(normal===0?x:normal===1?y:z)){out.push(r);continue}
+        const base=key(x,y,z),du=u===2?128:1,dv=v===1?16384:128;
+        let start=0;
+        function emit(i,j,w,h){
+            if(!w||!h)return;
+            const part=r.slice();
+            part[u]+=i;part[v]+=j;part[4]=w;part[5]=h;
+            out.push(part);
+        }
+        for(let j=0;j<r[5];j++){
+            let from=0;
+            for(let i=0;i<r[4];i++){
+                if(!cells.has(base+i*du+j*dv))continue;
+                if(!from)emit(0,start,r[4],j-start);
+                emit(from,j,i-from,1);from=i+1;
+            }
+            if(from){emit(from,j,r[4]-from,1);start=j+1}
+        }
+        if(!start)out.push(r);else emit(0,start,r[4],r[5]-start);
+    }
+    for(const [x,y,z,m,faces,aux] of edits)for(let f=0;f<=6;f++)
+        if(faces&(1<<f))out.push([dx+x,y,dz+z,f,1,1,m,aux]);
+    return out;
+}
 function districtWorker(){
     let catalog;
     const pages=new Map();
@@ -2638,6 +2680,7 @@ function districtWorker(){
                 const ids=new Set(placements.map(r=>r[6]));
                 rows=rows.filter(r=>!ids.has(r[6]));
             }
+            if(job.edits)rows=previewRows(rows,job.edits,dx+(tile.section?.[0]??0),dz+(tile.section?.[1]??0));
             if(step<=1)rows=resolveSprites(rows,tile);
             if(step===-1){
                 await loadMaterials(rows);
@@ -3030,7 +3073,7 @@ function hintGeometry(tiles,step,autoGrid){
 // Hash missing tiles in selection order. Issue each batch on first use.
 function planMeshes(tiles,step,autoGrid,catalog){
     if(!meshDB||coverageStep||step<1||step>4)return;
-    const pending=tiles.filter(t=>!tileMeshes.has(t.key)&&!t.tile.wide);
+    const pending=tiles.filter(t=>!t.edits&&!tileMeshes.has(t.key)&&!t.tile.wide);
     // Find expensive cold tiles early. Let one lane fetch their region and
     // model dependencies while the others decode the center of the view.
     if(step===1&&!data.staticDemo&&sharedMeshes.size){
@@ -3212,10 +3255,23 @@ function selectDistrictTiles(scene,step,margin=compactMobile?0:Math.max(24,pixel
     const candidates=scene.wide?.[step]??(radius>scene.size?allTiles(scene):tilesNear(scene,focus[0]+scene.x,focus[2]+scene.z,radius,radius));
     let visible=candidates.filter(t=>inView(tileBounds(t,scene),projection));
     if(compactMobile&&step===1)visible=visible.flatMap(detailSections).filter(t=>inView(tileBounds(t,scene),projection));
-    return visible.map(tile=>({
+    const selection=visible.map(tile=>({
         tile,step,key:tile.x+','+tile.z+':'+step+':'+(tile.regionId??tile.files[Math.abs(step)])+(step>1&&!Number(el('detail').value)?':grid':'')+(tile.liveVersion??'')+(step>1?tile.neighborKey??'':''),scene
     })).sort((a,b)=>Math.hypot(a.tile.x+a.tile.width/2-scene.x-focus[0],a.tile.z+a.tile.depth/2-scene.z-focus[2])-
                      Math.hypot(b.tile.x+b.tile.width/2-scene.x-focus[0],b.tile.z+b.tile.depth/2-scene.z-focus[2]));
+    if(step<=1&&!captureDate&&!timelineBusy&&previewCells.length){
+        for(const item of selection){
+            const {x,z,width,depth}=item.tile;
+            const edits=[];
+            for(const [a,y,b,m,f,v] of previewCells)
+                if(a>=x&&a<x+width&&b>=z&&b<z+depth)edits.push([a-x,y,b-z,m,f,v]);
+            if(edits.length){
+                item.edits=edits;
+                item.key+=':preview:'+JSON.stringify(edits);
+            }
+        }
+    }
+    return selection;
 }
 function tileBounds(t,scene){
     const pad=t.section?10:2;
@@ -3254,6 +3310,10 @@ function showDistrictTiles(){
     displayedTiles=new Set(mesh.parts.map(p=>p.tile));
     const stamp=performance.now();
     for(const part of mesh.parts){part.lastUsed=stamp;available.add(part.key)}
+    // Never retain superseded provisional GPU buffers in the navigation cache.
+    for(const part of previous)if(part.preview&&!available.has(part.key)&&tileMeshes.get(part.key)===part){
+        releaseMesh(part);tileMeshes.delete(part.key);tileBytes-=part.bytes;
+    }
     if(tileMeshes.size>mesh.parts.length&&(compactMobile||tileBytes>192*1024*1024)){
         for(const item of [...tileMeshes.values()].sort((a,b)=>a.lastUsed-b.lastUsed)){
             if(available.has(item.key))continue;
@@ -3312,7 +3372,7 @@ async function loadDistrictTiles(scene,step){
     // A fully cached view needs no meshing workers or model catalog copies.
     function startWorkers(){
         if(districtWorkers.length)return;
-        const code=[originalMember,packReader,catalogBuffer,decode,appearance,packMesh,packOverview,stitch,districtWorker].map(f=>f.toString()).join('\n')+'\nlet readPack;districtWorker();';
+        const code=[originalMember,packReader,catalogBuffer,decode,appearance,packMesh,packOverview,stitch,previewRows,districtWorker].map(f=>f.toString()).join('\n')+'\nlet readPack;districtWorker();';
         const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
         for(let i=0;i<count;i++){
             const worker=new Worker(url);
@@ -3365,7 +3425,7 @@ async function loadDistrictTiles(scene,step){
                 if(next.plan&&sharedMeshes.size){
                     await next.plan();
                     identifier=next.identifier;
-                }else if(!tile.wide){
+                }else if(!tile.wide&&!next.edits){
                     identifier=await meshKey(scene,[tile,...adjacent],step,autoGrid,task.catalog).catch(()=>null);
                 }
                 if(obsolete())continue;
@@ -3400,7 +3460,7 @@ async function loadDistrictTiles(scene,step){
                         task.pending.set(worker,resolve);
                         worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
                         worker.onerror=e=>reject(Error(e.message));
-                        worker.postMessage({tile:inputs[0],dx:tile.x-scene.x-(tile.section?.[0]??0),dz:tile.z-scene.z-(tile.section?.[1]??0),step,neighbors,autoGrid});
+                        worker.postMessage({tile:inputs[0],edits:next.edits,dx:tile.x-scene.x-(tile.section?.[0]??0),dz:tile.z-scene.z-(tile.section?.[1]??0),step,neighbors,autoGrid});
                     });
                 }
                 if(obsolete())continue;
@@ -3410,8 +3470,9 @@ async function loadDistrictTiles(scene,step){
                 if(obsolete()){releaseMesh(part);continue}
                 part.rails=uploadRails(pack.rails??[]);
                 if(fresh&&identifier)rememberMesh(identifier,pack);
-                Object.assign(part,{tile,key,bytes:bytes-(part.shared??0)+part.rails.reduce((n,g)=>n+48*g.count,0),bounds:tileBounds(tile,scene)});
+                Object.assign(part,{tile,key,preview:!!next.edits,bytes:bytes-(part.shared??0)+part.rails.reduce((n,g)=>n+48*g.count,0),bounds:tileBounds(tile,scene)});
                 tileMeshes.set(key,part);tileBytes+=part.bytes;
+                if(next.edits)showDistrictTiles();
                 if(!mesh?.parts?.length||performance.now()-lastTilePaint>=paintInterval())showDistrictTiles();
             }finally{task.pending.delete(worker);inFlight.delete(key)}
         }
@@ -4242,17 +4303,36 @@ function updatePlayers(sample){
     positionPlayers(matrix(az,pitch,target,sy*canvas.clientWidth/canvas.clientHeight,sy,Math.max(600,active.size*1.5)));
 }
 // Poll a small publication pointer. Immutable tile assets stay in the browser cache.
-let liveRevision=data.liveRevision,livePolling=false;
+let liveRevision=data.liveRevision,livePolling=false,liveAgain=false,liveTimer;
+let previewCells=[],previewSignature='[]',previewExpiry;
+function scheduleLiveCheck(){
+    if(!liveTimer)liveTimer=setTimeout(()=>{liveTimer=null;checkLiveTiles()},45);
+}
+function setPreview(cells){
+    clearTimeout(previewExpiry);
+    if(cells.length)previewExpiry=setTimeout(()=>{
+        if(setPreview([])&&!captureDate&&!timelineBusy&&active?.tiles)loadDistrictView(active).catch(fail);
+    },10000);
+    const signature=JSON.stringify(cells);
+    if(signature===previewSignature)return false;
+    previewCells=cells;previewSignature=signature;
+    return desiredStep()<=1;
+}
 async function checkLiveTiles(){
-    if(captureDate||timelineBusy||livePolling||!active?.tiles||document.hidden)return;
+    if(captureDate||timelineBusy||!active?.tiles||document.hidden)return;
+    if(livePolling){liveAgain=true;return}
+    const opening=active;
     livePolling=true;
     try{
-        const res=await fetch('live-revision.json',{cache:'no-store'});
+        const res=await fetch('live-changes.json?since='+(liveRevision??''),{cache:'no-store'});
         if(!res.ok)return;
-        const {revision}=await res.json();
+        const {revision,patch:increment,edits=[]}=await res.json();
+        if(captureDate||timelineBusy||opening!==active)return;
+        const previewChanged=setPreview(edits);
+        if(previewChanged&&(!revision||revision===liveRevision))loadDistrictView(active).catch(fail);
         if(!revision||revision===liveRevision||!/^live-[0-9a-f]{64}\.json\.gz$/.test(revision))return;
-        const patch=JSON.parse(new TextDecoder().decode(await catalogBuffer(revision)));
-        if(captureDate||timelineBusy)return;
+        const patch=increment??JSON.parse(new TextDecoder().decode(await catalogBuffer(revision)));
+        if(captureDate||timelineBusy||opening!==active)return;
         // Validate partial patches against their own bins. Opening every
         // bin for a single edit retains the entire world index on phones.
         const scene=active,dir=directories.get(scene);
@@ -4306,9 +4386,9 @@ async function checkLiveTiles(){
             updateDetailOptions(active);
         }
         liveRevision=revision;
-        if(changed.length||newModels)loadDistrictView(active).catch(fail);
+        if(previewChanged||changed.length||newModels)loadDistrictView(active).catch(fail);
     }catch(error){console.warn('Live district update will retry',error)}
-    finally{livePolling=false}
+    finally{livePolling=false;if(liveAgain){liveAgain=false;scheduleLiveCheck()}}
 }
 let captureDates=[],playTimer,playing=false,timelineBusy=false,stagingCapture=false;
 function captureIndex(){
@@ -4399,7 +4479,8 @@ function startLive(){
     liveStarted=true;
     if(!location.pathname.includes('/snapshots/'))initPlaces();
     if(canFollowSun&&data.liveUpdates){
-        setInterval(checkLiveTiles,3000);
+        scheduleLiveCheck();
+        setInterval(checkLiveTiles,tileStream?3000:1000);
         document.addEventListener('visibilitychange',checkLiveTiles);
         el('player-follow').onchange=followPlayer;el('player-visible').onchange=requestDraw;
         pollPlayers();setInterval(pollPlayers,2000);

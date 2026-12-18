@@ -59,6 +59,11 @@ public final class TileStreamTest {
             try(Client c=new Client(port,"other.invalid")){check(c.input.read()==-1);}
             try(Client c=new Client(port,"127.0.0.1")){
                 c.handshake();
+                c.send(new byte[]{5});
+                for(int i=0;i<100&&web.changes.listeners.isEmpty();i++)Thread.sleep(10);
+                check(web.changes.listeners.size()==1);
+                web.changes.preview("[[0,0,0,0,0,0]]");
+                check(c.read(0,0).length==0);
                 c.send(ByteBuffer.allocate(37).put((byte)1).putInt(1).put(key).array());
                 ByteArrayOutputStream full=new ByteArrayOutputStream();
                 while(full.size()<body.length){full.write(c.read(1,body.length));c.send(new byte[]{4});}

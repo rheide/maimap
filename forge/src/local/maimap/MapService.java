@@ -102,6 +102,21 @@ public final class MapService {
     private volatile boolean heapFailure;
     private static final int[] RETRY_SECONDS={5,15,60};
 
+    boolean previewEnabled(){
+        return hosted()&&Boolean.parseBoolean(options.getProperty("liveUpdates","true"))
+            &&Boolean.parseBoolean(options.getProperty("livePreviews","true"))
+            &&!enabled("readOnly");
+    }
+    void preview(String line){
+        Process p=child;
+        if(p==null||!p.isAlive())return;
+        try{send(p,line);}catch(IOException ignored){} // The saved journal is independent.
+    }
+    private static void send(Process process,String line)throws IOException{
+        OutputStream pipe=process.getOutputStream();
+        byte[] bytes=(line+"\n").getBytes(StandardCharsets.US_ASCII);
+        synchronized(pipe){pipe.write(bytes);pipe.flush();}
+    }
     private boolean hosted(){return options.getProperty("mode","hosted").trim().equals("hosted");}
 
     private static Thread background(String name,Runnable action){
@@ -232,9 +247,7 @@ public final class MapService {
         sending=true;
         background("command",()->{
             try{
-                OutputStream pipe=p.getOutputStream();
-                pipe.write((request+"\n").getBytes(StandardCharsets.US_ASCII));
-                pipe.flush();
+                send(p,request);
             }catch(IOException e){progress="Could not send command. Check the server log.";System.err.println("[MaiMap] "+e);}
             finally{synchronized(this){sending=false;}}
         });

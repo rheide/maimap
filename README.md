@@ -53,7 +53,9 @@ On a phone, tap the sliders icon to show the controls. **Dimension** appears whe
 
 ## Live updates and timeline
 
-Edits appear after Minecraft saves the affected chunks. If a build looks out of date, wait for the next save, then check `/maimap status` for progress.
+Hosted Forge 1.12.2 maps can show ordinary Overworld block edits at full detail before Minecraft saves. This is on by default with live updates and needs no client mod. Set `livePreviews=false` to wait for saves. Temporary edits expire after 90 seconds and never enter history.
+
+Large edits, wider views, other dimensions, standalone maps and NeoForge use saved chunks. Custom appearances may also need a fresh client capture. If a build looks out of date, wait for the next save, then check `/maimap status`.
 
 When the server records history, open **Timeline** and choose a UTC date. **Back** and **Next** step through captures without moving the camera. **Play timeline** continues from a selected date or starts at the oldest available view from **Latest**. The map stays visible while the next capture loads.
 

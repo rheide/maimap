@@ -69,14 +69,16 @@ abstract class WorldSource {
         if(v==1343||v<0&&root.containsKey("FML"))return new Legacy(path,root);
         throw new IOException("Unsupported save DataVersion "+v+" (expected 1.12.2 or 1.21.1)");
     }
-    final Chunk read(int x,int z)throws IOException{
-        Tag t=original==null?null:Anvil.chunk(original,x,z);
-        if(t==null)t=Anvil.chunk(path,x,z);
+    final Chunk read(int x,int z)throws IOException{return read(x,z,null);}
+    final Chunk read(int x,int z,Anvil.PreviewBudget budget)throws IOException{
+        Tag t=original==null?null:Anvil.chunk(original,x,z,budget);
+        if(t==null)t=Anvil.chunk(path,x,z,budget);
         if(t==null)return null;
         if(t.containsKey("Level"))t=t.tag("Level");
         if(t.number("xPos",Integer.MIN_VALUE)!=x||t.number("zPos",Integer.MIN_VALUE)!=z)
             throw new IOException("Wrong coordinates at "+x+","+z);
-        if(structures!=null)structures.chunk(t);
+        if(budget!=null)t.remove("TileEntities");
+        else if(structures!=null)structures.chunk(t);
         return decode(t);
     }
     abstract Chunk decode(Tag t)throws IOException;

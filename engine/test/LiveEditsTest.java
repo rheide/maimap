@@ -1,0 +1,55 @@
+package local.maimap.engine;
+
+import java.io.*;
+import java.util.*;
+import com.google.gson.*;
+import static local.maimap.engine.IO.*;
+
+public class LiveEditsTest {
+    static void check(boolean b){if(!b)throw new AssertionError();}
+    public static void main(String[] args)throws Exception{
+        LiveEdits q=new LiveEdits();
+        long now=System.currentTimeMillis(),chunk=ArchiveUpdates.key(-1,-2);
+        String placement=now+",-1,64,-17,16";
+        q.accept(placement,now);
+        check(q.edits.isEmpty());
+        q.covered=(x,z)->true;
+        q.accept(placement+" "+(now+2)+",-1,64,-17,0",now+2);
+        q.accept(placement,now+2);
+        check(q.edits.size()==1&&q.edits.values().iterator().next().code==0);
+        long packed=q.edits.keySet().iterator().next();
+        check(LiveEdits.unpackX(packed)==-1&&LiveEdits.unpackZ(packed)==-17);
+        q.confirmed(Collections.singletonMap(chunk,0L));
+        q.confirmed(Collections.singletonMap(chunk,now+1));
+        check(q.edits.size()==1);
+        q.confirmed(Collections.singletonMap(chunk,now+3));
+        check(q.edits.isEmpty());
+        q.accept(placement,now+4);
+        check(q.edits.isEmpty());
+        for(int i=0;i<257;i++)q.accept(now+","+i+",65,0,1",now);
+        check(q.edits.isEmpty());
+        for(int i=0;i<10000;i++)q.offer(placement);
+        check(q.input.size()<=8&&q.input.contains("reset"));
+        q.accept(placement,now+100000);
+        check(q.edits.isEmpty());
+        Anvil.PreviewBudget budget=new Anvil.PreviewBudget();
+        budget.remaining=160;
+        byte[] nbt={10,0,0,7,0,1,65,0,0,1,0,0};
+        try{Anvil.read(new ByteArrayInputStream(nbt),budget);throw new AssertionError();}
+        catch(IOException expected){check(expected.getMessage().contains("array"));}
+        LiveFeed feed=new LiveFeed();
+        byte[] pointer=bytes("{\"revision\":\"two\"}");
+        Map<String,JsonObject> tiles=new HashMap<>();
+        tiles.put("0,0",obj("x",0));tiles.put("128,0",obj("x",128));
+        feed.stage("one","two",Collections.singleton("0,0"),tiles,obj("tiles",tiles));
+        check(!parse(text(feed.response(pointer,"since=one"))).has("patch"));
+        feed.committed();
+        feed.preview("[[1,2,3,4,5,0]]");
+        JsonObject result=parse(text(feed.response(pointer,"since=one")));
+        check(result.getAsJsonObject("patch").getAsJsonObject("tiles").size()==1);
+        check(result.getAsJsonArray("edits").size()==1);
+        check(!parse(text(feed.response(pointer,"since=zero"))).has("patch"));
+        check(!parse(text(feed.response(pointer,"since=two"))).has("patch"));
+        System.out.println("Edit order, save reconciliation, overflow, decode limits and incremental delivery passed");
+    }
+}

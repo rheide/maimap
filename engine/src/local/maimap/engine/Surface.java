@@ -26,6 +26,14 @@ final class Surface {
         }
     }
 
+    static boolean connected(Material m,Material other){
+        return other!=null&&(other.solid||m.kind.equals(other.kind)||m.kind.equals("pane")&&other.kind.equals("glass"));
+    }
+    static boolean exposed(Material m,Material other,boolean fluid){
+        if(other!=null&&other.solid||!m.model&&m==other)return false;
+        return !m.kind.equals("water")||!fluid&&(other==null||!other.kind.equals("water"));
+    }
+    static int connections(int mask){return (mask&3)|((mask>>2)&12)|((mask&4)<<2);}
     Tile render(int x,int z,int width,int depth)throws IOException{
         Tile tile=extract(x,z,width,depth);
         if(tile==null||tile.rows.isEmpty())return null;
@@ -139,17 +147,14 @@ final class Surface {
             int visible=0,mask=0;
             for(int f=0;f<6;f++){
                 int q=p+DIR[f];Material other=grid[q];
-                if(other!=null&&(other.solid||m.kind.equals(other.kind)||m.kind.equals("pane")&&other.kind.equals("glass")))
-                    mask|=1<<f;
+                if(connected(m,other))mask|=1<<f;
                 if(lit[q]==0&&lit[p]==0)continue;
-                if(other!=null&&other.solid)continue;
-                if(!m.model&&m==other)continue;
-                if(m.kind.equals("water")&&(fluids.get(q)||other!=null&&other.kind.equals("water")))continue;
+                if(!exposed(m,other,fluids.get(q)))continue;
                 visible|=1<<f;
             }
             if(visible==0)continue;
             if(m.kind.equals("captured")){tile.face(a,y,b,6,m.id,0);continue;}
-            if(m.model)tile.face(a,y,b,6,m.id,(mask&3)|((mask>>2)&12)|((mask&4)<<2));
+            if(m.model)tile.face(a,y,b,6,m.id,connections(mask));
             boolean wet=fluids.get(p)&&m!=water;
             for(int f=0;f<6;f++)if((visible&(1<<f))!=0){
                 if(!m.model)tile.face(a,y,b,f,m.id,0);

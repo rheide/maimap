@@ -18,7 +18,8 @@ final class TileStream {
     private final DataOutputStream out;
     private final Map<Integer,Job> jobs=new LinkedHashMap<>();
     private int outstanding;
-    private boolean stopped;
+    private boolean stopped,subscribed,notice;
+    void changed(){synchronized(jobs){notice=true;jobs.notifyAll();}}
     private long lastRefill=System.nanoTime();
     private int credits=512;
 
@@ -52,13 +53,16 @@ final class TileStream {
                 if(op==137){control(138,message);continue;}
                 if(op==130&&!command(message))return;
             }
-        }finally{synchronized(jobs){stopped=true;jobs.notifyAll();}}
+        }finally{site.changes.listeners.remove(this);synchronized(jobs){stopped=true;jobs.notifyAll();}}
     }
     private synchronized void control(int op,byte[] bytes)throws IOException{
         out.writeByte(op);out.writeByte(bytes.length);out.write(bytes);out.flush();
     }
     private boolean command(byte[] data){
         synchronized(jobs){
+            if(data.length==1&&data[0]==5&&!subscribed){
+                subscribed=true;site.changes.listeners.add(this);return true;
+            }
             if(data.length==1&&data[0]==4&&outstanding>0){
                 outstanding--;jobs.notifyAll();return true;
             }
@@ -78,11 +82,15 @@ final class TileStream {
         while(true){
             Job job;
             synchronized(jobs){
-                while(!stopped&&(jobs.isEmpty()||outstanding>=WINDOW))jobs.wait();
+                while(!stopped&&!notice&&(jobs.isEmpty()||outstanding>=WINDOW))jobs.wait();
                 if(stopped)return;
-                job=jobs.values().iterator().next();
-                for(Job j:jobs.values())if(j.model){job=j;break;}
+                if(notice){notice=false;job=null;}
+                else{
+                    job=jobs.values().iterator().next();
+                    for(Job j:jobs.values())if(j.model){job=j;break;}
+                }
             }
+            if(job==null){frame(0,new byte[0],0,0);continue;}
             byte[] member;
             if(job.model){
                 LiveIndex.Batch batch=LiveIndex.plan(site.site,"batch/parts1/"+job.hash,site.meshCache,site.liveIndex);

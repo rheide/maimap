@@ -45,6 +45,9 @@ public final class Bridge implements IWorldEventListener {
     private boolean integrated;
     CaptureNetwork network;
     private volatile SaveJournal journal;
+    private EditBuffer previews;
+    private int editCount;
+    private Thread serverThread;
     interface ClientChange { void accept(int x,int z); }
     ClientChange clientChange;
     private boolean sampleModels,sampleTileRenderers;
@@ -78,6 +81,7 @@ public final class Bridge implements IWorldEventListener {
 
     @Mod.EventHandler
     public void stopping(net.minecraftforge.fml.common.event.FMLServerStoppingEvent event) {
+        if(previews!=null){previews.stop();previews=null;}
         if(network!=null)network.stop();
         flush();
         if(map!=null)map.stop();
@@ -132,6 +136,13 @@ public final class Bridge implements IWorldEventListener {
                         sampleTileRenderers=sampleModels&&map.enabled("clientTileRenderers");
                         journal=new SaveJournal(map.bridgeDir(),map.trackPlayers());
                         journal.trackModels=sampleModels;
+                        if(map.previewEnabled()){
+                            serverThread=Thread.currentThread();
+                            previews=new EditBuffer();
+                            journal.afterSave=previews::saved;
+                            previews.start(map::preview);
+                            world.addEventListener(this);
+                        }
                         if(!integrated&&network!=null)network.start(new CaptureWire.Policy(map.captureOptions()),map.bridgeDir());
                         System.out.println("[MaiMap] Bridge directory: "+map.bridgeDir());
                     }catch(IOException | RuntimeException e){
@@ -147,7 +158,7 @@ public final class Bridge implements IWorldEventListener {
     public void unload(WorldEvent.Unload event) {
         World world = event.getWorld();
         if (!world.isRemote) {
-            if(!bundled)world.removeEventListener(this);
+            if(!bundled||world.provider.getDimension()==0)world.removeEventListener(this);
             flush();
         }
     }
@@ -177,6 +188,19 @@ public final class Bridge implements IWorldEventListener {
     @Override
     public void notifyBlockUpdate(World world, BlockPos pos, IBlockState oldState, IBlockState newState, int flags) {
         if(world.isRemote){if(clientChange!=null)clientChange.accept(pos.getX(),pos.getZ());return;}
+        if(bundled){
+            EditBuffer queue=previews;
+            if(queue==null||oldState==newState||Thread.currentThread()!=serverThread)return;
+            // Stop even doing the state lookup for the rest of a bulk tick.
+            if(editCount>=EditBuffer.LIMIT){
+                if(editCount==EditBuffer.LIMIT){editCount++;queue.discard();}
+                return;
+            }
+            editCount++;
+            queue.offer(pos.getX(),pos.getY(),pos.getZ(),
+                net.minecraft.block.Block.BLOCK_STATE_IDS.get(newState),System.currentTimeMillis());
+            return;
+        }
         boolean stateChanged = !oldState.equals(newState);
         if (!stateChanged && !newState.getBlock().hasTileEntity(newState)) return;
         int dimension = world.provider.getDimension();
@@ -235,6 +259,7 @@ public final class Bridge implements IWorldEventListener {
 
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent event) {
+        if(event.phase==TickEvent.Phase.START)editCount=0;
         if(network!=null&&!integrated&&event.phase==TickEvent.Phase.END)network.tick();
         if (!bundled && event.phase == TickEvent.Phase.END && ++ticks % 20 == 0) flush();
     }
