@@ -254,3 +254,37 @@ console.log('Projected surface and model appearance cache separation passed');
         console.log('Pan prediction, stale selection and speculative request limits passed');
     })().catch(e=>{console.error(e);process.exitCode=1});
 }
+
+// The Tidewick camera should refine after previewing, without raising the
+// mobile budget or turning the entire continent into a four-block mesh.
+{
+    const wide={16:[{}],32:[{}],64:[{}],128:[{}],256:[{}]};
+    const active={tiles:[],wide},detailMenu={
+        options:[0,1,2,4,8].map(value=>({value:String(value)})),value:'0',
+        add(option){this.options.push(option)},
+        remove(i){this.options.splice(i,1)},
+        get selectedIndex(){return this.options.findIndex(o=>o.value===this.value)}
+    };
+    const context={active,detailMenu,el:()=>detailMenu,levelFiles:()=>({4:true,8:true}),
+        span:2412.1349,canvas:{clientWidth:1600,clientHeight:900},pitch:Math.PI/6,
+        coverageStep:8,compactMobile:false,Option:class{constructor(label,value){this.value=value}}};
+    for(const fn of ['groundArea','targetStep','desiredStep','updateDetailOptions'])
+        context[fn]=require('node:vm').runInNewContext('('+extract(fn).toString()+')',context);
+    assert.equal(context.desiredStep(),8);
+    context.coverageStep=0;
+    assert.equal(context.desiredStep(),4);
+    context.compactMobile=true;
+    assert(context.desiredStep()>=8);
+    context.compactMobile=false;
+    context.span=2900;assert.equal(context.desiredStep(),8);
+    context.span=12041;assert(context.desiredStep()>=16);
+    for(const step of Object.keys(wide)){
+        context.updateDetailOptions(active,step);
+        assert.equal(context.desiredStep(),Number(step));
+        assert.equal(detailMenu.options.length,10);
+    }
+    context.updateDetailOptions({tiles:[]});
+    assert.equal(detailMenu.options.length,5);
+    assert.equal(detailMenu.value,'0');
+    console.log('Wide desktop refinement, mobile budget and map-specific detail controls passed');
+}

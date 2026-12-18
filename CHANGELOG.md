@@ -2,6 +2,7 @@
 
 ## 1.2.0
 
+- Extend desktop 4-block detail to wider views. New wide openings show an 8-block preview while finer terrain loads. The detail menu now includes available overviews up to a 256-block grid.
 - Load the live tile directory in 2,048-block pages as the camera approaches.
 - Share more repeated model geometry across tiles, keeping translucent faces in their original order.
 - Anticipate pans and warm nearby compressed meshes on desktop when the connection allows it.

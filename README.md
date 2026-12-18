@@ -6,7 +6,7 @@ Explore your Minecraft world in 3D from a browser. Fly to a landmark, share a vi
 
 ## [Try the interactive maps](https://maimap-previews.mrhazard.workers.dev/)
 
-Open a preview in your browser. Drag to pan, right-drag to orbit and scroll to zoom.
+Open a preview in your browser. Drag to pan, right-drag to orbit and scroll to zoom. Use **Auto detail** to choose a fixed grid, up to 256 blocks on maps with wide overviews.
 
 | [Vanilla village](https://maimap-previews.mrhazard.workers.dev/vanilla/) | [Glassworks district](https://maimap-previews.mrhazard.workers.dev/city/) | [Tidewick](https://maimap-previews.mrhazard.workers.dev/tidewick/) |
 |:---:|:---:|:---:|

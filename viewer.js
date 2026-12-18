@@ -1710,6 +1710,10 @@ let activeStep=0,coverageStep=0;
 function desiredStep(){
     return active?.tiles&&!Number(el('detail').value)&&coverageStep?coverageStep:targetStep();
 }
+// Projected ground area limits geometry at low pitch and on ultrawide monitors.
+function groundArea(){
+    return span*span*canvas.clientWidth/canvas.clientHeight/Math.sin(pitch);
+}
 function targetStep(){
     if(!active.tiles&&active.levels&&!Object.keys(active.levels).length)return 1;
     const manual=Number(el('detail').value);
@@ -1718,12 +1722,12 @@ function targetStep(){
     // Keep the projected cell size similar as the footprint grows. Bound
     // geometry on ultrawide displays and at grazing camera angles as well.
     if(active.wide){
-        const area=span*span*canvas.clientWidth/canvas.clientHeight/Math.sin(pitch);
+        const area=groundArea();
         const spacing=compactMobile?Math.max(3/pixels,Math.sqrt(area/45000)):
             Math.max(1.4/pixels,Math.sqrt(area/540000));
         for(const step of [256,128,64,32,16])if(spacing>=step/2&&active.wide[step])return step;
         // Bridge the 16-block overview and detailed terrain without a jump to millions of cells.
-        if(!compactMobile&&area>14500000&&levelFiles(active)[8])return 8;
+        if(!compactMobile&&area>26000000&&levelFiles(active)[8])return 8;
     }
     if(levelFiles(active)[16] && pixels<.1)return 16;
     if(active.tiles){
@@ -1738,7 +1742,7 @@ function targetStep(){
         // Keep full models through the 395-block zoom stop at the standard
         // isometric pitch, including widescreen displays. Bound shallow angles.
         if(pixels>=1.75 && width*depth<=48*128*128)return 1;
-        return pixels>=.73&&width*depth<=9400000?2:pixels>=.32?4:8;
+        return pixels>=.73&&width*depth<=9400000?2:pixels>=.28?4:8;
     }
     return Math.max(manual,pixels>=2?1:pixels>=.35?2:pixels>=.18?4:8);
 }
@@ -3429,6 +3433,7 @@ async function loadScene(keepCamera=false){
     const scene=data.scenes[+area.value];
     if(!keepCamera){
         active=scene;activeStep=0;coverageStep=0;
+        updateDetailOptions(scene);
         if(el('dimension-name'))el('dimension-name').textContent=scene.dimension?scene.name:'Overworld';loadedKey='';
         releaseMesh(mesh);mesh=null;
         reset();
@@ -3465,7 +3470,12 @@ async function loadScene(keepCamera=false){
         }
         if(active!==scene||moving)return;
     }
-    if(!mesh&&!cachedCenter&&data.packed&&span>=128&&targetStep()<previewBelow&&scene.tiles.every(t=>t.files[8]))coverageStep=8;
+    // Only add a coarse opening pass to the newly expanded desktop range.
+    // showDistrictTiles keeps each preview tile until its replacement arrives.
+    const final=targetStep();
+    const widePreview=!compactMobile&&final===4&&groundArea()>14500000;
+    if(!mesh&&!cachedCenter&&data.packed&&span>=128&&!Number(detailMenu.value)&&
+       (final<previewBelow||widePreview)&&levelFiles(scene)[8])coverageStep=8;
     if(active.tiles&&window.maimapDistrict)window.maimapDistrict.update();
     const step=desiredStep();
     const tiles=scene.tiles;
@@ -3703,8 +3713,17 @@ canvas.onpointermove=e=>{
 canvas.oncontextmenu=e=>e.preventDefault();canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(clamp(e.deltaY,-150,150)*.002))},{passive:false});
 el('plus').onclick=()=>zoom(.75);el('minus').onclick=()=>zoom(1/.75);
 const detailMenu=el('detail');
-detailMenu.value=mapParams().get('detail')??'0';
-if(detailMenu.selectedIndex<0)detailMenu.value='0';
+function updateDetailOptions(scene,value=detailMenu.value){
+    while(detailMenu.options.length&&Number(detailMenu.options[detailMenu.options.length-1].value)>8)
+        detailMenu.remove(detailMenu.options.length-1);
+    for(const step of [16,32,64,128,256]){
+        if(scene.wide?.[step]?.length||levelFiles(scene)[step])
+            detailMenu.add(new Option(step+'-block grid',String(step)));
+    }
+    detailMenu.value=value;
+    if(detailMenu.selectedIndex<0)detailMenu.value='0';
+}
+updateDetailOptions(data.scenes[0],mapParams().get('detail')??'0');
 detailMenu.onchange=()=>{coverageStep=0;syncCameraUrl();loadScene(true).catch(fail)};
 function setOrientation(angle,tilt){
     if(!active)return;
@@ -4283,7 +4302,10 @@ async function checkLiveTiles(){
             for(const t of tilesNear(active,u.x,u.z,128,128))
                 if(Math.abs(u.x-t.x)+Math.abs(u.z-t.z)<=128)t.neighborKey=revision;
         }
-        if(patch.wide)active.wide=batchWide(patch.wide);
+        if(patch.wide){
+            active.wide=batchWide(patch.wide);
+            updateDetailOptions(active);
+        }
         liveRevision=revision;
         if(changed.length||newModels)loadDistrictView(active).catch(fail);
     }catch(error){console.warn('Live district update will retry',error)}
@@ -4346,7 +4368,9 @@ async function swapCapture(next,autoplay){
     setCaptureStaging(true);
     clearTimeout(settleTimer);moving=false;heldKeys.clear();
     cancelTileBuild();
+    const previousDetail=detailMenu.value;
     data=next;active=data.scenes[0];
+    updateDetailOptions(active);
     target=[target[0]+old.active.x-active.x,target[1],target[2]+old.active.z-active.z];
     mesh=null;tileMeshes=new Map();tileBytes=0;
     loadedKey=loadingKey='';coverageStep=0;
@@ -4358,6 +4382,7 @@ async function swapCapture(next,autoplay){
     }catch(error){
         cancelTileBuild();
         disposeTiles(tileMeshes);
+        updateDetailOptions(old.active,previousDetail);
         if(texture!==atlas)gl.deleteTexture(texture);
         ({data,active,target,mesh,tileMeshes,tileBytes,wantedKeys,wantedTiles,displayedTiles,loadedKey,activeStep}=old);
         throw error;
