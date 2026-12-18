@@ -52,12 +52,11 @@ grep -Fq "Automatic-Module-Name: local.maimap.engine" "$tmp/inner/META-INF/MANIF
 grep -Fq "FMLModType: GAMELIBRARY" "$tmp/inner/META-INF/MANIFEST.MF"
 grep -Fq "\"artifactVersion\": \"$version\"" "$tmp/META-INF/jarjar/metadata.json"
 grep -Fq 'META-INF/jarjar/maimap-engine.jar' "$tmp/META-INF/jarjar/metadata.json"
-# Test the forwarding lifecycle with lightweight stand-ins, without a game or GL context.
-mkdir "$tmp/observer"
-sed -e '/^package /d' -e '/^import net/d' -e 's/net.minecraft.tileentity.TileEntitySign/TileEntitySign/g' \
-    forge/src/local/maimap/PassiveTiles.java >"$tmp/observer/PassiveTiles.java"
-javac --release 8 -d "$tmp/observer" forge/PassiveTilesTest.java "$tmp/observer/PassiveTiles.java"
-"$JAVA8" -ea -cp "$tmp/observer" PassiveTilesTest
+# A gameplay client must never install capture hooks or an upload channel.
+if jar tf "$tmp/maimap.jar" | grep -E 'local/maimap/(PassiveTiles|IntegratedModels|BakedCapture|CaptureNetwork|CaptureWire)[.$]'; then
+    echo "Gameplay capture code in release" >&2
+    exit 1
+fi
 bash engine/test/transport.sh
 bash engine/test/check.sh "$deps/client"
 mkdir -p releases

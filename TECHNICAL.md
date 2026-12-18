@@ -6,7 +6,7 @@ Planned integrations are documented separately in the [JourneyMap proposal](docs
 
 ## Using the installed JAR
 
-Download the [Forge 1.12.2 JAR](releases/maimap-1.2.0-forge-1.12.2.jar) or [NeoForge 1.21.1 JAR](releases/maimap-1.2.0-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
+Download the [Forge 1.12.2 JAR](releases/maimap-1.2.0-forge-1.12.2.jar) or [NeoForge 1.21.1 JAR](releases/maimap-1.2.0-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, model exports and network settings.
 
 Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap-1.2.0-forge-1.12.2.jar` with `mods/maimap-1.2.0-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
 
@@ -66,12 +66,6 @@ The Java map writer resolves models from resource files. The model report beside
 | `particle` | Approximate surface using the model’s particle sprite |
 | `unresolved` | No usable texture. The viewer uses its placeholder. |
 
-A resolved texture does not guarantee the correct shape. With `clientModels=true` in singleplayer the client samples loaded mod blocks up to eight chunks away using Forge baked models and, optionally, the tile renderer’s normal tessellator submissions. The bridge writes local samples under `rendered/` in the save-specific bridge directory. The writer checks coordinates, registry name and saved metadata before using a sample. Empty or missed observations preserve the previous sample. Sampling can take a minute or more. Reloading resources or reopening the world starts another pass.
-
-For special renderers the companion watches up to four selected tile entities for one render frame. A temporary delegate forwards each normal call, copies supported atlas vertices from a duplicate buffer view and restores the uploader in a finally block. It never asks for a second draw or changes the VBO setting. The observer skips offscreen tiles, fast batched renderers, non-atlas textures and unavailable CPU sprite pixels. A newly placed block can show the basic preview until a capture arrives and the server reconciles the saved terrain.
-
-Sampling shares the render thread with the game. The time budget can be exceeded by a single expensive renderer. Shaders, direct OpenGL calls, very large meshes, animation and renderer-generated text may be missing or look different. A map can include visible content from custom screens. Inspect it before sharing. Disabling sampling stops new captures and leaves cached geometry and history in place. A dedicated Minecraft server has no client renderer. It cannot reproduce arbitrary client-side models from server JARs alone.
-
 The optional Forge 1.12.2 client export runs at the main menu with `-Dmaimap.exportModels=true`. It enumerates registered saved states, queries all supported render layers, six faces and unculled quads, and saves first-frame sprites at 32 × 32. It skips missing sprites, custom render types and meshes exceeding 4,096 quads. It retries some failures using an isolated block surrounded by air. No chunk is loaded. Check `mods.tsv` and `coverage.tsv` inside `maimap-models.zip` for provenance and results. Keep the file private because it contains mod assets.
 
 Each server has one optional registry input, `maimap-models.zip`. MaiMap opens that ZIP once per model loader and reads individual states as needed. The `--export-models` command creates offline copies only. MaiMap never scans for additional ZIPs in export directories.
@@ -84,11 +78,9 @@ When reopening an imported map for live updates, MaiMap derives lookup tables an
 
 The writer reads the ZIP from the configured server root. For modded blocks, a matching observation at the position takes priority, then the registry model, then resource files. A default state can lack joins, biome colors, placement variants, animation or tile data. Forge registry coverage measures availability of geometry. It cannot verify in-world appearance. Changing the export triggers a rebuild of current Java-format tiles on startup. Older imported maps only replace unresolved modded materials, preserving existing captures and stored terrain. This first upgrade can take several minutes and use additional disk space. It cannot reveal surfaces omitted by the original scan.
 
-Both the archive writer and new maps read position samples from the bridge. Keep the matching `rendered/` directory with a save when moving a map. An empty sample can suppress a multiblock support. Overwriting it with a default cube can hide the entire structure. A dedicated server cannot run a client renderer by itself. See [trusted client setup](README.md#refresh-configured-blocks-on-forge-1122) for automatic refresh.
+Both the archive writer and new maps read position samples from the bridge. Keep the matching `rendered/` directory with a save when moving a map. An empty sample can suppress a multiblock support. Overwriting it with a default cube can hide the entire structure. A dedicated server cannot run a client renderer by itself.
 
-The sampler checks already loaded overworld chunks within eight chunks of the player. It alternates first visits with overdue refreshes. A client block update schedules the affected chunk and touching boundary neighbors, even if metadata is unchanged. The minimum interval between scans is five seconds. Singleplayer saves also qualify after 30 seconds. A five-minute sweep catches silent changes visible to the client. These are scheduling thresholds, not delivery guarantees. Reopening a world or reloading textures clears scan and sprite caches. Mod changes take effect when the updated client revisits the area. Unvisited captures remain available. The sampler cannot detect data a mod never sends to the client.
-
-The client budgets 0.85 ms per frame for scanning. In singleplayer the budget drops to 0.25 ms when recent server ticks average at least 35 ms and scanning pauses at 45 ms. A single Forge renderer can overrun that budget. One background writer compresses batches of up to 24,576 quads and 4,096 positions. Failed positions retain existing observations. Completed files replace the previous chunk atomically. A trusted multiplayer client signals changed chunks with coordinate markers under `rendered/ready/`. The server drains up to 128 markers per refresh interval (about 12 seconds) through its existing save journal. Only the server writes the journal. The share grants write access to map assets, so restrict it to one trusted producer. Server address matching is a client-side safeguard, not authentication. No client observations are accepted over the public map HTTP interface.
+The [offline replay tool](tools/replay/README.md) can reconstruct some position-specific models using saved data and matching client renderers on a separate machine. The gameplay JAR has no live geometry upload channel or automatic sampling. A saved state without a matching appearance can fall back to a registry or resource model.
 
 For an unresolved archive material the viewer can reuse a single centered, camera-facing quad captured for the same registry name and metadata. Multiple captures disable this fallback. The catalog carries a material reference so detailed tiles can deduplicate exposed faces into one sprite per block at load time. Static exports remap both ends of this reference.
 
@@ -170,7 +162,7 @@ With `webSocketEnabled=true`, a Java socket listener on each configured port acc
 
 A desktop browser connects to `/_maimap/_` for the main map or `/_maimap/<dimension>` for another map. Use a reverse proxy that protects these paths, preserves Host and Origin, and forwards the upgrade using the same scheme. An HTTPS proxy with a plain HTTP upstream will fail the strict origin check and use HTTP batches instead.
 
-The `maimap.v1` protocol accepts masked binary requests for cache hashes, cancellations, acknowledgements and change subscriptions. Camera selection, short-range prediction and cache inventory stay in the browser. It requests the two nearest full-detail meshes during fast approaches and cancels queued work when the selection changes. The server sends existing gzip members in chunks of at most 60 KiB with at most 12 unacknowledged frames. Each response has a big-endian request ID and total compressed size. A size of zero indicates a cache miss. Web requests cannot create capture records or supply geometry. The trusted Minecraft capture channel remains independent.
+The `maimap.v1` protocol accepts masked binary requests for cache hashes, cancellations, acknowledgements and change subscriptions. Camera selection, short-range prediction and cache inventory stay in the browser. It requests the two nearest full-detail meshes during fast approaches and cancels queued work when the selection changes. The server sends existing gzip members in chunks of at most 60 KiB with at most 12 unacknowledged frames. Each response has a big-endian request ID and total compressed size. A size of zero indicates a cache miss. Web requests cannot create capture records or supply geometry.
 
 For maps with more than 64 regions, the live page lists content-addressed directories covering 2,048 × 2,048 blocks. The browser requests visible directories with a border for stitching. Static exports and snapshots retain self-contained indexes.
 
@@ -295,14 +287,6 @@ Build the standalone 1.12.2 explorer on Linux with a JDK 21, Bash, curl, sha256s
 ```sh
 ./build-vanilla-explorer --output ./public-vanilla --asm /path/to/asm-debug-all-5.2.jar
 ```
-
-### Forge companion uploads
-
-Forge 1.12.2 uses the optional `MaiMapModels1` channel. Both sides must opt in as described in the [capture guide](README.md#refresh-configured-blocks-on-forge-1122). The dedicated server grants a connected player permission by UUID or op status. An offline server must explicitly enable offline trust. Clients sample non-vanilla tile entities in loaded Overworld chunks up to eight chunks away. The network path skips sign tiles and empty renders. This does not run Minecraft world generation. A resource reload, nearby block notification or periodic rescan revisits the model. A mod that never sends its changed appearance to the client cannot be captured this way.
-
-The client writer offers a compressed batch digest and sprite IDs. A connection-local cache skips the last identical batch for a chunk. The server requests missing 32×32 pixel arrays, verifies their IDs and encodes its own PNGs. Geometry is a bounded gzip stream of typed quads. No network packet specifies a filesystem path. The server checks up to 64 placements per sender per tick against an already loaded chunk watched by that player. A single background writer merges valid rows into the existing capture page and signals the normal journal. This validates block identities but cannot prove the client drew them truthfully.
-
-For manual shared-folder capture, set both `-Dmaimap.captureServer=play.example.org` and `-Dmaimap.captureRendered=/private/bridge/rendered` on one trusted client with write access. An active Forge grant takes precedence. Disable network capture when using a separate shared-folder writer. Keep these folders private.
 
 ### HTTPS viewer regression test
 

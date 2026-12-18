@@ -78,7 +78,6 @@ public final class MapService {
         return null;
     }
 
-    Properties captureOptions(){return options;}
     boolean enabled(String key){return Boolean.parseBoolean(options.getProperty(key,"false").trim());}
 
     boolean trackPlayers(){

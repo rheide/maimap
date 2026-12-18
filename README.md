@@ -53,9 +53,9 @@ On a phone, tap the sliders icon to show the controls. **Dimension** appears whe
 
 ## Live updates and timeline
 
-Hosted Forge 1.12.2 maps can show ordinary Overworld block edits at full detail before Minecraft saves. Player placements and breaks take priority over background updates. This is on by default with live updates and needs no client mod. Until a trusted client supplies a position-specific appearance, dynamic blocks can show the default model. Set `livePreviews=false` to wait for saves. Temporary edits expire after 90 seconds and never enter history.
+Hosted Forge 1.12.2 maps can show ordinary Overworld block edits at full detail before Minecraft saves. Player placements and breaks take priority over background updates. This is on by default with live updates and needs no client mod. Dynamic blocks can show their default model. Set `livePreviews=false` to wait for saves. Temporary edits expire after 90 seconds and never enter history.
 
-Large edits, wider views, other dimensions, standalone maps and NeoForge use saved chunks. Custom appearances may also need a fresh client capture. If a build looks out of date, wait for the next save, then check `/maimap status`.
+Large edits, wider views, other dimensions, standalone maps and NeoForge use saved chunks. If a build looks out of date, wait for the next save, then check `/maimap status`.
 
 When the server records history, open **Timeline** and choose a UTC date. **Back** and **Next** step through captures without moving the camera. **Play timeline** continues from a selected date or starts at the oldest available view from **Latest**. The map stays visible while the next capture loads.
 
@@ -73,7 +73,6 @@ MaiMap creates `config/maimap.properties` on first start. Copy a preset there be
 |---|---|
 | [Local or singleplayer](examples/local.properties) | One worker, a 512 MiB map heap and live updates. History and player tracking are off. |
 | [Community server](examples/community.properties) | A 512 × 512 starting area, a 1 GiB map heap, shared geometry and hourly history with a three-month limit. Requires a proxy for remote access. |
-| [Trusted Forge capture](examples/forge-capture.properties) | Lets [authorized clients](#refresh-configured-blocks-on-forge-1122) supply modded block appearances. Add trusted player UUIDs first. |
 | [Read-only viewer](examples/reader.properties) | Keeps a published map online when Minecraft stops. Use a [separate configuration file](#run-independently-or-share-one-map). |
 
 The map uses memory in addition to Minecraft. See the [full settings file](forge/maimap.properties) for resource limits, map bounds, history and network options.
@@ -84,7 +83,7 @@ The map uses memory in addition to Minecraft. See the [full settings file](forge
 
 Set `webSocketEnabled=true` and a positive `geometryCacheMiB` budget to stream cached full-detail tiles to desktop browsers. This is optional and off by default. The stream uses the same map port and TLS certificate. With a reverse proxy, forward WebSocket upgrades too. Browsers can fall back to HTTP. Add `stream=0` to the map URL to compare performance.
 
-The stream accepts no uploads. [Trusted Forge clients](#refresh-configured-blocks-on-forge-1122) still send captures through Minecraft.
+The stream accepts no uploads.
 
 ### Sharing safely
 
@@ -118,7 +117,9 @@ Area and pin commands target the Overworld. Both `fill` and `render` accept `X Z
 
 MaiMap looks for matching Minecraft client assets automatically. If textures are missing on a dedicated server, set `clientJar` in `config/maimap.properties` to the path of the matching Minecraft client JAR. For a fresh server, copy the [default settings](forge/maimap.properties) first.
 
-Custom shapes, animations and biome colors can differ from the game. In Forge 1.12.2 singleplayer, set `clientModels=true` and visit your build to sample nearby models.
+Multiplayer players can leave MaiMap out of their mods folder. The client JAR is useful for hosting a singleplayer map and for the optional one-time Forge export below. MaiMap does not sample or upload models while you play.
+
+The export covers reusable models and textures. A machine with a custom appearance stored in its tile entity may show its default model or an older capture. Animations and biome colors can also differ from the game.
 
 ### Export block models for Forge 1.12.2
 
@@ -127,12 +128,6 @@ For a dedicated server, use a client with matching mods and resource packs.
 1. Install MaiMap on that client and add `-Dmaimap.exportModels=true` to the launcher’s JVM arguments.
 2. Launch Minecraft and wait at the main menu for `[MaiMap] Exported` in the client log. Remove the JVM argument afterward.
 3. Stop MaiMap, copy `maimap-models.zip` to the server root beside `mods/`, then start MaiMap again. Keep the ZIP private because it contains mod assets.
-
-### Refresh configured blocks on Forge 1.12.2
-
-Some machines need a nearby client to show their configured appearance. **Captures can include visible screen contents and persist in map history.** Only enable this for trusted players and servers.
-
-On the server, set `clientCapture=true` and list trusted UUIDs in `clientCaptureTrustedPlayers`. On the client, install MaiMap and add both `-Dmaimap.clientCapture=true` and `-Dmaimap.captureServer=play.example.org` to the JVM arguments. Replace the example with the exact address you join, including the port if entered. Restart both sides and look at the build. Special models need to be visible during sampling. Unsupported draws keep the previous capture or the basic map appearance. See [capture details](TECHNICAL.md#forge-companion-uploads).
 
 ## Run independently or share one map
 

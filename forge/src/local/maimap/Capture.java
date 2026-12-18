@@ -289,7 +289,7 @@ public final class Capture {
     }
 
     static String spriteFile(TextureAtlasSprite sprite,Set<String> textures) throws IOException {
-        if(textures instanceof IntegratedModels.Batch)return ((IntegratedModels.Batch)textures).sprite(sprite);
+        if(textures instanceof ReplayModels.Batch)return ((ReplayModels.Batch)textures).sprite(sprite);
         String spriteName = sprite.getIconName();
         String file = UUID.nameUUIDFromBytes(spriteName.getBytes(StandardCharsets.UTF_8))+".png";
         if (textures.add(file) && !exportedSprites.contains(file)) {

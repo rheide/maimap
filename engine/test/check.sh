@@ -11,7 +11,7 @@ jar xf "$root/forge/maimap-neoforge-1.21.1.jar" META-INF/jarjar/maimap-engine.ja
 bash "$root/forge/extract-engine.sh" "$root/forge/maimap.jar" "$engine"
 cmp META-INF/jarjar/maimap-engine.jar "$engine"
 bash "$root/forge/compile-engine-tools.sh" "$engine" . "$root"/engine/test/*.java "$root"/tools/mvstore/TerrainTest.java
-bash "$root/forge/compile-engine-tools.sh" "$engine" . "$root"/forge/src/local/maimap/{EditBuffer,SaveJournal,CapturePage,CapturePolicy,CaptureInbox,CaptureWire}.java "$root"/forge/{EditBufferTest,CaptureTest}.java
+bash "$root/forge/compile-engine-tools.sh" "$engine" . "$root"/forge/src/local/maimap/{EditBuffer,SaveJournal,CapturePage,CaptureInbox}.java "$root"/forge/{EditBufferTest,CaptureTest}.java
 bash "$root/forge/compile-engine-tools.sh" "$engine" . "$root"/tools/replay/{RepairPlan,AreaPlan,AssemblyPlan,ProofTest,SupportProof,PublishReplay,VerifyReplay}.java
 for jvm in "${JAVA8:-java}" java; do
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.ProofTest

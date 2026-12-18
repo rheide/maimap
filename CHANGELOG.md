@@ -2,7 +2,7 @@
 
 ## 1.2.0
 
-- Read baked models and observe visible Forge tile draws without asking the player’s game to render a second time. Update live textures in the viewer without reloading the page.
+- Remove gameplay model sampling and uploads. Keep the one-time Forge registry export, existing captures and offline replay. Update live textures in the viewer without reloading the page.
 
 - Preview small Overworld edits before saves on hosted Forge 1.12.2 maps. Bound the preview queues, drop overloaded batches and reconcile with saved terrain. Connected viewers can receive change notifications and incremental tile updates.
 - Restrict optional player markers to the local Dynmap feed. Existing settings for the exact default loopback feed keep working. Redirects and custom endpoints are disabled.
@@ -16,7 +16,7 @@
 - Serve HTTP and HTTPS using the JDK over HTTP/1.1. HTTP/2 now requires a reverse proxy.
 - Remove bundled Netty, SQLite JDBC, platform binaries and SLF4J from both mod packages.
 - Add optional, read-only WebSocket streaming for cached full-detail meshes on the existing map ports. It uses the JDK and falls back to HTTP on disconnect.
-- Start uncached builds earlier, reduce full-detail HTTP batch size and prefetch nearby geometry during rapid zooms. No changes to the storage format or Forge client capture protocol.
+- Start uncached builds earlier, reduce full-detail HTTP batch size and prefetch nearby geometry during rapid zooms.
 - Share repeated coordinate values while decoding model pages to keep complex tiles within the geometry worker heap.
 - Avoid blocking reverse DNS lookups for remote HTTPS connections. Keep the same certificate, public port and HTTP/1.1 protocol.
 - Stop taking cache images during drags and shadow transitions. Avoid resizing the visible canvas to cache extra terrain on large displays.
@@ -40,13 +40,12 @@
 ## 1.1.3
 
 - Reduce default map size, heap and caches. Make history, structures, player tracking and client sampling opt-in.
-- Require Forge client and server consent for network captures. Require explicit permission for non-loopback web listeners.
+- Require explicit permission for non-loopback web listeners.
 - Verify save identity before serving or updating a map. Existing writers need [one-time migration](TECHNICAL.md#opening-a-pre-release-archive).
 - Remove demo-specific scene selection and private preview assets from the distribution. Add four example configurations.
 
 ## 1.1.2
 
-- Let trusted Forge 1.12.2 players send configured tile models and textures over the game connection. The client mod is optional. Server settings control operator access, additional trusted UUIDs, offline trust and bandwidth.
 - Support nested saved dimension folders through `extraDimensions` and keep captures separate for each map.
 - Recover missing connections during offline Forge replay and check for disconnected models regardless of registry name.
 

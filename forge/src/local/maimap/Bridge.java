@@ -45,18 +45,12 @@ public final class Bridge implements IWorldEventListener {
     private java.io.File overworld;
     private MapService map;
     private boolean integrated;
-    CaptureNetwork network;
     private volatile SaveJournal journal;
     private EditBuffer previews;
     private int editCount,playerCount;
     private final BlockPos[] playerPositions=new BlockPos[EditBuffer.PLAYERS];
     private World previewWorld;
     private Thread serverThread;
-    interface ClientChange { void accept(int x,int z); }
-    ClientChange clientChange;
-    private boolean sampleModels,sampleTileRenderers;
-    SaveJournal clientJournal(){return sampleModels?journal:null;}
-    boolean sampleTiles(){return sampleTileRenderers;}
     // The bundled map reads disk saves directly. Never call a mod's packet
     // producer here, as it can fetch neighboring chunks from the world.
     private final boolean bundled=Bridge.class.getResource("/maimap.properties")!=null;
@@ -87,7 +81,6 @@ public final class Bridge implements IWorldEventListener {
     public void stopping(net.minecraftforge.fml.common.event.FMLServerStoppingEvent event) {
         if(previews!=null){previews.stop();previews=null;}
         previewWorld=null;playerCount=0;
-        if(network!=null)network.stop();
         flush();
         if(map!=null)map.stop();
         map=null;overworld=null;
@@ -106,13 +99,10 @@ public final class Bridge implements IWorldEventListener {
     public void start(FMLInitializationEvent event) {
         integrated=event.getSide().isClient();
         if (!integrated || (bundled && !Boolean.getBoolean("maimap.capture"))) {
-            if(bundled)network=new CaptureNetwork();
             MinecraftForge.EVENT_BUS.register(this);
             if(integrated)try{
                 if(Boolean.getBoolean("maimap.exportModels"))
                     MinecraftForge.EVENT_BUS.register(Class.forName("local.maimap.ForgeCatalog").newInstance());
-                MinecraftForge.EVENT_BUS.register(Class.forName("local.maimap.IntegratedModels")
-                    .getConstructor(Bridge.class).newInstance(this));
             }catch(ReflectiveOperationException|LinkageError error){
                 System.err.println("[MaiMap] Client model capture unavailable: "+error);
             }
@@ -137,10 +127,7 @@ public final class Bridge implements IWorldEventListener {
                 if(bundled){
                     try{
                         map=MapService.configured(overworld,integrated);
-                        sampleModels=integrated&&map.enabled("clientModels");
-                        sampleTileRenderers=sampleModels&&map.enabled("clientTileRenderers");
                         journal=new SaveJournal(map.bridgeDir(),map.trackPlayers());
-                        journal.trackModels=sampleModels;
                         if(map.previewEnabled()){
                             serverThread=Thread.currentThread();
                             previewWorld=world;
@@ -149,7 +136,6 @@ public final class Bridge implements IWorldEventListener {
                             previews.start(map::preview);
                             world.addEventListener(this);
                         }
-                        if(!integrated&&network!=null)network.start(new CaptureWire.Policy(map.captureOptions()),map.bridgeDir());
                         System.out.println("[MaiMap] Bridge directory: "+map.bridgeDir());
                     }catch(IOException | RuntimeException e){
                         map=null;
@@ -193,7 +179,7 @@ public final class Bridge implements IWorldEventListener {
 
     @Override
     public void notifyBlockUpdate(World world, BlockPos pos, IBlockState oldState, IBlockState newState, int flags) {
-        if(world.isRemote){if(clientChange!=null)clientChange.accept(pos.getX(),pos.getZ());return;}
+        if(world.isRemote)return;
         if(bundled){
             EditBuffer queue=previews;
             if(queue==null||oldState==newState||Thread.currentThread()!=serverThread)return;
@@ -292,7 +278,6 @@ public final class Bridge implements IWorldEventListener {
     public void tick(TickEvent.ServerTickEvent event) {
         if(playerCount!=0&&event.phase==TickEvent.Phase.END)samplePlayerEdits();
         if(event.phase==TickEvent.Phase.START)editCount=0;
-        if(network!=null&&!integrated&&event.phase==TickEvent.Phase.END)network.tick();
         if (!bundled && event.phase == TickEvent.Phase.END && ++ticks % 20 == 0) flush();
     }
 
@@ -340,9 +325,6 @@ public final class Bridge implements IWorldEventListener {
 
     @Override public void notifyLightSet(BlockPos p) {}
     @Override public void markBlockRangeForRenderUpdate(int a,int b,int c,int d,int e,int f) {
-        // Mods can invalidate the client mesh directly without replacing the state.
-        if(clientChange!=null&&d-a<=2&&e-b<=2&&f-c<=2)
-            clientChange.accept((a+d)>>1,(c+f)>>1);
     }
     @Override public void playSoundToAllNearExcept(EntityPlayer p,SoundEvent s,SoundCategory c,double x,double y,double z,float v,float f) {}
     @Override public void playRecord(SoundEvent s,BlockPos p) {}

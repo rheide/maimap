@@ -31,7 +31,7 @@ public final class SavedReplay {
     final Map<Integer,IBlockState> states=new HashMap<>();
     final LinkedHashMap<Long,Chunk> recent=new LinkedHashMap<>(32,.75f,true);
     final Map<Long,byte[][]> metadata=new HashMap<>();
-    final IntegratedModels models=new IntegratedModels(null);
+    final ReplayModels models=new ReplayModels();
     final WorldQuads terrain;
     BufferedReader queue;
     PrintWriter log;
@@ -192,7 +192,7 @@ public final class SavedReplay {
         Map<Long,Chunk> old=new HashMap<>();
         List<TileEntity> loaded=new ArrayList<>();
         CapturePage page=new CapturePage();
-        IntegratedModels.Batch batch=models.new Batch(null,x,z,page);
+        ReplayModels.Batch batch=models.new Batch(x,z,page);
         try{
             for(int i=x-1;i<=x+1;i++)for(int j=z-1;j<=z+1;j++){
                 Long key=ChunkPos.asLong(i,j);
@@ -288,7 +288,7 @@ public final class SavedReplay {
                     log.println(x+" "+z+" "+p+" "+name+" "+meta+" "+faces.size());
                     if(faces.size()>4096)continue;
                     batch.record(p,name,meta,faces);
-                    if(batch.count>=16384){batch.run();batch=models.new Batch(null,x,z,page);}
+                    if(batch.count>=16384){batch.run();batch=models.new Batch(x,z,page);}
                 }catch(Exception|LinkageError e){log.println("failed "+x+" "+z+" "+p+" "+name+" "+e);}
             }
         }finally{

@@ -76,7 +76,7 @@ public final class WorldQuads {
                 ByteBuffer data=buffer.getByteBuffer().duplicate().order(ByteOrder.nativeOrder());
                 VertexFormat fmt=DefaultVertexFormats.BLOCK;
                 int stride=fmt.getNextOffset(),uv=fmt.getUvOffsetById(0);
-                if(images instanceof IntegratedModels.Batch&&buffer.getVertexCount()>16384)
+                if(images instanceof ReplayModels.Batch&&buffer.getVertexCount()>16384)
                     throw new IOException("Too many model vertices");
                 for(int i=0;i+3<buffer.getVertexCount();i+=4){
                     int start=i*stride;
@@ -93,7 +93,7 @@ public final class WorldQuads {
                         colors[k]=new float[alpha==255?3:4];
                         if(alpha!=255)colors[k][3]=alpha/255f;
                         int block=(data.getShort(l)&255)>>4,sky=(data.getShort(l+2)&255)>>4;
-                        int light=images instanceof IntegratedModels.Batch?0xffffff:lightmap[sky*16+block];
+                        int light=images instanceof ReplayModels.Batch?0xffffff:lightmap[sky*16+block];
                         for(int j=0;j<3;j++){
                             vertices[k][j]=data.getFloat(base+j*4);
                             colors[k][j]=(data.get(c+j)&255)*((light>>(16-j*8))&255)/65025f;
