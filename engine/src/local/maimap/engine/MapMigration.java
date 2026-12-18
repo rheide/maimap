@@ -49,6 +49,16 @@ final class MapMigration {
                         s.execute("DROP TABLE IF EXISTS imported_regions");
                         s.execute("UPDATE catalog SET materials=NULL WHERE id=1");
                     }
+                    // Abort before retiring the old publication if the database cannot
+                    // reconstruct the same detail files for every tile.
+                    MapStore.tiles(db,current->{
+                        JsonObject expected=tiles.get(ArchiveUpdates.key(current));
+                        if(expected==null)throw new IOException("Unknown tile "+ArchiveUpdates.key(current));
+                        JsonObject files=current.getAsJsonObject("files");
+                        for(Map.Entry<String,JsonElement> ref:expected.getAsJsonObject("files").entrySet())
+                            if(ref.getKey().matches("[0-9]+")&&!ref.getValue().equals(files.get(ref.getKey())))
+                                throw new IOException("LOD mismatch at "+ArchiveUpdates.key(current));
+                    });
                     try(PreparedStatement update=db.prepareStatement("UPDATE scenes SET meta=? WHERE id=?");
                         ResultSet r=s.executeQuery("SELECT id,meta FROM scenes")){
                         while(r.next()){
@@ -96,6 +106,17 @@ final class MapMigration {
             try(PreparedStatement row=c.prepareStatement(HistoryRow.INSERT);
                 PreparedStatement frame=c.prepareStatement("INSERT INTO frames VALUES(?)");
                 PreparedStatement has=c.prepareStatement("SELECT 1 FROM frames WHERE stamp=?")){
+                try(PreparedStatement update=c.prepareStatement("UPDATE versions SET body=? WHERE k='header' AND since=?");
+                    ResultSet rows=s.executeQuery("SELECT since,body FROM versions WHERE k='header'")){
+                    while(rows.next()){
+                        String original=HistoryRow.decode(rows.getBytes(2));
+                        JsonObject data=parse(original);
+                        clean(data.getAsJsonArray("scenes").get(0).getAsJsonObject());
+                        String body=JSON.toJson(data);
+                        if(original.equals(body))continue;
+                        update.setBytes(1,HistoryRow.encode(body));update.setString(2,rows.getString(1));update.executeUpdate();
+                    }
+                }
                 for(Path f:files){
                     String name=f.getFileName().toString();
                     if(name.endsWith(".html"))continue;

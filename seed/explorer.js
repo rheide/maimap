@@ -338,15 +338,11 @@ function startWorker(parts,profile,seed){
     };
 }
 let occupancy=null,checkingDistrict=false;
-const bakedPredictions=new WeakMap();
 function canPredict(cx,cz){
     if(!occupancy)return false;
     const key=Math.floor(cx/32)+','+Math.floor(cz/32),i=(cz&31)*32+(cx&31);
-    if(active?.predictedChunks&&!bakedPredictions.has(active)){
-        bakedPredictions.set(active,Object.fromEntries(Object.entries(active.predictedChunks).map(([k,v])=>[k,atob(v)])));
-    }
     const hasChunk=bits=>bits&&(bits.charCodeAt(i>>3)&(1<<(i&7)));
-    return !hasChunk(occupancy[key])&&!hasChunk(bakedPredictions.get(active)?.[key]);
+    return !hasChunk(occupancy[key]);
 }
 let generationEnabled=false,generationAbort;
 async function districtUpdate(){

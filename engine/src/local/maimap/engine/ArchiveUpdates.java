@@ -267,19 +267,11 @@ final class ArchiveUpdates implements AutoCloseable {
             for(int i=0;i<args.length;i++)p.setObject(i+1,args[i]);p.executeUpdate();
         }
     }
-    // Use the previous writer's cursor on first attachment so only outstanding saves replay.
+    // Replay from the beginning when the journal has rotated or shrunk.
     void seek()throws Exception{
         String id=JournalRotation.identity(journal);
         if(id.equals(identity)&&Files.size(journal)>=cursor)return;
-        Path offsets=site.resolveSibling(site.getFileName()+".live.sqlite");
         cursor=0;
-        if(identity==null&&!id.startsWith(JournalRotation.HEADER)&&Files.exists(offsets)&&journal.getFileSystem().supportedFileAttributeViews().contains("unix")){
-            try(Connection old=DriverManager.getConnection("jdbc:sqlite:file:"+offsets+"?mode=ro");
-                PreparedStatement s=old.prepareStatement("SELECT offset FROM journal_offsets WHERE inode=?")){
-                s.setLong(1,(Long)Files.getAttribute(journal,"unix:ino"));
-                try(ResultSet r=s.executeQuery()){if(r.next()&&r.getLong(1)<=Files.size(journal))cursor=r.getLong(1);}
-            }catch(SQLException missing){System.err.println("[MaiMap] Starting at journal origin: "+missing);}
-        }
         identity=id;
     }
     void poll()throws Exception{
