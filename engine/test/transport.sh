@@ -13,8 +13,9 @@ bash "$root/forge/extract-engine.sh" "$root/forge/maimap.jar" maimap-engine.jar
 bash "$root/forge/compile-engine-tools.sh" maimap-engine.jar . "$root/engine/test/LiveIndexTest.java" "$root/engine/test/TlsRelayTest.java"
 java -cp .:maimap-engine.jar local.maimap.engine.LiveIndexTest overworld
 for jvm in "${JAVA8:-java}" java; do
+  for stream in false true; do
     printf '%s\n' readOnly=true "dataDir=$tmp" httpEnabled=false httpsEnabled=true \
-        httpsPort=0 httpsCert=cert.pem httpsKey=key.pem processMemoryMiB=256 > test.properties
+        webSocketEnabled="$stream" httpsPort=0 httpsCert=cert.pem httpsKey=key.pem processMemoryMiB=256 > test.properties
     "$jvm" -Xmx96m -jar "$root/forge/maimap.jar" test.properties \
         >server.log 2>&1 <&3 &
     pid=$!
@@ -32,5 +33,6 @@ for jvm in "${JAVA8:-java}" java; do
     "$jvm" -Xmx96m -cp .:maimap-engine.jar local.maimap.engine.TlsRelayTest "$port"
     kill "$pid"; wait "$pid" || true
     pid=
-    echo "HTTPS HTTP/1.1 passed on $jvm"
+    echo "HTTPS HTTP/1.1 passed on $jvm with webSocketEnabled=$stream"
+  done
 done

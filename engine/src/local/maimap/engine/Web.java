@@ -34,6 +34,7 @@ final class Web implements AutoCloseable {
     final MeshCache meshCache;
     final GeometryCache geometry;
     final List<HttpServer> servers=new ArrayList<>();
+    final List<StreamHost> streams=new ArrayList<>();
     final List<TlsRelay> relays=new ArrayList<>();
     // JDK HTTPS does blocking socket writes. Four slow downloads used to
     // starve every tile request. Allow two browsers' worth of connections
@@ -46,6 +47,7 @@ final class Web implements AutoCloseable {
         biomes=new Biomes(config);
         history=site.resolve("snapshots");liveIndex=new LiveIndex(site);
         browserCache=new BrowserCache(site,config);meshCache=new MeshCache(browserCache,config);
+        liveIndex.stream=Boolean.parseBoolean(config.getProperty("webSocketEnabled","false"));
         liveIndex.serveParts=meshCache.limit>0;geometry=new GeometryCache(browserCache,config,liveIndex);
     }
     // Resolve once so both listeners bind exactly the addresses checked here.
@@ -92,7 +94,8 @@ final class Web implements AutoCloseable {
             InetSocketAddress endpoint=new InetSocketAddress(address,port);
             HttpServer server;
             boolean relay=tls!=null&&!address.isLoopbackAddress();
-            if(tls==null)server=HttpServer.create(endpoint,64);
+            if(liveIndex.stream)server=HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(),0),64);
+            else if(tls==null)server=HttpServer.create(endpoint,64);
             else{
                 HttpsServer secure=HttpsServer.create(relay?new InetSocketAddress(InetAddress.getLoopbackAddress(),0):endpoint,64);
                 secure.setHttpsConfigurator(new HttpsConfigurator(tls));
@@ -102,7 +105,12 @@ final class Web implements AutoCloseable {
             server.createContext("/",this::handle);
             server.setExecutor(pool);server.start();
             int actualPort=server.getAddress().getPort();
-            if(relay){
+            if(liveIndex.stream){
+                StreamHost front;
+                try{front=new StreamHost(this,endpoint,server.getAddress(),tls);}
+                catch(IOException e){server.stop(0);servers.remove(server);throw e;}
+                streams.add(front);actualPort=front.port();
+            }else if(relay){
                 TlsRelay front;
                 try{front=new TlsRelay(endpoint,server.getAddress());}
                 catch(IOException e){server.stop(0);servers.remove(server);throw e;}
@@ -288,6 +296,7 @@ final class Web implements AutoCloseable {
         }finally{req.close();}
     }
     public void close(){
+        for(StreamHost stream:streams)stream.close();
         for(TlsRelay relay:relays)relay.close();
         for(HttpServer s:servers)s.stop(0);
         pool.shutdownNow();geometry.close();meshCache.close();browserCache.close();Published.close(site);

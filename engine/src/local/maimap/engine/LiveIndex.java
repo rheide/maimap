@@ -11,7 +11,7 @@ import static local.maimap.engine.IO.*;
  * and screenshot tools keep their complete, self-contained manifest. */
 final class LiveIndex {
     private final Path mv;
-    boolean trackGeometry,serveParts;
+    boolean trackGeometry,serveParts,stream;
     private volatile Set<String> modelPages=Collections.emptySet();
     final GridMaterials grid=new GridMaterials();
     volatile GeometryScene geometry;
@@ -44,6 +44,7 @@ final class LiveIndex {
         for(RegionIndex.Bin bin:updated.bins){
             next.put(bin.name,bin.blob);names.add(bin.name);bins.add(bin.encoded);
         }
+        if(stream)data.addProperty("tileStream",true);
         if(serveParts){
             JsonObject files=data.getAsJsonObject("catalogFiles");
             if(files.has("pages")&&files.has("pageSize")&&files.get("pageSize").getAsInt()==512){

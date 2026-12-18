@@ -6,17 +6,17 @@ Planned integrations are documented separately in the [JourneyMap proposal](docs
 
 ## Using the installed JAR
 
-Download the [Forge 1.12.2 JAR](releases/maimap-1.2.2-forge-1.12.2.jar) or [NeoForge 1.21.1 JAR](releases/maimap-1.2.2-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
+Download the [Forge 1.12.2 JAR](releases/maimap-1.2.3-forge-1.12.2.jar) or [NeoForge 1.21.1 JAR](releases/maimap-1.2.3-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
 
-Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap-1.2.2-forge-1.12.2.jar` with `mods/maimap-1.2.2-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
+Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap-1.2.3-forge-1.12.2.jar` with `mods/maimap-1.2.3-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
 
 | Task | Command |
 |---|---|
-| List entry points | `java -jar mods/maimap-1.2.2-forge-1.12.2.jar --help` |
-| Save a PNG | `java -jar mods/maimap-1.2.2-forge-1.12.2.jar --screenshot --site maimap/overworld -o surface.png` |
-| Export a 1,000 × 1,000 static map | `java -jar mods/maimap-1.2.2-forge-1.12.2.jar --export maimap/overworld my-map 100 -100 1000` |
-| Check a Forge pregen job | `java -jar mods/maimap-1.2.2-forge-1.12.2.jar pregen --center 100 -100 --radius 500 --dry-run` |
-| Run a separate read-only host | `java -jar mods/maimap-1.2.2-forge-1.12.2.jar config/maimap-reader.properties` |
+| List entry points | `java -jar mods/maimap-1.2.3-forge-1.12.2.jar --help` |
+| Save a PNG | `java -jar mods/maimap-1.2.3-forge-1.12.2.jar --screenshot --site maimap/overworld -o surface.png` |
+| Export a 1,000 × 1,000 static map | `java -jar mods/maimap-1.2.3-forge-1.12.2.jar --export maimap/overworld my-map 100 -100 1000` |
+| Check a Forge pregen job | `java -jar mods/maimap-1.2.3-forge-1.12.2.jar pregen --center 100 -100 --radius 500 --dry-run` |
+| Run a separate read-only host | `java -jar mods/maimap-1.2.3-forge-1.12.2.jar config/maimap-reader.properties` |
 
 For the reader, **first** create the [read-only configuration](README.md#run-independently-or-share-one-map) with `readOnly=true`, a different port and the same `dataDir`. Only one writer can own the map. The screenshot and export commands read the published map directly and exit. They can run with Minecraft online or offline. For custom paths, replace `maimap/overworld` with the published directory beside its live MVStore files.
 
@@ -25,13 +25,13 @@ For the reader, **first** create the [read-only configuration](README.md#run-ind
 No display, browser, source checkout or additional software is required. The camera center uses X, Y and Z in blocks. Span is the vertical field of view in blocks. The file defaults to `surface.png` in the current directory and replaces an existing file of the same name.
 
 ```sh
-java -jar mods/maimap-1.2.2-forge-1.12.2.jar --screenshot --site maimap/overworld --center 100 149 -100 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
+java -jar mods/maimap-1.2.3-forge-1.12.2.jar --screenshot --site maimap/overworld --center 100 149 -100 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
 ```
 
 To reuse a view, copy the map URL after positioning the camera. Quote it so your shell preserves the ampersands. The command reads coordinates from the URL locally. Choose the correct dimension with `--site`.
 
 ```sh
-java -jar mods/maimap-1.2.2-forge-1.12.2.jar --screenshot --site maimap/overworld --view "http://127.0.0.1:8139/?x=100&y=149&z=-100&az=45&pitch=30&span=340" -o town.png
+java -jar mods/maimap-1.2.3-forge-1.12.2.jar --screenshot --site maimap/overworld --view "http://127.0.0.1:8139/?x=100&y=149&z=-100&az=45&pitch=30&span=340" -o town.png
 ```
 
 | Option | Effect |
@@ -158,7 +158,17 @@ The mobile viewer decodes up to two model pages at once in one worker. It budget
 
 The live HTML stores tile bounds in 512-block groups. Each group starts with its signed grid coordinates. Tile records contain publication ordinal, X, Z, width, depth, minimum and maximum Y, and version or zero. Ordinal and position use deltas from the preceding record, starting at zero. The viewer expands groups on demand, including for edits outside the current view. Prediction metadata stays in the archive.
 
-The JDK serves HTTP/1.1 over plain HTTP or HTTPS. To enable HTTPS set `httpsEnabled=true`, `httpsPort=8140` (or any unused port), `httpsCert` to a PEM certificate chain with the leaf first, and `httpsKey` to the corresponding unencrypted PKCS#8 PEM key. Relative paths resolve from the server directory. Protect the key and keep it outside the map folder. Set `httpEnabled=false` for HTTPS only. A reverse proxy can terminate HTTP/2 and forward to a loopback HTTP listener. The viewer polls for revisions and streams batches over ordinary HTTP requests.
+The JDK serves HTTP/1.1 over plain HTTP or HTTPS. To enable HTTPS set `httpsEnabled=true`, `httpsPort=8140` (or any unused port), `httpsCert` to a PEM certificate chain with the leaf first, and `httpsKey` to the corresponding unencrypted PKCS#8 PEM key. Relative paths resolve from the server directory. Protect the key and keep it outside the map folder. Set `httpEnabled=false` for HTTPS only. A reverse proxy can terminate HTTP/2 and forward to a loopback HTTP listener. The viewer polls for revisions over HTTP with either transport.
+
+With `webSocketEnabled=false` (the default), for non-loopback HTTPS binds, the engine relays encrypted bytes to its own ephemeral loopback HTTPS listener. This keeps the JDK HTTPS server from resolving each visitor’s IP address before the handshake. The relay runs one selector thread with up to 64 connections per bind and two 16 KiB buffers per connection. The HTTPS handler sees a loopback peer. Apply any source IP restrictions at the external firewall or proxy. No separate proxy installation or additional firewall port is needed.
+
+With `webSocketEnabled=true`, a Java socket listener on each configured port accepts HTTP/1.1 and WebSocket upgrades. HTTPS and WSS terminate TLS at this listener. Ordinary requests pass to the JDK HTTP handler on a private, ephemeral loopback port. This hop is plaintext, so use a trusted host. Each bind allows 16 streaming sessions and up to 96 transport threads shared with ordinary connections. Idle threads retire after 15 seconds. No separate service or extra public port is required.
+
+A desktop browser connects to `/_maimap/_` for the main map or `/_maimap/<dimension>` for another map. Use a reverse proxy that protects these paths, preserves Host and Origin, and forwards the upgrade using the same scheme. An HTTPS proxy with a plain HTTP upstream will fail the strict origin check and use HTTP batches instead.
+
+The `maimap.v1` protocol accepts masked binary requests for cache hashes, cancellations and acknowledgements. Camera selection, short-range prediction and cache inventory stay in the browser. It requests the two nearest full-detail meshes during fast approaches and cancels queued work when the selection changes. The server sends existing gzip members in chunks of at most 60 KiB with at most 12 unacknowledged frames. Each response has a big-endian request ID and total compressed size. A size of zero indicates a cache miss. Web requests cannot create capture records or supply geometry. The trusted Minecraft capture channel remains independent.
+
+The normal WebSocket path carries full-detail geometry. Smaller dependency requests, wide grids, snapshots, mobile and static maps retain their existing loading paths. The optional `stream=all` query also sends model part requests over the socket when capacity permits. `stream=0` disables WebSocket use for that tab. A stalled or disconnected stream releases outstanding requests to the ordinary HTTP path.
 
 Each batch identifies immutable members by hash. A little-endian table gives the cumulative end offsets of up to 16 gzip members, including the table itself. Responses are capped at 4 MiB, or 16 MiB for atlas batches containing original PNGs. The server flushes at member boundaries. The viewer can decompress completed members before the rest arrive and retry individual URLs on failure.
 
@@ -182,7 +192,7 @@ With shared geometry enabled, the writable map host owns one low-priority Java w
 
 The host owns a separate `<site>-cache.mv` store. One writer drains up to 32 entries per commit from a queue bounded by 64 entries and 8 MiB. A full queue skips optional writes. The geometry index and its payloads publish together. To clear this cache stop the writer and mirrors and remove only the matching `<site>-cache.mv` and `<site>-cache.mv.*` files.
 
-The desktop viewer checks its own cache first. On a miss it groups up to 12 matching shared keys in camera order. The read-only server routes stream a little-endian offset table followed by individual gzip members, with a maximum of 16 members and 16 MiB per request. Missing members invalidate that batch and the viewer rebuilds locally. After a new view settles, eligible desktop tabs revalidate the index at most once every 15 seconds. Unchanged indexes return HTTP 304. Refreshing the index does not evict displayed geometry.
+The desktop viewer checks its own cache first. HTTP batches group up to three full-detail keys or twelve grid keys in camera order on live maps. The read-only server routes stream a little-endian offset table followed by individual gzip members, with a maximum of 16 members and 16 MiB per request. Missing members invalidate that batch and the viewer rebuilds locally. After a new view settles, eligible desktop tabs revalidate the index at most once every 15 seconds. Unchanged indexes return HTTP 304. Refreshing the index does not evict displayed geometry.
 
 Both loader builds compile the same Java 8 mesh worker. When changing the geometry format, compare decoded buffers and draw metadata against `viewer.js` and update both producers together.
 
@@ -289,4 +299,4 @@ electron engine/test/https-viewer.cjs 'https://127.0.0.1:8140/?x=1856&y=149&z=-1
 ```
 Set `MAIMAP_INTERRUPT=1` to zoom and drag as soon as the first terrain appears. The result includes whether loading was still active and the time to check camera displacement after the first two mouse moves.
 
-For non-loopback HTTPS binds, the engine relays encrypted bytes to its own ephemeral loopback HTTPS listener. This keeps the JDK HTTPS server from resolving each visitor’s IP address before the handshake. The relay runs one selector thread with up to 64 connections per bind and two 16 KiB buffers per connection. The HTTPS handler sees a loopback peer. Apply any source IP restrictions at the external firewall or proxy. No separate proxy installation or additional firewall port is needed.
+Set `MAIMAP_ZOOM_IN=1` for a ten-step zoom from the wide view into full detail. Set `MAIMAP_EXPECT_STREAM=1` to require actual deliveries on a map with a warm geometry cache. Use the same URL with `stream=0` and unset the delivery assertion to compare HTTP.

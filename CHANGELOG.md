@@ -1,5 +1,10 @@
 # MaiMap changelog
 
+## 1.2.3
+
+- Add optional, read-only WebSocket streaming for cached full-detail meshes on the existing map ports. It uses the JDK and falls back to HTTP on disconnect.
+- Start uncached builds earlier, reduce full-detail HTTP batch size and prefetch nearby geometry during rapid zooms. No changes to the storage format or Forge client capture protocol.
+
 ## 1.2.2
 
 - Avoid blocking reverse DNS lookups for remote HTTPS connections. Keep the same certificate, public port and HTTP/1.1 protocol.

@@ -57,9 +57,18 @@ async function trial(address,n){
             results.busy=await js('!!(loadingKey||pending)');
         }else await settle('load',start);
         start=Date.now();
-        assert(await js(`(()=>{const old=span;
-            canvas.dispatchEvent(new WheelEvent("wheel",{deltaY:480,clientX:500,clientY:350,cancelable:true}));
-            return span>old})()`));
+        if(process.env.MAIMAP_ZOOM_IN==='1'){
+            const wide=await js('span');
+            for(let i=0;i<10;i++){
+                await js('canvas.dispatchEvent(new WheelEvent("wheel",{deltaY:-150,cancelable:true}))');
+                await sleep(40);
+            }
+            assert(await js('span')<wide);
+        }else{
+            assert(await js(`(()=>{const old=span;
+                canvas.dispatchEvent(new WheelEvent("wheel",{deltaY:480,clientX:500,clientY:350,cancelable:true}));
+                return span>old})()`));
+        }
         if(!interrupt)await settle('zoom',start);
         start=Date.now();
         const [old,captures]=await js('[target[0],pixelCaptures]');
@@ -73,6 +82,8 @@ async function trial(address,n){
         await settle('pan',start);
         assert.notEqual(await js('target[0]'),old);
         results.connections=connections.size;
+        results.stream=await js('typeof tileStream==="undefined"?null:tileStream?.stats');
+        if(process.env.MAIMAP_EXPECT_STREAM==='1')assert(results.stream?.received>0,'Expected streamed geometry');
         console.log(JSON.stringify(results));
     }finally{win.destroy()}
 }

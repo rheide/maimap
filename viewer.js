@@ -479,10 +479,116 @@ const fetchPack=async url=>{
 };
 // Share compressed model groups across workers. A cold group falls back
 // to its single parent page while the host prepares smaller responses.
+// One read-only session per live map. Tile selection and cache checks stay
+// local: the server only receives missing content IDs, cancellations and ACKs.
+function openTileStream(){
+    const mode=mapParams().get('stream');
+    if(!data.tileStream||mode==='0'||mapParams().get('meshCache')==='0'||data.staticDemo||captureDate||compactMobile||!window.WebSocket)return;
+    const dim=location.pathname.match(/^\/d\/([a-zA-Z0-9_-]+)\//)?.[1]??'_';
+    const address=(location.protocol==='https:'?'wss://':'ws://')+location.host+'/_maimap/'+dim;
+    const jobs=new Map(),byKey=new Map(),warm=new Map();
+    const stats={received:0,cancelled:0,bytes:0,misses:0};
+    let socket,serial=0,retry=0,timeout,warmBytes=0;
+    const ack=Uint8Array.of(4);
+    function finish(job,value){
+        jobs.delete(job.id);byKey.delete(job.key);
+        job.resolve(value);
+        if(!jobs.size)clearTimeout(timeout);
+    }
+    function fail(ws){
+        if(socket!==ws)return;
+        socket=null;retry=performance.now()+5000;
+        ws.close();
+        for(const job of jobs.values())finish(job,undefined);
+    }
+    function watchdog(ws){
+        clearTimeout(timeout);
+        if(jobs.size)timeout=setTimeout(()=>fail(ws),3500);
+    }
+    function connect(){
+        if(socket||performance.now()<retry)return;
+        let ws;
+        try{ws=new WebSocket(address,'maimap.v1')}catch{retry=Infinity;return}
+        socket=ws;ws.binaryType='arraybuffer';
+        ws.onerror=()=>fail(ws);
+        ws.onclose=()=>{
+            if(ws!==socket)return;
+            if(jobs.size||!ws.protocol)fail(ws);
+            else socket=null;
+        };
+        ws.onmessage=({data:frame})=>{
+            if(ws!==socket)return;
+            if(frame.byteLength<8||frame.byteLength>61448)return fail(ws);
+            const view=new DataView(frame),job=jobs.get(view.getUint32(0)),size=view.getUint32(4);
+            ws.send(ack);
+            stats.bytes+=frame.byteLength;
+            if(!job)return; // A cancelled frame can still be in flight.
+            watchdog(ws);
+            if(size>16777216||(job.size!==undefined&&job.size!==size)||job.used+frame.byteLength-8>size)return fail(ws);
+            job.size=size;
+            job.parts.push(new Uint8Array(frame,8));job.used+=frame.byteLength-8;
+            if(job.used!==size)return;
+            if(!size){stats.misses++;finish(job,null);return}
+            const blob=new Blob(job.parts);
+            stats.received++;
+            if(job.tile){
+                warm.set(job.key,blob);warmBytes+=size;
+                while(warmBytes>12*1024*1024){
+                    const first=warm.keys().next().value;
+                    warmBytes-=warm.get(first).size;warm.delete(first);
+                }
+            }
+            finish(job,blob);
+        };
+    }
+    function available(){
+        if(captureDate||!data.tileStream)return false;
+        connect();
+        return socket?.readyState===WebSocket.OPEN;
+    }
+    function ask(key,tile,predict=false){
+        if(warm.has(key))return warm.get(key);
+        const existing=byKey.get(key);
+        if(existing){
+            if(!predict)existing.predictedUntil=0;
+            return existing.promise;
+        }
+        if(!available()||jobs.size>=32)return;
+        const id=++serial,cmd=new Uint8Array(tile?37:38);
+        cmd[0]=tile?1:2;
+        new DataView(cmd.buffer).setUint32(1,id);
+        for(let i=5;i<cmd.length;i++)cmd[i]=parseInt(key.slice(2*i-10,2*i-8),16);
+        const job={id,key,tile,parts:[],used:0,predictedUntil:predict?performance.now()+150:0};
+        job.promise=new Promise(resolve=>job.resolve=resolve);
+        jobs.set(id,job);byKey.set(key,job);
+        if(jobs.size===1)watchdog(socket);
+        socket.send(cmd);
+        return job.promise;
+    }
+    function retain(keys,step){
+        const now=performance.now();
+        for(const job of jobs.values())if(job.tile&&!keys.has(job.tile)){
+            if(step===2&&moving&&previousZoom&&job.predictedUntil>now)continue;
+            const cmd=Uint8Array.of(3,0,0,0,0);
+            new DataView(cmd.buffer).setUint32(1,job.id);
+            if(socket?.readyState===WebSocket.OPEN)socket.send(cmd);
+            stats.cancelled++;finish(job,false);
+        }
+    }
+    window.addEventListener('pagehide',()=>socket?.close());
+    connect();
+    return {ask,retain,available,stats,models:mode==='all'};
+}
+let tileStream;
 const queuedParts=[];
 const modelPart=packReader(key=>new Promise((resolve,reject)=>{
-    queuedParts.push({key,resolve,reject});
-    if(queuedParts.length===1)setTimeout(flushParts,2);
+    function http(){
+        queuedParts.push({key,resolve,reject});
+        if(queuedParts.length===1)setTimeout(flushParts,2);
+    }
+    const request=tileStream?.models&&tileStream.ask(key);
+    if(request)request.then(blob=>blob===undefined?http():blob?resolve(blob):reject(Error('Cold group')));
+    else http();
 }),compactMobile?256:2048,(compactMobile?4:32)*1024*1024);
 function flushParts(){
     while(queuedParts.length){
@@ -2875,17 +2981,32 @@ function hintGeometry(tiles,step,autoGrid){
 function planMeshes(tiles,step,autoGrid,catalog){
     if(!meshDB||coverageStep||step<1||step>4)return;
     const pending=tiles.filter(t=>!tileMeshes.has(t.key)&&!t.tile.wide);
-    for(let i=0;i<pending.length;i+=12){
-        const group=pending.slice(i,i+12);
+    // Find expensive cold tiles early. Let one lane fetch their region and
+    // model dependencies while the others decode the center of the view.
+    if(step===1&&!data.staticDemo&&sharedMeshes.size){
+        for(const item of pending.slice(0,18)){
+            item.hash=meshKey(item.scene,[item.tile],1,false,catalog).catch(()=>null);
+            item.hash.then(id=>{item.cold=id&&!meshKeys?.has(id)&&!sharedMeshes.has(id)});
+        }
+    }
+    const batchSize=step===1&&!data.staticDemo?3:12;
+    for(let i=0;i<pending.length;i+=batchSize){
+        const group=pending.slice(i,i+batchSize);
         let ready;
         for(const t of group)t.plan=()=>ready??=Promise.all(group.map(async item=>{
             const {tile,scene}=item;
-            item.identifier=await meshKey(scene,[tile,...tileNeighbors(scene,tile,step)],step,autoGrid,catalog).catch(()=>null);
+            item.identifier=await (item.hash??meshKey(scene,[tile,...tileNeighbors(scene,tile,step)],step,autoGrid,catalog).catch(()=>null));
         })).then(()=>{
             const remote=group.filter(t=>!meshKeys?.has(t.identifier)&&sharedMeshes.has(t.identifier));
             if(!remote.length)return;
             if(data.staticDemo){
                 for(const t of remote)t.geometry=data.meshes[t.identifier];
+                return;
+            }
+            if(step===1&&tileStream?.available()){
+                for(const item of remote)item.geometry={tile:item.key};
+                // Start nearby members before a worker is free to decode them.
+                for(const item of remote)if(wantedKeys.has(item.key))tileStream.ask(item.identifier,item.key);
                 return;
             }
             const path='batch/geometry/'+remote.map(t=>t.identifier).join('-');
@@ -2905,6 +3026,11 @@ async function readMesh(key,geometry){
                 const blob=await readPack(geometry);
                 if(start>=end||end>blob.size)return;
                 member=blob.slice(start,end);
+            }else if(geometry.tile){
+                member=await tileStream.ask(key,geometry.tile);
+                if(member===false)return;
+                if(member===undefined)member=await readPack.member('batch/geometry/'+key+'#0');
+                if(!member){sharedMeshes.delete(key);return}
             }else member=await readPack.member(geometry);
         }
         const raw=await readMeshBuffer(key,member);
@@ -3083,7 +3209,8 @@ async function loadDistrictTiles(scene,step){
         if(data.regions&&!moving)streamRegions(selected);
         hintGeometry(selected,step,autoGrid);
         planMeshes(selected,step,autoGrid,data.catalogFiles);
-        wantedTiles=selected;wantedKeys=new Set(selected.map(t=>t.key));loadingKey=key;activeStep=step;showDistrictTiles();
+        wantedTiles=selected;wantedKeys=new Set(selected.map(t=>t.key));
+        tileStream?.retain(wantedKeys,step);loadingKey=key;activeStep=step;showDistrictTiles();
     }
     if(buildingTile && (buildingTile.step!==step||buildingTile.autoGrid!==autoGrid||buildingTile.catalog!==data.catalogFiles))cancelTileBuild();
     if(buildingTile)return buildingTile.promise;
@@ -3120,6 +3247,8 @@ async function loadDistrictTiles(scene,step){
     const inFlight=new Set();
     async function run(lane){
         let region,worker,detailFile;
+        if(lane===count-1&&count>1&&step===1&&sharedMeshes.size)
+            await Promise.all(wantedTiles.slice(0,18).map(t=>t.hash));
         while(!task.cancelled){
             const missing=t=>!tileMeshes.has(t.key)&&!inFlight.has(t.key);
             // Finish a nearby region while its decoded neighbors are still hot.
@@ -3128,7 +3257,8 @@ async function loadDistrictTiles(scene,step){
             const follow=test=>!moving&&(step>1?
                 region!=null&&wantedTiles.find(t=>t.tile.regionId===region&&test(t)):
                 detailFile&&wantedTiles.find(t=>t.tile.files[1]===detailFile&&test(t)));
-            const next=(coverageStep&&(follow(candidate)||wantedTiles.find(candidate)))||follow(missing)||wantedTiles.find(missing);
+            const cold=lane===count-1&&count>1&&step===1&&wantedTiles.find(t=>t.cold&&missing(t));
+            const next=cold||(coverageStep&&(follow(candidate)||wantedTiles.find(candidate)))||follow(missing)||wantedTiles.find(missing);
             if(!next)return;
             const {tile,scene,key}=next;
             region=tile.regionId;
@@ -3252,6 +3382,23 @@ async function loadScene(keepCamera=false){
         activeStep=step;loadedKey=key;loadingKey='';statusBox.hidden=true;requestDraw();
     }catch(e){if(id===selection){loadingKey='';throw e}}
 }
+// A fast wheel gesture crossing the last grid level usually continues to
+// block detail. Speculate only on the two nearest already-published meshes.
+let previousZoom=0;
+function predictDetail(f,final){
+    const now=performance.now(),rapid=now-previousZoom<110;
+    previousZoom=f<1?now:0;
+    if(!rapid||f>=1||final!==2||!tileStream?.available()||!meshDB||!sharedMeshes.size||
+       span*f*f*f>canvas.clientHeight/1.75||!data.catalogFiles)return;
+    const scene=active;
+    for(const item of selectDistrictTiles(scene,1,0).slice(0,2)){
+        if(tileMeshes.has(item.key))continue;
+        meshKey(scene,[item.tile],1,false,data.catalogFiles).then(id=>{
+            if(scene===active&&previousZoom===now&&sharedMeshes.has(id)&&!meshKeys?.has(id))
+                tileStream.ask(id,item.key,true);
+        }).catch(()=>{});
+    }
+}
 function zoom(f){
     if(!active)return;
     const maxSpan=data.publicVanilla?Math.max(3072,canvas.clientHeight*32):active.size*(active.tiles?3:24);
@@ -3268,6 +3415,7 @@ function zoom(f){
             else coverageStep=grids[16]&&final===16?16:grids[8]?8:grids[4]?4:grids[2]?2:0;
         }
         if(coverageStep||active.wide?.[final]||desiredStep()!==activeStep)loadDistrictView(active).catch(fail);
+        if(auto&&tileStream)predictDetail(f,final);
     }else loadScene(true).catch(fail);
 }
 function pan(dx,dy){
@@ -4180,6 +4328,7 @@ function advanceTimeline(){
 }
 async function init(){
     const timeline=setupTimeline();
+    tileStream=openTileStream();
     if(!data.staticDemo&&!data.seedMode){
         dimensionMenu();
         setInterval(()=>{if(!document.hidden)dimensionMenu()},30000);
