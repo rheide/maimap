@@ -260,6 +260,14 @@ public final class MapService {
             List<String> args=new ArrayList<>(Arrays.asList(java,"-Xmx"+heap+"m",
                 "-XX:+IgnoreUnrecognizedVMOptions","-XX:+ExitOnOutOfMemoryError","-XX:ActiveProcessorCount=2",
                 "-Djava.awt.headless=true","-jar",engine.toString()));
+            // Large Java 8 hosts otherwise use throughput GC, which can
+            // stop every HTTP handler for seconds during a catalog rebuild.
+            // Leave explicit collector choices and the game JVM untouched.
+            if(heap>=2048&&"1.8".equals(System.getProperty("java.specification.version"))
+                    &&!String.valueOf(System.getenv("JAVA_TOOL_OPTIONS")).contains("GC")
+                    &&!String.valueOf(System.getenv("_JAVA_OPTIONS")).contains("GC")
+                    &&System.getProperty("java.vm.name","").contains("Server VM"))
+                args.add(1,"-XX:+UseG1GC");
             Collections.addAll(args,command);
             for(String key:options.stringPropertyNames())args.add(key+"="+options.getProperty(key).trim());
             if(save!=null){args.add("server=.");args.add("world="+save.getCanonicalPath());args.add("waitForSave=true");}

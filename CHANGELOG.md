@@ -1,5 +1,11 @@
 # MaiMap changelog
 
+## 1.2.1
+
+- Warm the Overworld index on startup and rebuild only affected regions for ordinary edits. Open tabs can fetch existing regions during refreshes.
+- Increase the number of concurrent HTTP and HTTPS downloads so slow connections leave room for terrain requests. Idle workers exit after 30 seconds.
+- Use G1 for large Java 8 hosted map processes to reduce pauses. Minecraft keeps its own JVM settings.
+
 ## 1.2.0
 
 - Use pure Java MVStore for live maps, dimension data, snapshots and browser caches. [Convert existing SQLite maps offline](tools/mvstore/README.md#upgrade-a-sqlite-map).

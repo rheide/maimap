@@ -16,6 +16,9 @@ final class LiveIndex {
     final GridMaterials grid=new GridMaterials();
     volatile GeometryScene geometry;
     private String stamp;
+    private boolean gridReady;
+    private RegionIndex layout;
+    private final Object regionLock=new Object();
     private byte[] html;
     private Map<String,byte[]> regions=Collections.emptyMap();
     private final Map<String,byte[]> retired=new LinkedHashMap<>();
@@ -27,40 +30,19 @@ final class LiveIndex {
         if(MvFiles.exists(mv))try(MvFiles.View v=MvFiles.at(mv).read()){
             if(v.get("map_info","publication")==null)return null;
             String current=text(v.get("map_info","publication"));
-            if(current.equals(stamp))return html;
-            return project(v.get("map_info","header"),visit->MvRead.tiles(v,visit),current);
+            if(current.equals(stamp)&&gridReady==(!grid.empty()))return html;
+            return project(v.get("map_info","header"),layout==null?RegionIndex.build(v):layout.refresh(v),current);
         }
         return null;
     }
-    private byte[] project(byte[] header,MapStore.Tiles source,String current)throws IOException{
+    private byte[] project(byte[] header,RegionIndex updated,String current)throws IOException{
         JsonObject data=parse(text(unzip(header)));
         JsonObject scene=data.getAsJsonArray("scenes").get(0).getAsJsonObject();
-        Map<Long,Integer> ids=new LinkedHashMap<>();
-        List<ByteArrayOutputStream> groups=new ArrayList<>();
-        JsonArray bounds=new JsonArray();
-        source.each(t->{
-            if(bounds.size()==0)data.add("levels",JSON.toJsonTree(t.getAsJsonObject("files").keySet()));
-            long id=ArchiveUpdates.key(num(t,"x")>>9,num(t,"z")>>9);
-            int region=ids.computeIfAbsent(id,k->{groups.add(new ByteArrayOutputStream());return groups.size()-1;});
-            ByteArrayOutputStream group=groups.get(region);
-            group.write(group.size()==0?'[':',');
-            group.write(bytes(JSON.toJson(t)));
-            JsonArray row=new JsonArray();
-            for(String field:BOUNDS)row.add(t.has(field)?num(t,field):0);
-            row.add(region);
-            if(t.has("liveVersion"))row.add(t.get("liveVersion"));
-            bounds.add(row);
-        });
-        scene.add("tiles",bounds);
         Map<String,byte[]> next=new HashMap<>();
-        JsonArray names=new JsonArray();
-        for(ByteArrayOutputStream group:groups){
-            group.write(']');
-            byte[] raw=group.toByteArray();
-            String name="region-"+hex(hash(raw))+".json.gz";
-            byte[] body=regions.get(name);
-            if(body==null)body=gzip(raw);
-            next.put(name,body);names.add(name);
+        JsonArray names=new JsonArray(),bins=new JsonArray();
+        if(updated.levels!=null)data.add("levels",updated.levels);
+        for(RegionIndex.Bin bin:updated.bins){
+            next.put(bin.name,bin.blob);names.add(bin.name);bins.add(bin.encoded);
         }
         if(serveParts){
             JsonObject files=data.getAsJsonObject("catalogFiles");
@@ -71,55 +53,45 @@ final class LiveIndex {
                 data.addProperty("modelParts",true);
             }
         }
-        if(!grid.empty())data.addProperty("gridMaterials",true);
+        boolean hasGrid=!grid.empty();
+        if(hasGrid)data.addProperty("gridMaterials",true);
         data.add("regions",names);
         data.addProperty("packed",true);
         if(trackGeometry){
-            geometry=new GeometryScene(scene,data.getAsJsonObject("catalogFiles"),bounds,names,next);
+            geometry=new GeometryScene(scene,data.getAsJsonObject("catalogFiles"),updated);
             data.addProperty("autoGeometry",true);
         }
         // Keep the persisted scene and server geometry ordinals intact. The
         // live viewer opens each 512-block bin only as it approaches the camera.
         scene.add("tiles",new JsonArray());
-        data.add("tileBins",tileBins(bounds,groups.size()));
+        data.add("tileBins",bins);
         byte[] result=gzip(bytes(Engine.template().replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
-        // Allow tabs that opened before an edit to finish fetching the old regions.
-        regions.forEach((key,value)->{
-            if(!next.containsKey(key)&&retired.putIfAbsent(key,value)==null)retiredBytes+=value.length;
-        });
-        Iterator<byte[]> it=retired.values().iterator();
-        while(retiredBytes>8*1024*1024){retiredBytes-=it.next().length;it.remove();}
-        regions=next;html=result;stamp=current;
+        gridReady=hasGrid;
+        layout=updated;
+        install(next);
+        html=result;stamp=current;
         return html;
     }
-    static JsonArray tileBins(JsonArray bounds,int count){
-        StringBuilder[] rows=new StringBuilder[count];
-        int[] previous=new int[count];
-        for(int ordinal=0;ordinal<bounds.size();ordinal++){
-            JsonArray row=bounds.get(ordinal).getAsJsonArray();
-            int id=row.get(6).getAsInt();
-            int x=row.get(0).getAsInt(),z=row.get(1).getAsInt();
-            if(rows[id]==null)rows[id]=new StringBuilder().append(x>>9).append(',').append(z>>9);
-            else{
-                JsonArray last=bounds.get(previous[id]).getAsJsonArray();
-                x-=last.get(0).getAsInt();z-=last.get(1).getAsInt();
-            }
-            StringBuilder out=rows[id];
-            out.append(',').append(ordinal-previous[id]).append(',').append(x).append(',').append(z);
-            previous[id]=ordinal;
-            for(int j=2;j<6;j++)out.append(',').append(row.get(j).getAsInt());
-            out.append(',');
-            if(row.size()>7)out.append(JSON.toJson(row.get(7)));else out.append('0');
+    private void install(Map<String,byte[]> next){
+        synchronized(regionLock){
+            // Allow tabs that opened before an edit to finish fetching the old regions.
+            regions.forEach((key,value)->{
+                if(!next.containsKey(key)&&retired.putIfAbsent(key,value)==null)retiredBytes+=value.length;
+            });
+            Iterator<byte[]> it=retired.values().iterator();
+            while(retiredBytes>8*1024*1024){retiredBytes-=it.next().length;it.remove();}
+            regions=next;
         }
-        JsonArray bins=new JsonArray();
-        for(StringBuilder row:rows)bins.add(row.toString());
-        return bins;
     }
     static final String[] BOUNDS={"x","z","width","depth","ymin","ymax"};
 
-    synchronized byte[] region(String name)throws IOException{
-        if(stamp==null)page();
-        return regions.getOrDefault(name,retired.get(name));
+    byte[] region(String name)throws IOException{
+        // A refresh must never hold up panning in an already-open tab.
+        synchronized(regionLock){
+            if(!regions.isEmpty())return regions.getOrDefault(name,retired.get(name));
+        }
+        page();
+        synchronized(regionLock){return regions.getOrDefault(name,retired.get(name));}
     }
 
     // Virtual packs are immutable lists of existing hashes, with one cumulative
@@ -218,11 +190,12 @@ final class LiveIndex {
             java.nio.ByteBuffer table=buffer(ends.length*4);
             for(int end:ends)table.putInt(end);
             out.write(table.array());
-            byte[] block=new byte[65536];
+            byte[] block=null;
             int start=table.capacity();
             for(int i=0;i<paths.length;i++){
                 if(memory[i]!=null)out.write(memory[i]);
                 else try(InputStream in=Files.newInputStream(paths[i],LinkOption.NOFOLLOW_LINKS)){
+                    if(block==null)block=new byte[65536];
                     for(int left=ends[i]-start;left>0;){
                         int n=in.read(block,0,Math.min(block.length,left));
                         if(n<0)throw new EOFException("Truncated map asset");

@@ -34,7 +34,10 @@ final class Web implements AutoCloseable {
     final MeshCache meshCache;
     final GeometryCache geometry;
     final List<HttpServer> servers=new ArrayList<>();
-    final ExecutorService pool=new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,
+    // JDK HTTPS does blocking socket writes. Four slow downloads used to
+    // starve every tile request. Allow two browsers' worth of connections
+    // and release idle workers. Extraction still has its own bounded pool.
+    final ThreadPoolExecutor pool=new ThreadPoolExecutor(12,12,30,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(64),new ThreadPoolExecutor.CallerRunsPolicy());
     volatile String status="Waiting for saved terrain";
     Web(Path site,Path bridge,Properties config){
@@ -63,6 +66,7 @@ final class Web implements AutoCloseable {
     void start()throws IOException{
         if(!Boolean.parseBoolean(config.getProperty("webEnabled","true")))return;
         checkAddresses();
+        pool.allowCoreThreadTimeOut(true);
         browserCache.start();geometry.start();
         boolean plain=Boolean.parseBoolean(config.getProperty("httpEnabled","true"));
         if(System.getProperty("sun.net.httpserver.nodelay")==null)
@@ -75,6 +79,12 @@ final class Web implements AutoCloseable {
             }
         }
         if(plain)listen(Integer.parseInt(config.getProperty("port","8139")),null);
+        // Warm the root directory before a browser needs it. Dimensions
+        // without listeners remain lazy to avoid loading the entire world.
+        if(MvFiles.exists(MvFiles.live(site)))pool.execute(()->{
+            try{liveIndex.page();}
+            catch(IOException failure){System.err.println("[MaiMap] Index warmup: "+failure);}
+        });
     }
     private void listen(int port,javax.net.ssl.SSLContext tls)throws IOException{
         for(InetAddress address:addresses){
@@ -252,7 +262,13 @@ final class Web implements AutoCloseable {
                 req.sendResponseHeaders(code,head?-1:length);
                 if(!head){
                     OutputStream out=req.getResponseBody();
-                    if(batch!=null)batch.write(out);
+                    if(batch!=null){
+                        // Group the offsets and first small member into one TLS record.
+                        // Large members still reach the viewer progressively.
+                        BufferedOutputStream stream=new BufferedOutputStream(out,16384);
+                        batch.write(stream);
+                        stream.flush();
+                    }
                     else if(in==null)out.write(body);
                     else{
                         byte[] buf=new byte[32768];int n;

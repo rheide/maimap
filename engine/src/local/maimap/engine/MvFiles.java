@@ -114,6 +114,28 @@ final class MvFiles {
             }
             return null;
         }
+        // Runs are newest first. The first shared immutable run starts an
+        // unchanged logical suffix, even if its older neighbors were compacted.
+        Set<Integer> changedScenes(String previous,int limit){
+            Set<Integer> ids=new HashSet<>();
+            if(token(previous).equals(token(version)))return ids;
+            Set<String> known=new HashSet<>();
+            for(int i=33;i<previous.length();i+=33)known.add(previous.substring(i,i+32));
+            for(int i=0;i<count(version);i++){
+                int pos=33+33*i;
+                if(known.contains(version.substring(pos,pos+32)))break;
+                for(String name:new String[]{"scenes","lods"}){
+                    MVMap<String,byte[]> m=parts.get(i).maps.get(name);
+                    if(m==null)continue;
+                    if(m.sizeAsLong()>limit*8L)return null;
+                    for(String key:m.keySet()){
+                        ids.add((int)Long.parseUnsignedLong(key.substring(0,16),16));
+                        if(ids.size()>limit)return null;
+                    }
+                }
+            }
+            return ids;
+        }
         Rows rows(String name){return new Rows(parts,name,"",false);}
         void scan(String name,String prefix,Visitor visitor)throws IOException{
             merge(parts,name,prefix,false,visitor);

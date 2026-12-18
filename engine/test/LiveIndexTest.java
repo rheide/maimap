@@ -39,12 +39,39 @@ public final class LiveIndexTest {
         Files.write(dir.resolve("page"),unzip(page));
         return manifest(dir.resolve("page"));
     }
+    static void incremental()throws Exception{
+        Path dir=Files.createTempDirectory(Paths.get("."),"edits");
+        LiveIndex live=new LiveIndex(dir);
+        JsonObject manifest=publish(live,dir,"a","b");
+        String first=manifest.getAsJsonArray("regions").get(0).getAsString();
+        byte[] original=live.region(first);
+        // Model a projection in progress. Existing tabs must still get immutable regions.
+        java.util.concurrent.FutureTask<byte[]> request=new java.util.concurrent.FutureTask<>(()->live.region(first));
+        synchronized(live){
+            new Thread(request).start();
+            check(request.get(2,java.util.concurrent.TimeUnit.SECONDS)==original);
+        }
+        try(MvDatabase db=new MvDatabase(MvFiles.live(dir))){
+            for(int i=0;i<20;i++){
+                JsonObject t=tile(128,"v"+i);
+                t.addProperty("liveVersion","v"+i);
+                db.put("scenes","0000000000000003",MvFormat.pack(bytes(JSON.toJson(t)),null));
+                MapStore.put(db,"publication",bytes("update"+i));db.commit();
+                if(i%5==0)db.store.drain();
+                LiveIndex rebuilt=new LiveIndex(dir);
+                check(Arrays.equals(live.page(),rebuilt.page()));
+                check(Arrays.equals(original,live.region(first)));
+            }
+        }
+        Published.close(dir);
+    }
     public static void main(String[] args)throws Exception{
-        if(args.length==1){
+        if(args.length==1&&!args[0].equals("--incremental")){
             Path dir=Files.createDirectories(Paths.get(args[0]));
             publish(new LiveIndex(dir),dir,"a","b");
             return;
         }
+        if(args.length==1&&args[0].equals("--incremental")){incremental();return;}
         Path dir=Files.createTempDirectory(Paths.get("."),"projection");
         String a=blob(dir,"lod-8",gzip(bytes("one"))),b=blob(dir,"lod-8",gzip(bytes("two")));
         String path="batch/lod-8/"+a.substring(6,70)+"-"+b.substring(6,70);

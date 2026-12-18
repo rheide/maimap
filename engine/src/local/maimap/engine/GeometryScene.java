@@ -16,20 +16,22 @@ final class GeometryScene {
     final Map<Long,List<Integer>> bins=new HashMap<>();
     final int count;
 
-    GeometryScene(JsonObject scene,JsonObject files,JsonArray rows,JsonArray names,Map<String,byte[]> regions){
+    GeometryScene(JsonObject scene,JsonObject files,RegionIndex layout){
         x=num(scene,"x");z=num(scene,"z");catalog=JSON.toJson(files);
-        count=rows.size();bounds=new int[count*6];versions=new String[count];
-        blobs=new byte[names.size()][];
-        int[] ordinal=new int[names.size()];
-        for(int i=0;i<count;i++){
-            JsonArray row=rows.get(i).getAsJsonArray();
-            int group=row.get(6).getAsInt();
-            String name=names.get(group).getAsString();
-            blobs[group]=regions.get(name);
-            versions[i]=row.size()>7?row.get(7).getAsString():name;
-            for(int j=0;j<4;j++)bounds[6*i+j]=row.get(j).getAsInt();
-            bounds[6*i+4]=group;bounds[6*i+5]=ordinal[group]++;
-            bins.computeIfAbsent(bin(left(i),top(i)),k->new ArrayList<>()).add(i);
+        count=layout.count;bounds=new int[count*6];versions=new String[count];
+        blobs=new byte[layout.bins.length][];
+        for(int group=0;group<layout.bins.length;group++){
+            RegionIndex.Bin bin=layout.bins[group];
+            blobs[group]=bin.blob;
+            List<Integer> list=new ArrayList<>(bin.ordinals.length);
+            bins.put(bin.location,list);
+            for(int j=0;j<bin.ordinals.length;j++){
+                int i=bin.ordinals[j];
+                versions[i]=bin.versions[j]==null?bin.name:bin.versions[j];
+                System.arraycopy(bin.coords,j*4,bounds,6*i,4);
+                bounds[6*i+4]=group;bounds[6*i+5]=j;
+                list.add(i);
+            }
         }
     }
     static long bin(int x,int z){return ArchiveUpdates.key(x>>9,z>>9);}

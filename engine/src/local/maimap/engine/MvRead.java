@@ -48,6 +48,21 @@ final class MvRead {
         }
         if(more)throw new IOException("Orphaned MV LOD row");
     }
+    static JsonObject tile(MvFiles.View v,int id)throws IOException{
+        String key=String.format(Locale.ROOT,"%016x",(long)id);
+        byte[] value=v.get("scenes",key);
+        if(value==null)return null;
+        byte[][] row=unpack(value,2);
+        JsonObject t=parse(text(row[0]));
+        JsonObject files=t.has("files")?t.getAsJsonObject("files"):new JsonObject();
+        if(row[1]!=null)files.addProperty("1",Storage.name(1,row[1]));
+        v.scan("lods",key+":",(k,hash)->{
+            int step=Integer.parseInt(k.substring(17),16);
+            files.addProperty(""+step,Storage.name(step,hash));
+        });
+        t.add("files",files);
+        return t;
+    }
     static byte[] restore(Path dir,String name)throws IOException{
         try(MvFiles.View v=MvFiles.at(MvFiles.history(dir)).read()){
             byte[] row=v.get("details",name);

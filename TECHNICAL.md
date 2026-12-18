@@ -6,17 +6,17 @@ Planned integrations are documented separately in the [JourneyMap proposal](docs
 
 ## Using the installed JAR
 
-Download the [Forge 1.12.2 JAR](releases/maimap-1.2.0-forge-1.12.2.jar) or [NeoForge 1.21.1 JAR](releases/maimap-1.2.0-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
+Download the [Forge 1.12.2 JAR](releases/maimap-1.2.1-forge-1.12.2.jar) or [NeoForge 1.21.1 JAR](releases/maimap-1.2.1-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
 
-Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap-1.2.0-forge-1.12.2.jar` with `mods/maimap-1.2.0-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
+Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap-1.2.1-forge-1.12.2.jar` with `mods/maimap-1.2.1-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
 
 | Task | Command |
 |---|---|
-| List entry points | `java -jar mods/maimap-1.2.0-forge-1.12.2.jar --help` |
-| Save a PNG | `java -jar mods/maimap-1.2.0-forge-1.12.2.jar --screenshot --site maimap/overworld -o surface.png` |
-| Export a 1,000 × 1,000 static map | `java -jar mods/maimap-1.2.0-forge-1.12.2.jar --export maimap/overworld my-map 100 -100 1000` |
-| Check a Forge pregen job | `java -jar mods/maimap-1.2.0-forge-1.12.2.jar pregen --center 100 -100 --radius 500 --dry-run` |
-| Run a separate read-only host | `java -jar mods/maimap-1.2.0-forge-1.12.2.jar config/maimap-reader.properties` |
+| List entry points | `java -jar mods/maimap-1.2.1-forge-1.12.2.jar --help` |
+| Save a PNG | `java -jar mods/maimap-1.2.1-forge-1.12.2.jar --screenshot --site maimap/overworld -o surface.png` |
+| Export a 1,000 × 1,000 static map | `java -jar mods/maimap-1.2.1-forge-1.12.2.jar --export maimap/overworld my-map 100 -100 1000` |
+| Check a Forge pregen job | `java -jar mods/maimap-1.2.1-forge-1.12.2.jar pregen --center 100 -100 --radius 500 --dry-run` |
+| Run a separate read-only host | `java -jar mods/maimap-1.2.1-forge-1.12.2.jar config/maimap-reader.properties` |
 
 For the reader, **first** create the [read-only configuration](README.md#run-independently-or-share-one-map) with `readOnly=true`, a different port and the same `dataDir`. Only one writer can own the map. The screenshot and export commands read the published map directly and exit. They can run with Minecraft online or offline. For custom paths, replace `maimap/overworld` with the published directory beside its live MVStore files.
 
@@ -25,13 +25,13 @@ For the reader, **first** create the [read-only configuration](README.md#run-ind
 No display, browser, source checkout or additional software is required. The camera center uses X, Y and Z in blocks. Span is the vertical field of view in blocks. The file defaults to `surface.png` in the current directory and replaces an existing file of the same name.
 
 ```sh
-java -jar mods/maimap-1.2.0-forge-1.12.2.jar --screenshot --site maimap/overworld --center 100 149 -100 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
+java -jar mods/maimap-1.2.1-forge-1.12.2.jar --screenshot --site maimap/overworld --center 100 149 -100 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
 ```
 
 To reuse a view, copy the map URL after positioning the camera. Quote it so your shell preserves the ampersands. The command reads coordinates from the URL locally. Choose the correct dimension with `--site`.
 
 ```sh
-java -jar mods/maimap-1.2.0-forge-1.12.2.jar --screenshot --site maimap/overworld --view "http://127.0.0.1:8139/?x=100&y=149&z=-100&az=45&pitch=30&span=340" -o town.png
+java -jar mods/maimap-1.2.1-forge-1.12.2.jar --screenshot --site maimap/overworld --view "http://127.0.0.1:8139/?x=100&y=149&z=-100&az=45&pitch=30&span=340" -o town.png
 ```
 
 | Option | Effect |
@@ -279,3 +279,12 @@ Forge 1.12.2 uses the optional `MaiMapModels1` channel. Both sides must opt in a
 The client writer offers a compressed batch digest and sprite IDs. A connection-local cache skips the last identical batch for a chunk. The server requests missing 32×32 pixel arrays, verifies their IDs and encodes its own PNGs. Geometry is a bounded gzip stream of typed quads. No network packet specifies a filesystem path. The server checks up to 64 placements per sender per tick against an already loaded chunk watched by that player. A single background writer merges valid rows into the existing capture page and signals the normal journal. This validates block identities but cannot prove the client drew them truthfully.
 
 For manual shared-folder capture, set both `-Dmaimap.captureServer=play.example.org` and `-Dmaimap.captureRendered=/private/bridge/rendered` on one trusted client with write access. An active Forge grant takes precedence. Disable network capture when using a separate shared-folder writer. Keep these folders private.
+
+### HTTPS viewer regression test
+
+For development, run Electron against a trusted local HTTPS mirror with a working GPU. Pass multiple quoted loopback URLs to compare builds using the same camera and an empty browser profile for each run. The test prints the negotiated protocol, first visible terrain and time to settle with shadows after navigation, zoom and drag. Times are in milliseconds and include a 160 ms stability check. Compare detail steps and mesh counts alongside timings.
+
+```sh
+electron engine/test/https-viewer.cjs 'https://127.0.0.1:8140/?x=1856&y=149&z=-12848&az=45&pitch=30&span=1692.0938&sunSync=0'
+```
+Set `MAIMAP_INTERRUPT=1` to zoom and drag as soon as the first terrain appears. The result includes whether loading was still active and the time to check camera displacement after the first two mouse moves.
