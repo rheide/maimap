@@ -1278,8 +1278,8 @@ function interact(){
     moving=true;
     if(data.seedMode&&active)queueSeedChunks();
     else if(active?.tiles&&window.maimapDistrict)window.maimapDistrict.update();
-    clearTimeout(settleTimer);
-    if(!pointers.size)settleTimer=setTimeout(settle,160);
+    if(settleTimer)clearTimeout(settleTimer);
+    settleTimer=pointers.size?0:setTimeout(settle,160);
     requestDraw();
 }
 // Rendered views are evicted by retained RGBA bytes, in least-recently-used order.
@@ -1342,15 +1342,18 @@ void main(){color=texture(image,rect.xy+uv*rect.zw);}`);
 }
 let pixelSamples,pixelLimit,visiblePixelHeight;
 function beginPixelCapture(key,w,h){
-    if(!key||coverageStep||(moving&&(!pointers.size||orbitAnchor))||loadingKey||!wantedTiles.length||mesh.parts.length!==wantedTiles.length)return null;
+    if(!key||coverageStep||moving||pointers.size||loadingKey||!wantedTiles.length||mesh.parts.length!==wantedTiles.length)return null;
     if(pixelSamples===undefined){
         pixelSamples=gl.getParameter(gl.SAMPLES);
         pixelLimit=gl.getParameter(gl.MAX_RENDERBUFFER_SIZE);
     }
     let pad=Math.min(384,Math.ceil(Math.max(w,h)*.18),Math.floor(pixelMargin()*h/span));
-    // Use the same overscan for blending and the finished frame.
-    // Bound transient multisample color/depth storage as well as retained textures.
-    if((w+2*pad)*(h+2*pad)*4>pixelBudget||Math.max(w,h)+2*pad>pixelLimit)pad=0;
+    // Resizing the visible canvas twice for overscan can block the input
+    // thread behind outstanding GPU work. Cache the viewport alone if the
+    // padded offscreen attachments would exceed their budget.
+    const pixels=(w+2*pad)*(h+2*pad);
+    if(pixels*4>pixelBudget||Math.max(w,h)+2*pad>pixelLimit||
+       pixels*8*Math.max(1,pixelSamples)>Math.min(48*1024*1024,pixelBudget*1.5))pad=0;
     const W=w+2*pad,H=h+2*pad,bytes=W*H*4;
     if(bytes>pixelBudget)return null;
     trimPixelViews(bytes);
@@ -1360,11 +1363,6 @@ function beginPixelCapture(key,w,h){
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
     gl.bindTexture(gl.TEXTURE_2D,null);
     if(!pad)return v;
-    if(W*H*8*Math.max(1,pixelSamples)>Math.min(48*1024*1024,pixelBudget*1.5)){
-        // Use the existing multisampled drawing buffer on larger displays.
-        // CSS layout and the visible projection stay fixed during the capture.
-        canvas.width=W;canvas.height=H;v.expanded=true;return v;
-    }
     v.frame=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,v.frame);
     v.buffers=[];
     for(const [at,format] of [[gl.COLOR_ATTACHMENT0,gl.RGBA8],[gl.DEPTH_ATTACHMENT,gl.DEPTH_COMPONENT24]]){
@@ -1379,7 +1377,7 @@ function beginPixelCapture(key,w,h){
     }
     return v;
 }
-function finishPixelCapture(v,w,h,keep){
+function finishPixelCapture(v,w,h){
     if(v.frame){
         const dest=gl.createFramebuffer();gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,dest);
         gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,v.texture,0);
@@ -1391,9 +1389,7 @@ function finishPixelCapture(v,w,h,keep){
     }else{
         gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,v.texture);
         gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,v.w,v.h);gl.bindTexture(gl.TEXTURE_2D,null);
-        if(v.expanded){canvas.width=w;canvas.height=h;displayPixels(v,0,0,w,h)}
     }
-    if(!keep){gl.deleteTexture(v.texture);return}
     pixelViews.push(v);pixelCaptures++;trimPixelViews();
 }
 function pointNorth(projection,width,height){
@@ -1464,7 +1460,7 @@ function draw(){
     // remain deterministic for still images.
     gl.uniform1f(uniforms.shadowStrength,serverClock&&el('sun-follow').checked?clamp(sunAltitude/15,0,1):1);
     if(fullShadows && blend<1)requestDraw();
-    const capture=(!fullShadows||!frameMesh.sunDirty)?beginPixelCapture(width===W&&height===H?key:null,width,height):null;
+    const capture=(!fullShadows||(!frameMesh.sunDirty&&blend>=1))?beginPixelCapture(width===W&&height===H?key:null,width,height):null;
     gl.viewport(0,0,capture?.w??width,capture?.h??height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniform1i(uniforms.shadowPass,0);gl.uniform1i(uniforms.shadows,fullShadows && current.scene===active);
     const projection=capture?.pad?matrix(az,pitch,target,sx*capture.w/width,sy*capture.h/height,reach):screenProjection;
@@ -1484,7 +1480,7 @@ function draw(){
         gl.bindTexture(gl.TEXTURE_2D_ARRAY,atlas);gl.uniform1f(uniforms.atlasGrid,atlasGrids.get(atlas));if(!frameMesh.parts)gl.bindVertexArray(frameMesh.vao);
     }
     drawTranslucent(frameMesh,projection);
-    if(capture)finishPixelCapture(capture,width,height,!fullShadows||blend>=1);
+    if(capture)finishPixelCapture(capture,width,height);
     updateCameraLabels();
 }
 function updateCameraLabels(){
@@ -3374,7 +3370,7 @@ function showCoords(){
     if(coords.textContent!==label)coords.textContent=label;
 }
 function queueCursor(){
-    if(!cursor||cursorTimer||moving||pointers.size||!mesh)return;
+    if(!cursor||cursorTimer||moving||pointers.size||loadingKey||!mesh)return;
     cursorTimer=setTimeout(()=>{
         cursorTimer=0;
         if(!cursor||!active||!mesh||moving||loadingKey||pointers.size||document.hidden)return;

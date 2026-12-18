@@ -10,7 +10,7 @@ openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=localhost \
 mkfifo monitor
 exec 3<>monitor
 bash "$root/forge/extract-engine.sh" "$root/forge/maimap.jar" maimap-engine.jar
-bash "$root/forge/compile-engine-tools.sh" maimap-engine.jar . "$root/engine/test/LiveIndexTest.java"
+bash "$root/forge/compile-engine-tools.sh" maimap-engine.jar . "$root/engine/test/LiveIndexTest.java" "$root/engine/test/TlsRelayTest.java"
 java -cp .:maimap-engine.jar local.maimap.engine.LiveIndexTest overworld
 for jvm in "${JAVA8:-java}" java; do
     printf '%s\n' readOnly=true "dataDir=$tmp" httpEnabled=false httpsEnabled=true \
@@ -29,6 +29,7 @@ for jvm in "${JAVA8:-java}" java; do
     version="$(curl --http1.1 --cacert cert.pem -fsS --max-time 10 -o page -w '%{http_version}' "$url")"
     [[ "$version" == 1.1 ]]
     grep -q 'MaiMap' page
+    "$jvm" -Xmx96m -cp .:maimap-engine.jar local.maimap.engine.TlsRelayTest "$port"
     kill "$pid"; wait "$pid" || true
     pid=
     echo "HTTPS HTTP/1.1 passed on $jvm"

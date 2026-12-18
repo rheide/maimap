@@ -2,5 +2,5 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
 jar="$root/forge/maimap.jar"
-if [[ ! -f "$jar" ]]; then jar="$root/releases/maimap-1.2.1-forge-1.12.2.jar"; fi
+if [[ ! -f "$jar" ]]; then jar="$root/releases/maimap-1.2.2-forge-1.12.2.jar"; fi
 exec java -jar "${MAIMAP_JAR:-$jar}" --screenshot "$@"

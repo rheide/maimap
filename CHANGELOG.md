@@ -1,5 +1,10 @@
 # MaiMap changelog
 
+## 1.2.2
+
+- Avoid blocking reverse DNS lookups for remote HTTPS connections. Keep the same certificate, public port and HTTP/1.1 protocol.
+- Stop taking cache images during drags and shadow transitions. Avoid resizing the visible canvas to cache extra terrain on large displays.
+
 ## 1.2.1
 
 - Warm the Overworld index on startup and rebuild only affected regions for ordinary edits. Open tabs can fetch existing regions during refreshes.

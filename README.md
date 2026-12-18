@@ -21,10 +21,10 @@ Choose the JAR that matches your Minecraft installation. MaiMap includes a web s
 
 | Minecraft | Loader | Java | Download |
 |---|---|---|---|
-| 1.12.2 | Forge | 8 | [MaiMap 1.2.1 for Forge](releases/maimap-1.2.1-forge-1.12.2.jar) |
-| 1.21.1 | NeoForge | 21 | [MaiMap 1.2.1 for NeoForge](releases/maimap-1.2.1-neoforge-1.21.1.jar) |
+| 1.12.2 | Forge | 8 | [MaiMap 1.2.2 for Forge](releases/maimap-1.2.2-forge-1.12.2.jar) |
+| 1.21.1 | NeoForge | 21 | [MaiMap 1.2.2 for NeoForge](releases/maimap-1.2.2-neoforge-1.21.1.jar) |
 
-**Upgrading from 1.1.x?** MaiMap 1.2.1 uses MVStore. [Convert a stopped copy of your SQLite map](tools/mvstore/README.md#upgrade-a-sqlite-map) before changing the JAR, or choose a fresh map directory. Keep the original for rollback.
+**Upgrading from 1.1.x?** MaiMap 1.2.2 uses MVStore. [Convert a stopped copy of your SQLite map](tools/mvstore/README.md#upgrade-a-sqlite-map) before changing the JAR, or choose a fresh map directory. Keep the original for rollback.
 
 Back up your world and test on a copy. Use 64-bit Java. Windows and in-game NeoForge support are untested.
 
@@ -126,14 +126,14 @@ On the server, set `clientCapture=true` and list trusted UUIDs in `clientCapture
 
 ## Run independently or share one map
 
-To render an existing save without starting Minecraft, run `java -jar mods/maimap-1.2.1-forge-1.12.2.jar` from the server directory with your installed JAR filename. Set `world` if the save folder has a different name. Stop the hosted map first.
+To render an existing save without starting Minecraft, run `java -jar mods/maimap-1.2.2-forge-1.12.2.jar` from the server directory with your installed JAR filename. Set `world` if the save folder has a different name. Stop the hosted map first.
 
 To keep the map online while Minecraft is offline, save the [reader preset](examples/reader.properties) as `config/maimap-reader.properties`. Set the same `dataDir` as the hosted map, keep `readOnly=true` and use a different port. The preset uses port 8140.
 
 From the server directory, run the following command with your installed JAR filename.
 
 ```sh
-java -jar mods/maimap-1.2.1-forge-1.12.2.jar config/maimap-reader.properties
+java -jar mods/maimap-1.2.2-forge-1.12.2.jar config/maimap-reader.properties
 ```
 
 Keep both processes on the same local filesystem. Only one process should write to the map. Before moving a map, stop the processes and keep the entire map directory, databases and sidecar files together. Use fresh `dataDir` and `bridgeDir` paths for a different world.

@@ -6,12 +6,20 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function trial(address,n){
     const url=new URL(address);
     assert.equal(url.protocol,'https:');
-    assert.equal(url.hostname,'127.0.0.1');
+    assert.equal(url.hostname,process.env.MAIMAP_TEST_HOST||'127.0.0.1');
     const win=new BrowserWindow({show:false,width:1100,height:700,useContentSize:true,
         webPreferences:{offscreen:true,partition:'trial'+n,backgroundThrottling:false,sandbox:true}});
     const wc=win.webContents,js=s=>wc.executeJavaScript(s);
     try{
         const results={port:url.port};
+        const connections=new Set();
+        wc.debugger.attach();
+        wc.debugger.on('message',(_,method,event)=>{
+            if(method!=='Network.responseReceived')return;
+            const res=event.response;
+            if(res.url.startsWith(url.origin+'/')&&!res.fromDiskCache&&res.connectionId)
+                connections.add(res.connectionId);
+        });
         async function settle(label,start){
             let first;
             while(Date.now()-start<60000){
@@ -32,7 +40,13 @@ async function trial(address,n){
         }
         let start=Date.now();
         await win.loadURL(url.href);
-        results.protocol=await js('performance.getEntriesByType("navigation")[0].nextHopProtocol');
+        await wc.debugger.sendCommand("Network.enable");
+        Object.assign(results,await js(`(()=>{
+            const n=performance.getEntriesByType('navigation')[0];
+            return {protocol:n.nextHopProtocol,beforeConnect:Math.round(n.connectStart),
+                tls:Math.round(n.connectEnd-n.secureConnectionStart),
+                ttfb:Math.round(n.responseStart-n.requestStart)};
+        })()`));
         const interrupt=process.env.MAIMAP_INTERRUPT==='1';
         if(interrupt){
             while(!await js('!!atlas&&statusBox.hidden&&!!mesh?.parts?.length')){
@@ -48,8 +62,9 @@ async function trial(address,n){
             return span>old})()`));
         if(!interrupt)await settle('zoom',start);
         start=Date.now();
-        const old=await js('target[0]');
+        const [old,captures]=await js('[target[0],pixelCaptures]');
         for(let i=0;i<=10;i++){
+            if(i===10)assert.equal(await js('pixelCaptures'),captures,'Cache image captured while dragging');
             wc.sendInputEvent({type:i===0?'mouseDown':i===10?'mouseUp':'mouseMove',
                 button:'left',modifiers:i===10?[]:['leftButtonDown'],clickCount:1,x:900-i*68,y:350});
             await sleep(16);
@@ -57,6 +72,7 @@ async function trial(address,n){
         }
         await settle('pan',start);
         assert.notEqual(await js('target[0]'),old);
+        results.connections=connections.size;
         console.log(JSON.stringify(results));
     }finally{win.destroy()}
 }
