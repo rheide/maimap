@@ -7,11 +7,11 @@ import java.util.concurrent.ArrayBlockingQueue;
 import com.google.gson.*;
 import static local.maimap.engine.IO.*;
 
-/** The hosted writer alone edits placemarks. Readers only see atomic JSON files. */
+/** The hosted writer alone edits placemarks. Reads use committed database values. */
 final class Places {
-    final Path file;
+    final Path site;
     final ArrayBlockingQueue<String> requests=new ArrayBlockingQueue<>(128);
-    Places(Path site){file=site.resolve("places.json");}
+    Places(Path site){this.site=site;}
 
     void request(String line){
         if(!requests.offer(line))AreaRender.report("Placemark queue full. Try again shortly.");
@@ -41,9 +41,10 @@ final class Places {
         JsonArray marks=new JsonArray();
         JsonObject pin=new JsonObject();
         boolean found=false;
-        if(Files.exists(file,LinkOption.NOFOLLOW_LINKS)){
-            if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)>4194304)throw new IOException("Invalid places file");
-            for(JsonElement e:JsonParser.parseString(text(Files.readAllBytes(file))).getAsJsonArray()){
+        byte[] saved=MapStore.read(site,"places.json");
+        if(saved!=null){
+            if(saved.length>4194304)throw new IOException("Invalid places data");
+            for(JsonElement e:JsonParser.parseString(text(saved)).getAsJsonArray()){
                 if(name.equalsIgnoreCase(e.getAsJsonObject().get("name").getAsString())){found=true;pin=e.getAsJsonObject();}
                 else marks.add(e);
             }
@@ -62,7 +63,7 @@ final class Places {
         }
         byte[] output=bytes(JSON.toJson(marks));
         if(output.length>4194304)throw new IOException("Places file too large");
-        atomic(file,output);
+        MapStore.write(site,"places.json",output);
         if(categorize)return "Updated category for placemark "+name;
         return (remove?"Removed ":found?"Moved ":"Added ")+"placemark "+name;
     }

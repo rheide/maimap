@@ -25,8 +25,8 @@ final class AssetCleanup {
         this.site=site;history=site.resolve("snapshots");this.dates=dates;
     }
     void scan()throws IOException{
-        Path ledger=site.resolve("unused.tsv");
-        if(Files.isRegularFile(ledger,LinkOption.NOFOLLOW_LINKS))try(BufferedReader r=Files.newBufferedReader(ledger)){
+        byte[] ledger=MapStore.read(site,"unused.tsv");
+        if(ledger!=null)try(BufferedReader r=new BufferedReader(new StringReader(text(ledger)))){
             for(String line;(line=r.readLine())!=null;){
                 String[] fields=line.split("\t");
                 if(fields.length==2&&ASSET.matcher(fields[0]).matches())previous.put(fields[0],Long.parseLong(fields[1]));
@@ -41,36 +41,6 @@ final class AssetCleanup {
         Published.inventory(site,unused);
         if(!Files.isDirectory(history))return;
         Timeline.excludeHistory(history,unused);
-        Set<Object> scanned=new HashSet<>();
-        try(DirectoryStream<Path> files=Files.newDirectoryStream(history,"*.json.gz")){
-            for(Path p:files){
-                if(!p.getFileName().toString().matches(Web.DATE+"[.]json[.]gz"))continue;
-                Object id=Files.readAttributes(p,BasicFileAttributes.class).fileKey();
-                if(id!=null&&!scanned.add(id))continue;
-                if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
-                try(JsonReader reader=new JsonReader(new InputStreamReader(new GZIPInputStream(Files.newInputStream(p),65536),"UTF-8"))){
-                    if(reader.peek()!=JsonToken.BEGIN_OBJECT)throw new IOException("Invalid snapshot "+p);
-                    scanJson(reader);
-                    if(reader.peek()!=JsonToken.END_DOCUMENT)throw new IOException("Trailing data in "+p);
-                }
-            }
-        }
-    }
-    private void scanJson(JsonReader r)throws IOException{
-        switch(r.peek()){
-            case BEGIN_OBJECT:
-                r.beginObject();
-                while(r.hasNext()){
-                    String key=r.nextName();
-                    if(key.equals("palette")||key.equals("openSpans")||key.equals("rails"))r.skipValue();
-                    else scanJson(r);
-                }
-                r.endObject();break;
-            case BEGIN_ARRAY:
-                r.beginArray();while(r.hasNext())scanJson(r);r.endArray();break;
-            case STRING:unused.remove(r.nextString());break;
-            default:r.skipValue();
-        }
     }
     void active(JsonObject data){
         unused.remove(str(data,"liveRevision",""));
@@ -103,7 +73,8 @@ final class AssetCleanup {
         }
         if(archive!=null&&!expired.isEmpty())retire(archive,expired);
         for(String name:expired)Files.deleteIfExists(site.resolve(name));
-        atomic(site.resolve("unused.tsv"),bytes(ledger.toString()));
+        if(archive==null)MapStore.write(site,"unused.tsv",bytes(ledger.toString()));
+        else{MapStore.init(archive);MapStore.put(archive,"unused.tsv",bytes(ledger.toString()));if(!archive.getAutoCommit())archive.commit();}
         return expired.size();
     }
     // Only retire known terrain hashes. Protect every scene, LOD and sprite.

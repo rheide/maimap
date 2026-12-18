@@ -6,32 +6,32 @@ Planned integrations are documented separately in the [JourneyMap proposal](docs
 
 ## Using the installed JAR
 
-Download the [Forge 1.12.2 JAR](releases/maimap-1.1.4-forge-1.12.2.jar) or [NeoForge 1.21.1 JAR](releases/maimap-1.1.4-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
+Download the [Forge 1.12.2 JAR](releases/maimap-1.1.5-forge-1.12.2.jar) or [NeoForge 1.21.1 JAR](releases/maimap-1.1.5-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
 
-Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap-1.1.4-forge-1.12.2.jar` with `mods/maimap-1.1.4-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
+Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap-1.1.5-forge-1.12.2.jar` with `mods/maimap-1.1.5-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
 
 | Task | Command |
 |---|---|
-| List entry points | `java -jar mods/maimap-1.1.4-forge-1.12.2.jar --help` |
-| Save a PNG | `java -jar mods/maimap-1.1.4-forge-1.12.2.jar --screenshot --site maimap/overworld -o surface.png` |
-| Export a 1,000 × 1,000 static map | `java -jar mods/maimap-1.1.4-forge-1.12.2.jar --export maimap/overworld my-map 100 -100 1000` |
-| Check a Forge pregen job | `java -jar mods/maimap-1.1.4-forge-1.12.2.jar pregen --center 100 -100 --radius 500 --dry-run` |
-| Run a separate read-only host | `java -jar mods/maimap-1.1.4-forge-1.12.2.jar config/maimap-reader.properties` |
+| List entry points | `java -jar mods/maimap-1.1.5-forge-1.12.2.jar --help` |
+| Save a PNG | `java -jar mods/maimap-1.1.5-forge-1.12.2.jar --screenshot --site maimap/overworld -o surface.png` |
+| Export a 1,000 × 1,000 static map | `java -jar mods/maimap-1.1.5-forge-1.12.2.jar --export maimap/overworld my-map 100 -100 1000` |
+| Check a Forge pregen job | `java -jar mods/maimap-1.1.5-forge-1.12.2.jar pregen --center 100 -100 --radius 500 --dry-run` |
+| Run a separate read-only host | `java -jar mods/maimap-1.1.5-forge-1.12.2.jar config/maimap-reader.properties` |
 
-For the reader, **first** create the [read-only configuration](README.md#run-independently-or-share-one-map) with `readOnly=true`, a different port and the same `dataDir`. Only one writer can own the map. The screenshot and export commands read the published map directly and exit. They can run with Minecraft online or offline. For custom paths, replace `maimap/overworld` with the published directory containing `index.html` and keep its sibling SQLite database in place.
+For the reader, **first** create the [read-only configuration](README.md#run-independently-or-share-one-map) with `readOnly=true`, a different port and the same `dataDir`. Only one writer can own the map. The screenshot and export commands read the published map directly and exit. They can run with Minecraft online or offline. For custom paths, replace `maimap/overworld` with the published directory beside its live SQLite database and keep its sibling SQLite database in place.
 
 ## Screenshots
 
 No display, browser, source checkout or additional software is required. The camera center uses X, Y and Z in blocks. Span is the vertical field of view in blocks. The file defaults to `surface.png` in the current directory and replaces an existing file of the same name.
 
 ```sh
-java -jar mods/maimap-1.1.4-forge-1.12.2.jar --screenshot --site maimap/overworld --center 100 149 -100 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
+java -jar mods/maimap-1.1.5-forge-1.12.2.jar --screenshot --site maimap/overworld --center 100 149 -100 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
 ```
 
 To reuse a view, copy the map URL after positioning the camera. Quote it so your shell preserves the ampersands. The command reads coordinates from the URL locally. Choose the correct dimension with `--site`.
 
 ```sh
-java -jar mods/maimap-1.1.4-forge-1.12.2.jar --screenshot --site maimap/overworld --view "http://127.0.0.1:8139/?x=100&y=149&z=-100&az=45&pitch=30&span=340" -o town.png
+java -jar mods/maimap-1.1.5-forge-1.12.2.jar --screenshot --site maimap/overworld --view "http://127.0.0.1:8139/?x=100&y=149&z=-100&az=45&pitch=30&span=340" -o town.png
 ```
 
 | Option | Effect |
@@ -72,7 +72,11 @@ The optional Forge 1.12.2 client export runs at the main menu with `-Dmaimap.exp
 
 Each server has one optional registry input, `maimap-models.zip`. MaiMap opens that ZIP once per model loader and reads individual states as needed. The `--export-models` command creates offline copies only. MaiMap never scans for additional ZIPs in export directories.
 
-When reopening an imported map for live updates, MaiMap derives lookup tables and simplified grid materials from the published model pages in the map database. A disposable file in the map directory, `model-index-v1.bin`, caches up to 32 MiB of these results. Each record uses the content hash of its source page and a checksum. Changed, missing or damaged records rebuild during startup. You can omit this file from backups and delete it while MaiMap is stopped. It cannot replace the registry ZIP, world captures or map database.
+Each dimension has its own live `<site>.sqlite`, `<site>/snapshots/timeline.sqlite` and disposable `<site>-cache.sqlite`. The live database holds terrain, model pages, sprite data, save identity, placemarks, structure records and the publication header. The web host assembles the page from one read transaction. Only portable exports need an HTML file. Back up live and history databases together while stopped, including any WAL files.
+
+On the first writer start after upgrading, allow extra memory for reading the previous index. Upgrade the writer before starting a read-only mirror. MaiMap imports earlier JSON snapshots, folds the current revision into the database and moves superseded sidecars into `<site>.pre-1.1.5`. Earlier standalone HTML snapshots remain in that directory for manual use. Keep a full backup for rollback.
+
+When reopening an imported map for live updates, MaiMap derives lookup tables and simplified grid materials from the published model pages in the map database. The disposable `<site>-cache.sqlite` database caches up to 32 MiB of these results. Each record uses the content hash of its source page and a checksum. Changed, missing or damaged records rebuild during startup. You can omit this file from backups and delete it while MaiMap is stopped. It cannot replace the registry ZIP, world captures or map database.
 
 The writer reads the ZIP from the configured server root. For modded blocks, a matching observation at the position takes priority, then the registry model, then resource files. A default state can lack joins, biome colors, placement variants, animation or tile data. Forge registry coverage measures availability of geometry. It cannot verify in-world appearance. Changing the export triggers a rebuild of current Java-format tiles on startup. Older imported maps only replace unresolved modded materials, preserving existing captures and stored terrain. This first upgrade can take several minutes and use additional disk space. It cannot reveal surfaces omitted by the original scan.
 
@@ -122,7 +126,7 @@ Static exports group compressed assets by detail level and location in content-a
 
 1. Stop the writer. Back up the map folder, adjacent databases and bridge directory. Preserve your settings. Older configs can still enable capture, structure publishing, tracking or history. Review them before starting. LAN listeners require `allowRemote=true`.
 2. On first start with a pre-1.1.3 archive the writer stops before serving it and logs an `adoptExistingMap` value. Verify that the archive belongs to the selected save. Only then copy that exact line into the properties file and restart. Remove the line after successful migration. A boolean cannot approve a migration.
-3. Keep the new `overworld.world-id` file beside the archive. The writer checks a digest of the save path, directory identity and world seed before opening the listener. The map format stays the same. The read-only mirror serves its selected publication independently of any save.
+3. Keep the save identity in the live map database. The writer checks a digest of the save path, directory identity and world seed before opening the listener. The read-only mirror serves its selected publication independently of any save.
 
 For a replacement world use fresh `dataDir` and `bridgeDir` paths. A changed save directory can trigger a mismatch even after restoring a backup. Replacing files in place with another world using the same seed may go undetected. Stop any independent mirrors before switching worlds.
 
@@ -258,7 +262,7 @@ To check the shared engine against the official 1.21.1 assets, run the following
 JAVA8=/path/to/java8/bin/java bash engine/test/check.sh "$deps/client"
 ```
 
-Set `MAIMAP_TEST_ARCHIVE` to the reference archive directory containing `index.html` for the location-specific regressions, including the cross-chunk dish and smaller antenna. The standard suite exercises synthetic links, empty supports, stale owners and portal rings without that private archive. Run `node engine/test/viewer-performance.cjs` to check the viewer mesher and layer filters separately.
+Set `MAIMAP_TEST_ARCHIVE` to the reference archive directory beside its live SQLite database for the location-specific regressions, including the cross-chunk dish and smaller antenna. The standard suite exercises synthetic links, empty supports, stale owners and portal rings without that private archive. Run `node engine/test/viewer-performance.cjs` to check the viewer mesher and layer filters separately.
 
 ## Vanilla seed explorer
 

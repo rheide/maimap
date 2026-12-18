@@ -177,73 +177,6 @@ final class ArchiveCatalog {
         if(i>=names.size())return summary(models.rows.get(i));
         return surfaces.get(i);
     }
-    // MC01 stores [rows,sharedShapes] followed by binary lighting. Splice into
-    // the first array without expanding historic captures into a second object graph.
-    // RFC 1952 streams can contain consecutive gzip members. Keep the MC01
-    // header, immutable rows and trailing geometry separately compressed so a
-    // bulk repair need not reinflate and recompress every prior model per batch.
-    // Only offsets and a content digest persist in memory. A rollback or a
-    // different input automatically rebuilds the offsets.
-    final Splice splice=new Splice();
-    static final class Splice {
-        private byte[] digest,header;
-        private int rowsAt,tailAt;
-        byte[] append(byte[] old,List<JsonObject> added)throws IOException{
-            if(added.isEmpty())return old;
-            if(header==null||!Arrays.equals(hash(old),digest))index(old);
-            byte[] extra=bytes(JSON.toJson(added));
-            byte[] next=header.clone();
-            ByteBuffer b=ByteBuffer.wrap(next).order(ByteOrder.LITTLE_ENDIAN);
-            b.putInt(4,Math.addExact(b.getInt(4),extra.length-1));
-            extra[0]=',';
-            ByteArrayOutputStream out=new ByteArrayOutputStream(old.length);
-            out.write(gzip(next));
-            int start=out.size();
-            if(prefix==null)out.write(old,rowsAt,tailAt-rowsAt);
-            else out.write(prefix);
-            try(GZIPOutputStream zip=new GZIPOutputStream(out)){
-                zip.write(extra,0,extra.length-1);
-            }
-            int tail=out.size();
-            if(prefix==null)out.write(old,tailAt,old.length-tailAt);
-            else out.write(suffix);
-            byte[] result=out.toByteArray();
-            header=next;rowsAt=start;tailAt=tail;digest=hash(result);
-            prefix=suffix=null;
-            return result;
-        }
-        private byte[] prefix,suffix;
-        private void index(byte[] old)throws IOException{
-            digest=null;
-            try(InputStream in=new GZIPInputStream(new ByteArrayInputStream(old),65536)){
-                byte[] head=new byte[8];new DataInputStream(in).readFully(head);
-                if(head[0]!='M'||head[1]!='C'||head[2]!='0'||head[3]!='1')throw new IOException("Unsupported material archive");
-                ByteArrayOutputStream rows=new ByteArrayOutputStream(old.length),tail=new ByteArrayOutputStream();
-                try(GZIPOutputStream body=new GZIPOutputStream(rows,65536);
-                    GZIPOutputStream rest=new GZIPOutputStream(tail,65536)){
-                    byte[] buf=new byte[65536];int depth=0,n;
-                    boolean quote=false,escape=false,found=false;
-                    while((n=in.read(buf))!=-1){
-                        if(found){rest.write(buf,0,n);continue;}
-                        int i=0;
-                        for(;i<n;i++){
-                            int c=buf[i];
-                            if(escape){escape=false;continue;}
-                            if(quote&&c==92){escape=true;continue;}
-                            if(c=='"')quote=!quote;
-                            if(quote)continue;
-                            if(c=='[')depth++;
-                            if(c==']'&&--depth==1){found=true;break;}
-                        }
-                        body.write(buf,0,i);
-                        if(found)rest.write(buf,i,n-i);
-                    }
-                    if(!found)throw new EOFException("Missing end of material array");
-                }
-                header=head;prefix=rows.toByteArray();suffix=tail.toByteArray();
-            }
-        }
-    }
     private void project(String name,JsonArray rows,byte[] raw,int offset){
         if(grid!=null)try{grid.add(name,rows,raw,offset);}
         catch(IOException|RuntimeException bad){System.err.println("[MaiMap] Using full materials for "+name+": "+bad);}
@@ -267,10 +200,9 @@ final class ArchiveCatalog {
             pages.add(name);
             project(name,page,colors,0);
         }
-        JsonArray refs;byte[] archive;
-        try(Statement s=db.createStatement();ResultSet rs=s.executeQuery("SELECT materials,images FROM catalog WHERE id=1")){
-            rs.next();refs=JsonParser.parseString(rs.getString(2)).getAsJsonArray();
-            archive=splice.append(rs.getBytes(1),models.rows.subList(rows,models.rows.size()));
+        JsonArray refs;
+        try(Statement s=db.createStatement();ResultSet rs=s.executeQuery("SELECT images FROM catalog WHERE id=1")){
+            rs.next();refs=JsonParser.parseString(rs.getString(1)).getAsJsonArray();
         }
         if(!catalog.has("pngPages"))catalog.add("pngPages",new JsonArray());
         for(int i=images;i<models.images.size();){
@@ -299,11 +231,11 @@ final class ArchiveCatalog {
             if(!png.contains(new JsonPrimitive(page)))png.add(page);
             i=end;
         }
-        try(PreparedStatement p=db.prepareStatement("UPDATE catalog SET materials=?,images=? WHERE id=1")){
-            p.setBytes(1,archive);p.setString(2,JSON.toJson(refs));p.executeUpdate();
+        try(PreparedStatement p=db.prepareStatement("UPDATE catalog SET images=? WHERE id=1")){
+            p.setString(1,JSON.toJson(refs));p.executeUpdate();
         }
         // Repeated recapture can append thousands of lit meshes per publication.
-        // The full JSON now lives in the catalog and immutable model pages.
+        // The full JSON now lives in immutable model pages.
         // Keep only what subsequent patches and overview rebuilds consult.
         for(int i=rows;i<models.rows.size();i++){
             JsonObject r=models.rows.get(i);

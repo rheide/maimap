@@ -45,7 +45,6 @@ final class ArchiveUpdates implements AutoCloseable {
                 if(!r.next()||r.getInt(1)!=1396790321)throw new IOException("Unrecognized map archive");
             }
             Published.init(db);
-            s.execute("CREATE TABLE IF NOT EXISTS live_publication(id INTEGER PRIMARY KEY,revision TEXT NOT NULL)");
             s.execute("CREATE TABLE IF NOT EXISTS map_journal(id INTEGER PRIMARY KEY,source TEXT,position INTEGER)");
             try(ResultSet r=s.executeQuery("SELECT source,position FROM map_journal WHERE id=1")){
                 if(r.next()){identity=r.getString(1);cursor=r.getLong(2);}
@@ -53,39 +52,20 @@ final class ArchiveUpdates implements AutoCloseable {
             try(ResultSet r=s.executeQuery("SELECT id,json_extract(meta,'$.x'),json_extract(meta,'$.z') FROM scenes")){
                 while(r.next())ids.put(r.getInt(2)+","+r.getInt(3),r.getInt(1));
             }
-            try(ResultSet r=s.executeQuery("SELECT revision FROM live_publication WHERE id=1")){
-                if(r.next()){
-                    String revision=r.getString(1);
-                    JsonObject patch=parse(text(unzip(Published.read(db,site,revision))));
-                    patch.getAsJsonObject("tiles").entrySet().forEach(e->delta.put(e.getKey(),e.getValue().getAsJsonObject()));
-                    if(!revision.equals(str(data,"liveRevision",""))){
-                        data.addProperty("liveRevision",revision);
-                        data.add("catalogFiles",patch.get("catalogFiles"));
-                        if(patch.has("wide"))scene.add("wide",patch.get("wide"));
-                    }
-                }
+            String revision=str(data,"liveRevision","");
+            if(!revision.isEmpty()){
+                JsonObject patch=parse(text(unzip(Published.read(db,site,revision))));
+                patch.getAsJsonObject("tiles").entrySet().forEach(e->delta.put(e.getKey(),e.getValue().getAsJsonObject()));
             }
         }
         for(int id:ids.values())lastId=Math.max(lastId,id);
-        JsonArray all=scene.getAsJsonArray("tiles");
-        // A commit can precede the atomic replacement of index.html.
-        Set<String> missing=new HashSet<>(delta.keySet());
-        for(JsonElement e:all)missing.remove(key(e.getAsJsonObject()));
-        for(String k:missing)if(ids.containsKey(k))all.add(delta.get(k));
-        for(int i=0;i<all.size();i++){
-            JsonObject t=all.get(i).getAsJsonObject();
-            String k=key(t);
-            if(!ids.containsKey(k))throw new IOException("Missing scene "+k);
-            if(delta.containsKey(k)){t=delta.get(k);all.set(i,t);}
-            register(t);
-        }
-        if(!missing.isEmpty())expandBounds();
+        for(JsonElement e:scene.getAsJsonArray("tiles"))register(e.getAsJsonObject());
         models=new Models(app.server,app.options.getProperty("clientJar",""),world.version);
         app.web.meshCache.warmSprites(data.getAsJsonObject("catalogFiles"));
         catalog=new ArchiveCatalog(site,data.getAsJsonObject("catalogFiles"),world,models,db,app.web.liveIndex.grid);
         surface=new Surface(world,models);
         if(world instanceof WorldSource.Legacy)surface.samples=new RenderSamples(app.bridge,models);
-        data.addProperty("liveUpdates",app.live);scene.addProperty("predict",false);
+        data.addProperty("liveUpdates",app.live);
         db.setAutoCommit(false);
     }
     void expandBounds(){
@@ -116,6 +96,7 @@ final class ArchiveUpdates implements AutoCloseable {
         }
         upgradeModels();
         if(app.stop.getCount()==0)return;
+        MapStore.publish(db,data);db.commit();
         publish();
         app.ready();
         while(!app.stop.await(app.areas.pending()?100:2000,TimeUnit.MILLISECONDS)){
@@ -278,10 +259,8 @@ final class ArchiveUpdates implements AutoCloseable {
         return changed;
     }
     void publish()throws IOException{
-        publishIndex(site.resolve("index.html"),app.template,data);
         app.publication=data;app.archive=db;
         if(app.history.enabled)app.history.timeline.publish(data,tiles.values());
-        if(data.has("liveRevision"))atomic(site.resolve("live-revision.json"),bytes(JSON.toJson(obj("revision",data.get("liveRevision")))));
     }
     void sql(String query,Object... args)throws SQLException{
         try(PreparedStatement p=db.prepareStatement(query)){
@@ -391,8 +370,9 @@ final class ArchiveUpdates implements AutoCloseable {
         byte[] body=bytes(JSON.toJson(patch));
         String revision="live-"+hex(hash(body))+".json.gz";
         Published.revision(db,revision,gzip(body));
-        sql("INSERT OR REPLACE INTO live_publication VALUES(1,?)",revision);
+        for(String key:changed)MapStore.metadata(db,ids.get(key),tiles.get(key));
         data.addProperty("liveRevision",revision);
+        MapStore.publish(db,data);
     }
     // Existing irregular tiles may contain captured models. Fill only uncovered rectangles.
     static List<int[]> subtract(List<int[]> areas,JsonObject t){

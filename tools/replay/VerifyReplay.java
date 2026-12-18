@@ -23,15 +23,7 @@ public final class VerifyReplay {
     long verified,scenes;
     void catalog(Connection db,Models models,Path site,WorldSource.Legacy world)throws Exception{
         // Compare the exact JSON and texture indices delivered to the browser.
-        // MC01 can use a different representation for the same geometry.
-        JsonObject manifest;
-        try(Statement s=db.createStatement();ResultSet r=s.executeQuery("SELECT revision FROM live_publication WHERE id=1")){
-            if(r.next()){
-                Path file=site.resolve(r.getString(1)).normalize();
-                if(!file.startsWith(site))throw new IOException("Invalid publication");
-                manifest=parse(text(unzip(Published.read(db,site,r.getString(1))))).getAsJsonObject();
-            }else manifest=manifest(site.resolve("index.html"));
-        }
+        JsonObject manifest=parse(text(unzip(MapStore.get(db,"header"))));
         ArchiveCatalog published=new ArchiveCatalog(site,manifest.getAsJsonObject("catalogFiles"),world,models,db);
         names.addAll(published.names);
         JsonObject aliases=published.catalog.getAsJsonObject("billboards");
@@ -111,10 +103,7 @@ public final class VerifyReplay {
             db.setAutoCommit(false);
             check.catalog(db,models,site.resolveSibling(site.getFileName().toString().replaceFirst("[.]sqlite$","")),world);
             RepairPlan audit=new RepairPlan(world);
-            try(Statement q=db.createStatement();ResultSet r=q.executeQuery("SELECT materials FROM catalog WHERE id=1")){
-                if(!r.next())throw new IOException("Missing archive catalog");
-                audit.catalog(r.getBinaryStream(1));
-            }
+            audit.catalog(db,site.resolveSibling(site.getFileName().toString().replaceFirst("[.]sqlite$","")));
             db.commit();
             db.setAutoCommit(true);
             for(int id=audit.substitutes.nextSetBit(0);id>=0;id=audit.substitutes.nextSetBit(id+1))

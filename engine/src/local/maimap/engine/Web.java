@@ -34,7 +34,6 @@ final class Web implements AutoCloseable {
     final LiveIndex liveIndex;
     final MeshCache meshCache;
     final GeometryCache geometry;
-    final LegacyRegions legacy=new LegacyRegions();
     final List<HttpServer> servers=new ArrayList<>();
     final ExecutorService pool=new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(64),new ThreadPoolExecutor.CallerRunsPolicy());
@@ -96,12 +95,6 @@ final class Web implements AutoCloseable {
     }
     List<String> dates()throws IOException{
         List<String> result=new ArrayList<>();
-        if(Files.isDirectory(history))try(DirectoryStream<Path> paths=Files.newDirectoryStream(history)){
-            for(Path path:paths){
-                String name=path.getFileName().toString();
-                if(name.matches(DATE+"\\.json\\.gz"))result.add(name.substring(0,20));
-            }
-        }
         Timeline.dates(history,result);
         Collections.sort(result);return result;
     }
@@ -177,42 +170,36 @@ final class Web implements AutoCloseable {
                 body=bytes(Engine.template().replace("/*DATASET*/","{\"scenes\":[]}"));
             }else if(route.isEmpty()||route.equals("index.html")){
                 type="text/html; charset=utf-8";
-                file=site.resolve("index.html");
                 headers.set("Vary","Accept-Encoding");
                 String encoding=req.getRequestHeaders().getFirst("Accept-Encoding");
-                if(Files.isRegularFile(file)&&encoding!=null&&encoding.matches("(?i).*(^|[, ])gzip(,| |$).*")){
-                    body=liveIndex.page();
-                    if(body!=null){file=null;headers.set("Content-Encoding","gzip");}
-                }
-                if(file!=null&&!Files.isRegularFile(file)){
+                body=liveIndex.page();
+                if(body!=null){
+                    if(encoding!=null&&encoding.matches("(?i).*(^|[, ])gzip(,| |$).*"))headers.set("Content-Encoding","gzip");
+                    else body=unzip(body);
+                }else{
                     file=null;code=503;
                     body=bytes("<!doctype html><meta http-equiv=refresh content=4><title>MaiMap</title>"+status);
                 }
             }else if(route.equals("timeline.json"))body=bytes(JSON.toJson(dates()));
             else if(route.matches("history-region/"+DATE+"/-?[0-9]{1,19}")){
                 String[] parts=route.split("/");
-                Path old=history.resolve(parts[1]+".json.gz");
-                body=Files.isRegularFile(old)?legacy.get(old,parts[1],parts[2]):Timeline.region(history,parts[1],parts[2]);
+                body=Timeline.region(history,parts[1],parts[2]);
                 type="application/octet-stream";
                 if(body==null)code=404;
                 else headers.set("Cache-Control","private,max-age=3600");
             }else if(route.matches("timeline/"+DATE)){
-                file=history.resolve(route.substring(9)+".json.gz");
                 headers.set("Content-Encoding","gzip");
-                if(!Files.isRegularFile(file)){
-                    if(Timeline.serve(history,route.substring(9),req,head))return;
-                }else if("packed=1".equals(req.getRequestURI().getRawQuery())){
-                    body=legacy.get(file,route.substring(9),null);
-                    if(body!=null)file=null;
-                }
+                if(Timeline.serve(history,route.substring(9),req,head))return;
+                code=404;
             }else if(route.equals("clock.json"))body=bytes(JSON.toJson(clock()));
             else if(route.startsWith("biomes/"))body=biomes.page(route.substring(7));
             else if(route.equals("players.json"))body=bytes(JSON.toJson(players()));
             else if(route.equals("places.json")){
-                if(Files.isRegularFile(site.resolve(route),LinkOption.NOFOLLOW_LINKS))file=site.resolve(route);
-                else body=bytes("[]");
+                body=MapStore.read(site,"places.json");
+                if(body==null)body=bytes("[]");
             }else if(route.equals("structures.json")&&Boolean.parseBoolean(config.getProperty("structureLayers","false"))){
-                file=site.resolve("structures.json.gz");
+                body=MapStore.read(site,"structures.json.gz");
+                if(body==null)body=gzip(bytes("[]"));
                 headers.set("Content-Encoding","gzip");
             }
             else if(route.equals("geometry/view")){
@@ -236,7 +223,7 @@ final class Web implements AutoCloseable {
                 if(batch==null)code=404;
                 else type="application/octet-stream";
             }
-            else if(route.equals("live-revision.json"))file=site.resolve(route);
+            else if(route.equals("live-revision.json")){body=MapStore.read(site,"revision");if(body==null)code=404;}
             else if(route.startsWith("batch/")||route.matches("region-[a-f0-9]{64}[.]json[.]gz")){
                 if(route.startsWith("batch/"))batch=LiveIndex.plan(site,route,meshCache,liveIndex);
                 else body=liveIndex.region(route);

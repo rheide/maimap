@@ -17,21 +17,21 @@ public final class PlacesTest {
         check(new Places(dir).apply("mark "+encode("north <Station>")+" 1 82 -4").startsWith("Moved"));
         try{marks.apply("mark "+name+" 1 2 30000001");throw new AssertionError();}
         catch(IOException expected){}
-        check(text(Files.readAllBytes(marks.file)).contains("\"y\":82"));
+        check(text(MapStore.read(dir,"places.json")).contains("\"y\":82"));
         String group=encode("Rail Stations");
         check(marks.apply("category "+name+" "+group).startsWith("Updated"));
-        check(text(Files.readAllBytes(marks.file)).contains("\"y\":82"));
+        check(text(MapStore.read(dir,"places.json")).contains("\"y\":82"));
         marks.apply("mark "+name+" 3 90 -9");
-        check(text(Files.readAllBytes(marks.file)).contains("\"category\":\"Rail Stations\""));
+        check(text(MapStore.read(dir,"places.json")).contains("\"category\":\"Rail Stations\""));
         check(marks.apply("category "+encode("missing")+" "+group).startsWith("Placemark not found"));
         try{marks.apply("category "+name+" "+encode("invalid\nname"));throw new AssertionError();}
         catch(IOException expected){}
         marks.apply("category "+name+" "+encode("-"));
-        check(!text(Files.readAllBytes(marks.file)).contains("category"));
+        check(!text(MapStore.read(dir,"places.json")).contains("category"));
         marks.apply("mark "+name+" 3 90 -9 "+group);
-        check(text(Files.readAllBytes(marks.file)).contains("Rail Stations"));
+        check(text(MapStore.read(dir,"places.json")).contains("Rail Stations"));
         marks.apply("unmark "+name);
-        check(text(Files.readAllBytes(marks.file)).equals("[]"));
+        check(text(MapStore.read(dir,"places.json")).equals("[]"));
 
         Tag start=new Tag(),a=new Tag(),b=new Tag();
         start.put("ChunkX",-1);start.put("ChunkZ",2);

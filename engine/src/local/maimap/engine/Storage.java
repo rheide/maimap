@@ -24,7 +24,7 @@ final class Storage implements AutoCloseable {
         try(Statement s=db.createStatement()){
             s.execute("PRAGMA foreign_keys=ON");
             Published.init(db);
-            if(existing){
+            if(existing&&hasSchema(db)){
                 try(ResultSet r=s.executeQuery("PRAGMA application_id")){
                     if(!r.next()||r.getInt(1)!=1396790321)throw new IOException("Unknown database");
                 }
@@ -38,7 +38,6 @@ final class Storage implements AutoCloseable {
                 settings=defaults;
                 db.setAutoCommit(false);
                 s.execute("PRAGMA application_id=1396790321");
-                s.execute("CREATE TABLE blobs(hash BLOB PRIMARY KEY,body BLOB NOT NULL) WITHOUT ROWID");
                 s.execute("CREATE TABLE scenes(id INTEGER PRIMARY KEY,meta TEXT NOT NULL,hash BLOB REFERENCES blobs)");
                 s.execute("CREATE TABLE lods(scene INTEGER REFERENCES scenes,step INTEGER,hash BLOB REFERENCES blobs,PRIMARY KEY(scene,step))");
                 s.execute("CREATE TABLE catalog(id INTEGER PRIMARY KEY,materials TEXT,images TEXT)");
@@ -50,6 +49,9 @@ final class Storage implements AutoCloseable {
             }
         }
         db.setAutoCommit(false);
+    }
+    static boolean hasSchema(Connection c)throws SQLException{
+        try(Statement s=c.createStatement();ResultSet r=s.executeQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='scenes'")){return r.next();}
     }
     void restore(Statement s)throws Exception{
         try(ResultSet r=s.executeQuery("SELECT id,meta,hash FROM scenes")){
@@ -111,10 +113,16 @@ final class Storage implements AutoCloseable {
             if(step==1)sql("INSERT INTO scenes VALUES(?,?,?)",id,JSON.toJson(meta),key);
             else sql("INSERT INTO lods VALUES(?,?,?)",id,step,key);
         }
-        meta.add("files",files);tiles.put(id,meta);
+        meta.add("files",files);
+        meta.addProperty("liveVersion",hex(hash(bytes(JSON.toJson(meta)))));
+        MapStore.metadata(db,id,meta);
+        tiles.put(id,meta);
         if(timeline!=null)timeline.edited(0,meta,false);
     }
     JsonObject commit()throws Exception{
+        JsonObject files=catalog();db.commit();return files;
+    }
+    JsonObject catalog()throws Exception{
         List<String> pages=new ArrayList<>(),sprites=new ArrayList<>();
         List<String[]> refs=new ArrayList<>();
         for(int i=0;i<models.rows.size();i+=512){
@@ -132,7 +140,6 @@ final class Storage implements AutoCloseable {
         }
         sql("INSERT OR REPLACE INTO catalog VALUES(1,?,?)",JSON.toJson(models.rows),JSON.toJson(refs));
         sql("UPDATE map_state SET settings=?",JSON.toJson(settings));
-        db.commit();
         return obj("pageSize",512,"pages",pages,"sprites",sprites,"imageCount",models.images.size(),"rgba",false);
     }
     public void close()throws SQLException{try{db.rollback();}finally{db.close();}}

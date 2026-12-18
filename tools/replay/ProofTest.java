@@ -17,10 +17,9 @@ public final class ProofTest {
         JsonObject ordinary=obj("name","example:stone","kind","cube","source","native model");
         JsonObject inset=obj("name","example:alpha","kind","captured","variants",
             JsonParser.parseString("{\"0\":[[0,0,[[0.25,0.25,0.25],[0.75,0.75,0.75]]]]}"));
-        byte[] rows=bytes(JSON.toJson(Arrays.asList(Arrays.asList(cube,ordinary,inset),Collections.emptyList())));
+        byte[] rows=bytes(JSON.toJson(Arrays.asList(cube,ordinary,inset)));
         RepairPlan plan=new RepairPlan(null);
-        plan.catalog(new ByteArrayInputStream(gzip(buffer(8+rows.length).put(bytes("MC01"))
-            .putInt(rows.length).put(rows).array())));
+        plan.catalog(new ByteArrayInputStream(rows));
         if(!plan.suspect.get(0)||!plan.substitutes.get(0)||plan.suspect.get(1))
             throw new AssertionError("Unknown compatibility cube escaped audit");
         if(!plan.suspect.get(2))throw new AssertionError("Inset capture escaped audit");

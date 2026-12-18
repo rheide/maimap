@@ -77,7 +77,6 @@ final class History {
         }
         List<String> drop=expired(dates,start);
         Timeline.prune(web.history,drop);
-        for(String old:drop)Files.deleteIfExists(web.history.resolve(old+".json.gz"));
         last=start;
     }
 }

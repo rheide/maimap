@@ -18,6 +18,9 @@ final class Published {
         try(Statement s=db.createStatement()){
             s.execute("PRAGMA busy_timeout=30000");
             s.execute("PRAGMA journal_mode=WAL");
+            s.getResultSet().close();
+            MapStore.init(db);
+            s.execute("CREATE TABLE IF NOT EXISTS blobs(hash BLOB PRIMARY KEY,body BLOB NOT NULL) WITHOUT ROWID");
             s.execute("CREATE TABLE IF NOT EXISTS published(name TEXT PRIMARY KEY,hash BLOB NOT NULL REFERENCES blobs) WITHOUT ROWID");
             s.execute("CREATE TABLE IF NOT EXISTS revisions(name TEXT UNIQUE NOT NULL,body BLOB NOT NULL)");
         }

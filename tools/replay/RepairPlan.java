@@ -60,12 +60,18 @@ public final class RepairPlan {
         }
         return seen;
     }
+    void catalog(Connection db,Path site)throws Exception{
+        JsonObject files=parse(text(unzip(MapStore.get(db,"header")))).getAsJsonObject("catalogFiles");
+        for(JsonElement e:files.getAsJsonArray("pages")){
+            byte[] page=unzip(Published.read(db,site,e.getAsString()));
+            int size=java.nio.ByteBuffer.wrap(page).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt();
+            catalog(new ByteArrayInputStream(page,4,size));
+        }
+        if(files.has("billboards"))for(String key:files.getAsJsonObject("billboards").keySet())suspect.clear(Integer.parseInt(key));
+    }
     void catalog(InputStream input)throws IOException{
-        try(InputStream gz=new GZIPInputStream(input)){
-            byte[] head=new byte[8];new DataInputStream(gz).readFully(head);
-            if(!text(head).startsWith("MC01"))throw new IOException("Expected a Forge archive catalog");
-            JsonReader reader=new JsonReader(new InputStreamReader(gz,"UTF-8"));
-            reader.beginArray();reader.beginArray();
+        try(JsonReader reader=new JsonReader(new InputStreamReader(input,"UTF-8"))){
+            reader.beginArray();
             BitSet fallback=new BitSet();
             while(reader.hasNext()){
                 String name="",kind="",source="";
@@ -174,18 +180,8 @@ public final class RepairPlan {
         }
     }
     void scan(Connection db,Path site)throws Exception{
-        try(Statement query=db.createStatement();ResultSet catalog=query.executeQuery("SELECT materials FROM catalog WHERE id=1")){
-            if(!catalog.next())throw new IOException("No archive catalog");
-            catalog(catalog.getBinaryStream(1));
-        }
-        try(Statement q=db.createStatement();ResultSet r=q.executeQuery("SELECT revision FROM live_publication WHERE id=1")){
-            if(r.next()){
-                Path rev=site.resolve(r.getString(1)).normalize();
-                if(!rev.startsWith(site))throw new IOException("Invalid revision");
-                JsonObject files=parse(text(unzip(Published.read(db,site,r.getString(1))))).getAsJsonObject("catalogFiles");
-                if(files.has("billboards"))for(String key:files.getAsJsonObject("billboards").keySet())suspect.clear(Integer.parseInt(key));
-            }
-        }
+        catalog(db,site);
+
         if(multipartMods!=null){
             Set<String> candidates=new HashSet<>();
             for(int id=suspect.nextSetBit(0);id>=0;id=suspect.nextSetBit(id+1))candidates.add(names.get(id));

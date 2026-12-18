@@ -30,7 +30,7 @@ public final class PictureTest {
         String detail=blob(dir,"lod-1",gzip(new byte[]{'S',0,0,0,6,1,1,0,0,0,0}));
         JsonObject tile=obj("x",0,"z",0,"width",1,"depth",1,"ymin",0,"ymax",1,"palette",new int[]{0},"files",obj("1",detail));
         JsonObject scene=obj("x",0,"z",0,"height",1,"size",1,"tiles",Collections.singletonList(tile));
-        publishIndex(dir.resolve("index.html"),Engine.template(),obj("scenes",Collections.singletonList(scene),"catalogFiles",catalog));
+        LiveIndexTest.publishDb(dir,obj("scenes",Collections.singletonList(scene),"catalogFiles",catalog));
         Path png=dir.resolve("render.png");
         Picture.main(new String[]{"--site",dir.toString(),"--view","http://localhost/?x=0.5&y=1&z=0.5&span=2",
             "--pixels","96","64","--world-time","6000","-o",png.toString()});

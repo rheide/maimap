@@ -92,7 +92,10 @@ public final class StaticExport {
         this.source=source;this.output=output;
         Path index=source.resolve("index.html");
         int width=args.length==5?Integer.parseInt(args[4]):0;
-        map=args.length==5?selected(index,Math.subtractExact(Integer.parseInt(args[2]),width/2),
+        map=MapStore.visible(source)?MapStore.readMap(source,
+            width>0?Math.subtractExact(Integer.parseInt(args[2]),width/2):0,
+            width>0?Math.subtractExact(Integer.parseInt(args[3]),width/2):0,width):
+            args.length==5?selected(index,Math.subtractExact(Integer.parseInt(args[2]),width/2),
             Math.subtractExact(Integer.parseInt(args[3]),width/2),width):manifest(index);
         if(!map.has("catalogFiles")||map.getAsJsonArray("scenes").size()!=1)
             throw new IOException("Expected a published single-scene MaiMap site with a paged catalog");
@@ -195,7 +198,7 @@ public final class StaticExport {
         if(args.length!=2&&args.length!=5)
             throw new IllegalArgumentException("Usage: --export SITE NEW_FOLDER [CENTER_X CENTER_Z SIZE]");
         Path src=Paths.get(args[0]).toRealPath(),dest=Paths.get(args[1]).toAbsolutePath().normalize();
-        if(!Files.isRegularFile(src.resolve("index.html")))src=src.resolve("overworld").toRealPath();
+        if(!MapStore.visible(src)&&!Files.isRegularFile(src.resolve("index.html")))src=src.resolve("overworld").toRealPath();
         if(Files.exists(dest,LinkOption.NOFOLLOW_LINKS))throw new IOException("Choose a new output directory: "+dest);
         Files.createDirectories(dest.getParent());
         if(dest.getParent().toRealPath().startsWith(src))throw new IOException("Export outside the published site");

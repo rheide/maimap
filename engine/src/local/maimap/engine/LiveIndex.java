@@ -2,7 +2,7 @@ package local.maimap.engine;
 
 import java.io.*;
 import java.nio.file.*;
-import java.nio.file.attribute.BasicFileAttributes;
+import java.sql.*;
 import java.util.*;
 import com.google.gson.*;
 import com.google.gson.stream.JsonReader;
@@ -16,91 +16,51 @@ final class LiveIndex {
     private volatile Set<String> modelPages=Collections.emptySet();
     final GridMaterials grid=new GridMaterials();
     volatile GeometryScene geometry;
-    private BasicFileAttributes stamp;
+    private String stamp;
     private byte[] html;
     private Map<String,byte[]> regions=Collections.emptyMap();
     private final Map<String,byte[]> retired=new LinkedHashMap<>();
     private int retiredBytes;
 
-    LiveIndex(Path site){index=site.resolve("index.html");}
+    LiveIndex(Path site){index=Published.database(site);}
 
     synchronized byte[] page()throws IOException{
-        BasicFileAttributes current=Files.readAttributes(index,BasicFileAttributes.class);
-        if(stamp!=null&&current.size()==stamp.size()&&current.lastModifiedTime().equals(stamp.lastModifiedTime())
-            &&Objects.equals(current.fileKey(),stamp.fileKey()))return html;
-        // The writer emits a compact JSON array. Keep the original UTF-8 slices
-        // for each region instead of rebuilding every palette and face descriptor.
-        byte[] source=Files.readAllBytes(index);
-        String tag="<script id=\"data\" type=\"application/json\">";
-        int start=find(source,0,tag);
-        if(start<0)return null;
-        start+=tag.length();
-        int end=find(source,start,"</script>");
-        if(end<0)return null;
-        String arrayKey="\"tiles\":[";
-        int tiles=find(source,start,arrayKey);
-        if(tiles<0||tiles>=end)return null;
-        tiles+=arrayKey.length();
-        if(source[tiles]!='{')return null;
-        int stop=arrayEnd(source,tiles,end);
-        if(stop<0)return null;
-        JsonObject data=parse(new String(source,start,tiles-start,"UTF-8")+new String(source,stop,end-stop,"UTF-8"));
-        if(data.has("staticDemo")||!data.has("catalogFiles")||data.getAsJsonArray("scenes").size()!=1)return null;
+        if(!Files.isRegularFile(index,LinkOption.NOFOLLOW_LINKS))return null;
+        try(Connection db=Published.open(index)){
+            db.setAutoCommit(false);
+            if(!MapStore.initialized(db))return null;
+            byte[] publication=MapStore.get(db,"publication");
+            if(publication==null)return null;
+            String current=text(publication);
+            if(current.equals(stamp))return html;
+            return project(db,current);
+        }catch(SQLException e){throw new IOException(e);}
+    }
+    private byte[] project(Connection db,String current)throws IOException,SQLException{
+        JsonObject data=parse(text(unzip(MapStore.get(db,"header"))));
         JsonObject scene=data.getAsJsonArray("scenes").get(0).getAsJsonObject();
-        if(!scene.has("tiles")||scene.getAsJsonArray("tiles").size()!=0)return null;
         Map<Long,Integer> ids=new LinkedHashMap<>();
-        List<List<int[]>> groups=new ArrayList<>();
+        List<ByteArrayOutputStream> groups=new ArrayList<>();
         JsonArray bounds=new JsonArray();
-        try(JsonReader in=new JsonReader(new InputStreamReader(new ByteArrayInputStream(source,tiles-1,stop-tiles+2),"UTF-8"))){
-            in.beginArray();
-            int from=tiles;
-            while(in.hasNext()){
-                int to=objectEnd(source,from,stop);
-                int[] values=new int[BOUNDS.length];
-                String version=null;
-                in.beginObject();
-                while(in.hasNext()){
-                    String field=in.nextName();
-                    int i=0;
-                    while(i<BOUNDS.length&&!BOUNDS[i].equals(field))i++;
-                    if(i<BOUNDS.length)values[i]=in.nextInt();
-                    else if(field.equals("liveVersion"))version=in.nextString();
-                    else if(field.equals("files")&&bounds.size()==0){
-                        JsonArray levels=new JsonArray();
-                        in.beginObject();
-                        while(in.hasNext()){levels.add(in.nextName());in.skipValue();}
-                        in.endObject();data.add("levels",levels);
-                    }else in.skipValue();
-                }
-                in.endObject();
-                long id=ArchiveUpdates.key(values[0]>>9,values[1]>>9);
-                int region=ids.computeIfAbsent(id,k->{groups.add(new ArrayList<>());return groups.size()-1;});
-                groups.get(region).add(new int[]{from,to});
-                from=to+1;
-                JsonArray row=new JsonArray();
-                for(int value:values)row.add(value);
-                row.add(region);
-                if(version!=null)row.add(version);
-                bounds.add(row);
-            }
-            in.endArray();
-        }
-        if(!data.has("levels"))return null;
+        MapStore.tiles(db,t->{
+            if(bounds.size()==0)data.add("levels",JSON.toJsonTree(t.getAsJsonObject("files").keySet()));
+            long id=ArchiveUpdates.key(num(t,"x")>>9,num(t,"z")>>9);
+            int region=ids.computeIfAbsent(id,k->{groups.add(new ByteArrayOutputStream());return groups.size()-1;});
+            ByteArrayOutputStream group=groups.get(region);
+            group.write(group.size()==0?'[':',');
+            group.write(bytes(JSON.toJson(t)));
+            JsonArray row=new JsonArray();
+            for(String field:BOUNDS)row.add(t.has(field)?num(t,field):0);
+            row.add(region);
+            if(t.has("liveVersion"))row.add(t.get("liveVersion"));
+            bounds.add(row);
+        });
         scene.add("tiles",bounds);
         Map<String,byte[]> next=new HashMap<>();
         JsonArray names=new JsonArray();
-        for(List<int[]> group:groups){
-            int length=1;
-            for(int[] slice:group)length+=1+slice[1]-slice[0];
-            byte[] raw=new byte[length];
-            int pos=0;
-            for(int[] slice:group){
-                raw[pos]=(byte)(pos==0?'[':',');
-                int size=slice[1]-slice[0];
-                System.arraycopy(source,slice[0],raw,pos+1,size);
-                pos+=size+1;
-            }
-            raw[pos]=']';
+        for(ByteArrayOutputStream group:groups){
+            group.write(']');
+            byte[] raw=group.toByteArray();
             String name="region-"+hex(hash(raw))+".json.gz";
             byte[] body=regions.get(name);
             if(body==null)body=gzip(raw);
@@ -124,7 +84,6 @@ final class LiveIndex {
         }
         // Keep the persisted scene and server geometry ordinals intact. The
         // live viewer opens each 512-block bin only as it approaches the camera.
-        scene.remove("predictedChunks");
         scene.add("tiles",new JsonArray());
         data.add("tileBins",tileBins(bounds,groups.size()));
         byte[] result=gzip(bytes(Engine.template().replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
@@ -159,34 +118,6 @@ final class LiveIndex {
         JsonArray bins=new JsonArray();
         for(StringBuilder row:rows)bins.add(row.toString());
         return bins;
-    }
-    private static int find(byte[] src,int start,String token){
-        outer:for(int i=start;i<=src.length-token.length();i++){
-            for(int j=0;j<token.length();j++)if(src[i+j]!=token.charAt(j))continue outer;
-            return i;
-        }
-        return -1;
-    }
-    private static int arrayEnd(byte[] src,int from,int end)throws IOException{
-        for(int i=from;i<end;){
-            i=objectEnd(src,i,end);
-            if(i<end&&src[i]==']')return i;
-            if(i>=end||src[i]!=',')break;
-            i++;
-        }
-        return -1;
-    }
-    private static int objectEnd(byte[] src,int from,int end)throws IOException{
-        boolean quoted=false;
-        int depth=0;
-        for(int i=from;i<end;i++){
-            int c=src[i];
-            if(c=='"')quoted=!quoted;
-            else if(quoted){if(c=='\\')i++;}
-            else if(c=='{')depth++;
-            else if(c=='}'&&--depth==0)return i+1;
-        }
-        throw new IOException("Truncated tile descriptor");
     }
     static final String[] BOUNDS={"x","z","width","depth","ymin","ymax"};
 

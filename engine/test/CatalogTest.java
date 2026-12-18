@@ -7,13 +7,8 @@ import com.google.gson.*;
 import static local.maimap.engine.IO.*;
 
 public final class CatalogTest {
-    static byte[] catalog(List<JsonObject> rows,byte[] light){
-        byte[] json=bytes(JSON.toJson(Arrays.asList(rows,new int[][]{{2,4},{3,6}})));
-        return ByteBuffer.allocate(8+json.length+light.length).order(ByteOrder.LITTLE_ENDIAN)
-                .put(bytes("MC01")).putInt(json.length).put(json).put(light).array();
-    }
     static void startupIndex()throws Exception{
-        Path dir=Files.createTempDirectory("maimap-index"),file=dir.resolve("model-index-v1.bin");
+        Path dir=Files.createTempDirectory("maimap-index"),file=dir.resolveSibling(dir.getFileName()+"-cache.sqlite");
         try{
             String a="models-"+hex(hash(bytes("a")))+".bin.gz",b="models-"+hex(hash(bytes("b")))+".bin.gz";
             JsonArray keys=new JsonArray();keys.add(a);keys.add(b);
@@ -32,7 +27,7 @@ public final class CatalogTest {
             if(!rows.equals(index.get(a,grid))||!Arrays.equals(projection,grid.get(a))||index.get(b,grid)!=null)
                 throw new AssertionError("Wrong projection after restart or page change");
             index.put(b,rows,projection);index.save();
-            byte[] data=Files.readAllBytes(file);data[0]^=1;Files.write(file,data);
+            byte[] data=MapStore.readFile(file,"projections");data[0]^=1;MapStore.writeFile(file,"projections",data);
             index=new ArchiveIndex(dir,keys);
             if(index.get(a,grid)!=null||!rows.equals(index.get(b,grid)))throw new AssertionError("Corruption isolation");
             index.put(a,rows,projection);index.save();
@@ -81,19 +76,6 @@ public final class CatalogTest {
         if(!Arrays.equals(ArchiveUpdates.remapGrid(grid,new int[]{0,-1,1}),
             new byte[]{'L',8,4,0,0,0,0,0,68,2,0,21,0,63,1,0,12,0,0,0,0,0,0, 0,0,2,4,5,1,0,6,0}))
             throw new AssertionError("Overview must use the repaired palette");
-        byte[] light=new byte[190000];new Random(17).nextBytes(light);
-        List<JsonObject> rows=new ArrayList<>();
-        rows.add(obj("name","brackets ][] and "+(char)34+" and "+(char)92+" ]","geometry",new int[]{1,2}));
-        byte[] original=gzip(catalog(rows,light)),current=original;
-        ArchiveCatalog.Splice splice=new ArchiveCatalog.Splice();
-        for(int i=0;i<24;i++){
-            if(i==9)splice=new ArchiveCatalog.Splice();
-            if(i==15){current=original;rows.subList(1,rows.size()).clear();}
-            JsonObject row=obj("name","state "+i,"variants",new int[][]{{0,1},{4,5}});
-            rows.add(row);
-            current=splice.append(current,Collections.singletonList(row));
-            if(!Arrays.equals(unzip(current),catalog(rows,light)))throw new AssertionError("Invalid append "+i);
-        }
-        System.out.println("Verified incremental model catalog, reload and rollback");
+        System.out.println("Verified indexed model projections and registry states");
     }
 }

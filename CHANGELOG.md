@@ -1,5 +1,11 @@
 # MaiMap changelog
 
+## 1.1.5
+
+- Store live map metadata, placemarks and structures in each dimension’s SQLite database. Serve the viewer, screenshots and exports from committed tile references.
+- Import earlier JSON snapshots into the timeline database. Keep disposable model lookups in the browser cache database.
+- Remove the redundant imported catalog copy and obsolete region bookkeeping on upgrade.
+
 ## 1.1.4
 
 - Keep the map visible during timeline playback and date changes. Use Back, Next and Latest to navigate without moving the camera.

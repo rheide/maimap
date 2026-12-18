@@ -14,7 +14,7 @@ public final class GeometryTest {
         JsonObject tile=obj("x",8,"z",-10,"width",2,"depth",2,"ymin",0,"ymax",100,"palette",new int[]{0},"files",obj("2",grid));
         JsonObject catalog=obj("pages",new String[]{page},"sprites",new String[0],"pageSize",256,"imageCount",1);
         JsonObject scene=obj("x",0,"z",-100,"tiles",Collections.singletonList(tile));
-        publishIndex(site.resolve("index.html"),Engine.template(),obj("scenes",Collections.singletonList(scene),"catalogFiles",catalog));
+        LiveIndexTest.publishDb(site,obj("scenes",Collections.singletonList(scene),"catalogFiles",catalog));
     }
     static JsonArray waitFor(BrowserCache store,int count)throws Exception{
         for(int i=0;i<200;i++){

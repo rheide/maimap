@@ -9,8 +9,10 @@ openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=localhost \
     -addext subjectAltName=IP:127.0.0.1 -keyout key.pem -out cert.pem 2>cert.log
 mkfifo monitor
 exec 3<>monitor
+bash "$root/forge/extract-engine.sh" "$root/forge/maimap.jar" maimap-engine.jar
+bash "$root/forge/compile-engine-tools.sh" maimap-engine.jar . "$root/engine/test/LiveIndexTest.java"
+java -cp .:maimap-engine.jar local.maimap.engine.LiveIndexTest overworld
 for jvm in "${JAVA8:-java}" java; do
-    echo "<title>MaiMap transport fixture</title>" > index.html
     printf '%s\n' readOnly=true "dataDir=$tmp" httpEnabled=false httpsEnabled=true \
         httpsPort=0 httpsCert=cert.pem httpsKey=key.pem processMemoryMiB=256 > test.properties
     "$jvm" -Xmx96m -jar "$root/forge/maimap.jar" test.properties \

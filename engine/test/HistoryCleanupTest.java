@@ -36,7 +36,8 @@ public class HistoryCleanupTest {
         String old=blob(dir,"models",gzip(bytes("old"))),wide=blob(dir,"lod-256",gzip(bytes("wide")));
         String stale="live-"+hex(hash(bytes("stale")))+".json.gz";
         atomic(dir.resolve(stale),gzip(bytes("{}")));
-        atomic(history.resolve("2026-10-10T00-00-00Z.json.gz"),gzip(bytes(JSON.toJson(obj("catalogFiles",obj("pages",new String[]{old}))))));
+        atomic(history.resolve("2026-10-10T00-00-00Z.json.gz"),gzip(bytes(JSON.toJson(obj("catalogFiles",obj("pages",new String[]{old},"sprites",new JsonArray()),"scenes",Collections.singletonList(obj("tiles",new JsonArray())))))));
+        MapMigration.history(dir);
         byte[] raw=rows(10);
         String a=blob(dir,"lod-1",gzip(raw));
         raw[10003]++;

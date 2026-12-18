@@ -16,13 +16,14 @@ final class ArchiveIndex {
     private boolean dirty;
 
     ArchiveIndex(Path site,JsonArray current){
-        file=site.resolve("model-index-v1.bin");
+        file=site.resolveSibling(site.getFileName()+"-cache.sqlite");
         if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))return;
         Set<String> live=new HashSet<>();
         for(JsonElement key:current)live.add(key.getAsString());
         try{
-            if(Files.size(file)>LIMIT)return;
-            DataInputStream in=new DataInputStream(new ByteArrayInputStream(Files.readAllBytes(file)));
+            byte[] body=MapStore.readFile(file,"projections");
+            if(body==null||body.length>LIMIT)return;
+            DataInputStream in=new DataInputStream(new ByteArrayInputStream(body));
             while(in.available()>0){
                 byte[] sum=new byte[32];in.readFully(sum);
                 byte[] record=read(in,LIMIT);
@@ -83,7 +84,7 @@ final class ArchiveIndex {
             for(byte[] record:pages.values()){
                 data.write(hash(record));data.writeInt(record.length);data.write(record);
             }
-            atomic(file,out.toByteArray());
+            MapStore.writeFile(file,"projections",out.toByteArray());
         }catch(IOException bad){System.err.println("[MaiMap] Cannot cache model index: "+bad);}
     }
 }

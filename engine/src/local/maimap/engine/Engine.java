@@ -53,7 +53,7 @@ public final class Engine {
         save=server.resolve(options.getProperty("world","world")).toFile().getCanonicalFile().toPath();
         bridge=server.resolve(options.getProperty("bridgeDir","maimap-bridge")).toFile().getCanonicalFile().toPath();
         Path base=Paths.get(options.getProperty("dataDir","maimap")).toFile().getCanonicalFile().toPath();
-        site=Files.isRegularFile(base.resolve("index.html"))?base:base.resolve("overworld");
+        site=Files.isRegularFile(Published.database(base))||Files.isRegularFile(base.resolve("index.html"))?base:base.resolve("overworld");
         if(Files.isSymbolicLink(site.resolve("snapshots"))||Files.isSymbolicLink(site.resolveSibling(site.getFileName()+".sqlite")))
             throw new IOException("Invalid map directory");
         if(site.startsWith(save)||bridge.startsWith(save)||Files.isSymbolicLink(site))
@@ -96,10 +96,9 @@ public final class Engine {
             }
         }
         if(!reader)Files.createDirectories(site);
-        Path index=site.resolve("index.html");
         try(Web service=web){
             if(reader){
-                if(!Files.isRegularFile(index))throw new IOException("No published map at "+site);
+                if(!MapStore.visible(site))throw new IOException("No published map at "+site);
                 System.out.println("[MaiMap] Explicit read-only mode.");
                 dimensions=new Dimensions(this);
                 dimensions.start();
@@ -117,9 +116,10 @@ public final class Engine {
                 }
                 WorldSource source=WorldSource.open(save);
                 SaveIdentity.verify(site,save,source.seed,options.getProperty("adoptExistingMap",""));
+                MapMigration.run(site);
                 if(history.enabled)Timeline.upgrade(web.history);
                 web.start();
-                try{runWriter(index,source);}finally{
+                try{runWriter(source);}finally{
                     stop.countDown();
                     if(dimensions!=null)dimensions.close();
                     places.flush();
@@ -127,7 +127,7 @@ public final class Engine {
             }
         }finally{pool.shutdownNow();}
     }
-    private void runWriter(Path index,WorldSource world)throws Exception{
+    private void runWriter(WorldSource world)throws Exception{
         if(Boolean.parseBoolean(options.getProperty("structureLayers","false"))){
             try{
                 structures=new Structures(site);
@@ -149,15 +149,10 @@ public final class Engine {
             System.err.println("[MaiMap] Prediction queue unavailable: "+e);
         }
         if(drain&&predictions==null)throw new IOException("Unsupported prediction target");
-        if(Files.exists(index)){
-            JsonObject existing=manifest(index);
-            if(existing.has("staticDemo"))throw new IOException("Cannot write to a static export");
-            if(!existing.has("surfaceFormat")){
-                try(ArchiveUpdates updater=new ArchiveUpdates(this,world,existing)){
-                    updater.run();
-                }
-                return;
-            }
+        if(MapStore.read(site,"irregular")!=null){
+            JsonObject existing=MapStore.readMap(site,0,0,0);
+            try(ArchiveUpdates updater=new ArchiveUpdates(this,world,existing)){updater.run();}
+            return;
         }
         size=Integer.parseInt(options.getProperty("size","256"));
         if(size<1||size>65536)throw new IOException("Invalid map size");
@@ -288,10 +283,9 @@ public final class Engine {
         }
     }
     void publish()throws Exception{
-        JsonObject files=store.commit();
+        JsonObject files=store.catalog();
         ModelReport.write(this);
-        Path index=site.resolve("index.html");
-        if(store.tiles.isEmpty()){Files.deleteIfExists(index);return;}
+        if(store.tiles.isEmpty()){MapStore.publish(store.db,null);store.db.commit();return;}
         JsonObject home=null;
         if(!dimensionId.equals(0)){
             home=Dimensions.home(store.tiles.values());
@@ -327,9 +321,8 @@ public final class Engine {
         JsonObject data=obj("surfaceFormat",1,"catalogFiles",files,"scenes",Collections.singletonList(scene),"liveUpdates",live);
         data.addProperty("liveRevision",revision);
         Published.revision(store.db,revision,patch);
+        MapStore.publish(store.db,data);
         store.db.commit();
-        publishIndex(index,template,data);
-        atomic(site.resolve("live-revision.json"),bytes(JSON.toJson(obj("revision",revision))));
         publication=data;
         web.geometry.changed();
         if(history.enabled)history.timeline.publish(data,store.tiles.values());

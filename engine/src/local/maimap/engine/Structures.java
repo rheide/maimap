@@ -27,13 +27,15 @@ final class Structures {
     }
     final Map<String,Point> points=new TreeMap<>();
     final Map<String,Long> stamps=new HashMap<>();
-    final Path file;
+    final Path site;
+    boolean stored;
     boolean dirty;
     long next;
-    Structures(Path site){file=site.resolve("structures.json.gz");}
+    Structures(Path site){this.site=site;}
     void restore()throws IOException{
-        if(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))
-            for(Point p:JSON.fromJson(text(unzip(Files.readAllBytes(file))),Point[].class))
+        byte[] saved=MapStore.read(site,"structures.json.gz");
+        if(stored=saved!=null)
+            for(Point p:JSON.fromJson(text(unzip(saved)),Point[].class))
                 if(p.valid())points.put(p.key(),p);
     }
     static Point point(String type,Tag tag){
@@ -172,7 +174,7 @@ final class Structures {
         }
     }
     synchronized void publish()throws IOException{
-        if(!dirty&&Files.isRegularFile(file))return;
-        atomic(file,gzip(bytes(JSON.toJson(points.values()))));dirty=false;
+        if(!dirty&&stored)return;
+        MapStore.write(site,"structures.json.gz",gzip(bytes(JSON.toJson(points.values()))));stored=true;dirty=false;
     }
 }

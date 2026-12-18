@@ -27,6 +27,11 @@ final class SaveIdentity {
         Path marker=site.resolveSibling(site.getFileName()+".world-id");
         Path database=site.resolveSibling(site.getFileName()+".sqlite");
         String expected=fingerprint(save,seed);
+        byte[] saved=MapStore.read(site,"identity");
+        if(saved!=null){
+            if(!expected.equals(text(saved)))throw new IOException("Save identity mismatch. Use fresh dataDir and bridgeDir for a replacement world.");
+            return;
+        }
         if(!Files.notExists(marker,LinkOption.NOFOLLOW_LINKS)){
             if(!Files.isRegularFile(marker,LinkOption.NOFOLLOW_LINKS)||Files.size(marker)!=64||
                     !expected.equals(text(Files.readAllBytes(marker))))
@@ -45,6 +50,6 @@ final class SaveIdentity {
             if(!required.equals(approval))
                 throw new IOException("Unverified existing map. Only if this archive belongs to this save, set adoptExistingMap="+required+" and restart. Otherwise use fresh dataDir and bridgeDir.");
         }
-        atomic(marker,bytes(expected));
+        MapStore.write(site,"identity",bytes(expected));
     }
 }

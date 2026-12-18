@@ -1,4 +1,3 @@
-__pycache__/
 
 *.sqlite*
 *.jar
@@ -49,7 +48,6 @@ pack-*.bin
 /demo/
 /demo-vanilla/
 /.local-fixtures/
-/district.py
 /pregen-map-tiles
 *.world-id
 

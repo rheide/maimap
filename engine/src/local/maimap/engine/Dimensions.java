@@ -117,9 +117,10 @@ final class Dimensions implements AutoCloseable {
         }else if(Files.isDirectory(base,NOFOLLOW_LINKS)){
             try(DirectoryStream<Path> dirs=Files.newDirectoryStream(base)){
                 for(Path dir:dirs){
-                    Path file=dir.resolve("dimension.txt");
-                    if(!Files.isDirectory(dir,NOFOLLOW_LINKS)||!Files.isRegularFile(file,NOFOLLOW_LINKS)||Files.size(file)>4096)continue;
-                    Info info=identify(text(Files.readAllBytes(file)));
+                    if(!Files.isDirectory(dir,NOFOLLOW_LINKS))continue;
+                    byte[] name=MapStore.read(dir,"dimension.txt");
+                    if(name==null||name.length>4096)continue;
+                    Info info=identify(text(name));
                     if(info!=null&&info.key.equals(dir.getFileName().toString()))register(info);
                 }
             }
@@ -243,7 +244,7 @@ final class Dimensions implements AutoCloseable {
         long retry;
         boolean more;
         Job(Info info,Engine app,Path rootSave){this.info=info;this.app=app;this.rootSave=rootSave;}
-        boolean visible(){return Files.isRegularFile(app.site.resolve("index.html"),NOFOLLOW_LINKS);}
+        boolean visible(){return MapStore.visible(app.site);}
         boolean step()throws Exception{
             if(!app.live&&stamp!=null&&!more)return false;
             Map<Path,FileTime> now=new TreeMap<>();
@@ -271,11 +272,12 @@ final class Dimensions implements AutoCloseable {
             List<Cell> list=cells(new ArrayList<>(now.keySet()),samples);
             if(list.isEmpty()&&!visible())return false;
             Files.createDirectories(app.site);
-            if(stamp==null)atomic(app.site.resolve("dimension.txt"),bytes(info.path));
+            if(stamp==null)MapMigration.run(app.site);
             WorldSource world=WorldSource.open(app.save,rootSave);
             JsonObject settings=obj("world",hex(hash(bytes(app.save.toString()))));
             try(Models models=new Models(app.server,app.options.getProperty("clientJar",""),world.version);
                 Storage db=new Storage(app.site,models,settings)){
+                if(stamp==null)MapStore.put(db.db,"dimension.txt",bytes(info.path));
                 app.store=db;app.archive=db.db;app.surface=new Surface(world,models);
                 if(!samples.isEmpty()&&world instanceof WorldSource.Legacy)app.surface.samples=new RenderSamples(captures,models);
                 db.timeline=app.history.timeline;

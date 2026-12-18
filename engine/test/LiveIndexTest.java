@@ -21,16 +21,39 @@ public final class LiveIndexTest {
         return obj("note","} \" ü ],{","nested",new Object[]{obj("key","[{}]")},"x",x,"z",-1,"width",128,"depth",128,"ymin",0,"ymax",80,
             "files",obj("8",file),"palette",new int[]{1,2,3});
     }
+    static void publishDb(Path dir,JsonObject data)throws Exception{
+        Class.forName("org.sqlite.JDBC");
+        try(java.sql.Connection c=java.sql.DriverManager.getConnection("jdbc:sqlite:"+Published.database(dir));
+            java.sql.Statement s=c.createStatement()){
+            s.execute("CREATE TABLE IF NOT EXISTS blobs(hash BLOB PRIMARY KEY,body BLOB)");
+            Published.init(c);
+            s.execute("CREATE TABLE IF NOT EXISTS scenes(id INTEGER PRIMARY KEY,meta TEXT,hash BLOB)");
+            s.execute("CREATE TABLE IF NOT EXISTS lods(scene INTEGER,step INTEGER,hash BLOB)");
+            c.setAutoCommit(false);
+            s.execute("DELETE FROM scenes");
+            try(java.sql.PreparedStatement p=c.prepareStatement("INSERT INTO scenes(meta) VALUES(?)")){
+                for(JsonElement t:data.getAsJsonArray("scenes").get(0).getAsJsonObject().getAsJsonArray("tiles")){
+                    p.setString(1,JSON.toJson(t));p.executeUpdate();
+                }
+            }
+            MapStore.publish(c,data);c.commit();
+        }
+    }
     static JsonObject publish(LiveIndex live,Path dir,String first,String second)throws Exception{
-        JsonObject scene=obj("predictedChunks",new int[]{42},"tiles",Arrays.asList(tile(-1,first),tile(0,second),tile(128,second)));
+        JsonObject scene=obj("tiles",Arrays.asList(tile(-1,first),tile(0,second),tile(128,second)));
         JsonObject data=obj("scenes",Collections.singletonList(scene),"catalogFiles",obj());
-        atomic(dir.resolve("index.html"),bytes(Engine.template().replace("/*DATASET*/",JSON.toJson(data))));
+        publishDb(dir,data);
         byte[] page=live.page();
         check(page==live.page());
         Files.write(dir.resolve("page"),unzip(page));
         return manifest(dir.resolve("page"));
     }
     public static void main(String[] args)throws Exception{
+        if(args.length==1){
+            Path dir=Files.createDirectories(Paths.get(args[0]));
+            publish(new LiveIndex(dir),dir,"a","b");
+            return;
+        }
         Path dir=Files.createTempDirectory(Paths.get("."),"projection");
         String a=blob(dir,"lod-8",gzip(bytes("one"))),b=blob(dir,"lod-8",gzip(bytes("two")));
         String path="batch/lod-8/"+a.substring(6,70)+"-"+b.substring(6,70);
@@ -75,7 +98,7 @@ public final class LiveIndexTest {
             LiveIndex parts=new LiveIndex(dir);
             parts.serveParts=true;
             JsonObject scene=obj("tiles",Collections.singletonList(tile(0,a)));
-            publishIndex(dir.resolve("index.html"),template,obj("scenes",Collections.singletonList(scene),
+            publishDb(dir,obj("scenes",Collections.singletonList(scene),
                 "catalogFiles",obj("pageSize",512,"pages",new String[]{pageName})));
             parts.page();
             check(LiveIndex.plan(dir,prefix+"20",cache,parts)==null);
