@@ -64,3 +64,11 @@ for file in "${files[@]}"; do
     cp "$tmp/$file" "$output"
     wc -c "$output"
 done
+
+# Only retire previous releases after both verified JARs have been copied.
+for old in releases/maimap-*.jar; do
+    [[ "$old" =~ ^releases/maimap-([0-9]+[.][0-9]+[.][0-9]+)-(forge-1[.]12[.]2|neoforge-1[.]21[.]1)[.]jar$ ]] || continue
+    if [[ "${BASH_REMATCH[1]}" != "$version" ]]; then
+        rm -- "$old"
+    fi
+done
