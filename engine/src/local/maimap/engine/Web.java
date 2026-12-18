@@ -252,7 +252,7 @@ final class Web implements AutoCloseable {
                 else type="application/octet-stream";
             }
             else if(route.equals("live-revision.json")){body=MapStore.read(site,"revision");if(body==null)code=404;}
-            else if(route.startsWith("batch/")||route.matches("region-[a-f0-9]{64}[.]json[.]gz")){
+            else if(route.startsWith("batch/")||route.matches("(?:directory|region)-[a-f0-9]{64}[.]json[.]gz")){
                 if(route.startsWith("batch/"))batch=LiveIndex.plan(site,route,meshCache,liveIndex);
                 else body=liveIndex.region(route);
                 if(body==null&&batch==null)code=404;

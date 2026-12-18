@@ -20,6 +20,30 @@ final class LiveIndex {
     private RegionIndex layout;
     private final Object regionLock=new Object();
     private byte[] html;
+    private Map<Long,Directory> directories=Collections.emptyMap();
+
+    // Group 4x4 regions. A publication can replace a bin or renumber it,
+    // so both identity and ordinal participate in incremental reuse.
+    private static final class Directory {
+        final List<Integer> ids=new ArrayList<>();
+        final List<RegionIndex.Bin> bins=new ArrayList<>();
+        String name;
+        byte[] blob;
+        void encode(Directory old)throws IOException{
+            if(old!=null&&ids.equals(old.ids)&&bins.equals(old.bins)){
+                name=old.name;blob=old.blob;return;
+            }
+            JsonArray entries=new JsonArray();
+            for(int i=0;i<ids.size();i++){
+                RegionIndex.Bin bin=bins.get(i);
+                JsonArray row=new JsonArray();
+                row.add(ids.get(i));row.add(bin.name);row.add(bin.encoded);entries.add(row);
+            }
+            byte[] json=bytes(JSON.toJson(entries));
+            name="directory-"+hex(hash(json))+".json.gz";
+            blob=gzip(json);
+        }
+    }
     private Map<String,byte[]> regions=Collections.emptyMap();
     private final Map<String,byte[]> retired=new LinkedHashMap<>();
     private int retiredBytes;
@@ -41,8 +65,26 @@ final class LiveIndex {
         Map<String,byte[]> next=new HashMap<>();
         JsonArray names=new JsonArray(),bins=new JsonArray();
         if(updated.levels!=null)data.add("levels",updated.levels);
-        for(RegionIndex.Bin bin:updated.bins){
-            next.put(bin.name,bin.blob);names.add(bin.name);bins.add(bin.encoded);
+        Map<Long,Directory> groups=new LinkedHashMap<>();
+        for(int i=0;i<updated.bins.length;i++){
+            RegionIndex.Bin bin=updated.bins[i];
+            next.put(bin.name,bin.blob);
+            if(updated.bins.length<=64){names.add(bin.name);bins.add(bin.encoded);continue;}
+            long key=ArchiveUpdates.key(bin.coords[0]>>11,bin.coords[1]>>11);
+            Directory page=groups.computeIfAbsent(key,k->new Directory());
+            page.ids.add(i);page.bins.add(bin);
+        }
+        if(groups.isEmpty())data.add("tileBins",bins);
+        else{
+            JsonObject pages=new JsonObject();
+            for(Map.Entry<Long,Directory> entry:groups.entrySet()){
+                long key=entry.getKey();
+                Directory page=entry.getValue();
+                page.encode(directories.get(key));
+                next.put(page.name,page.blob);
+                pages.addProperty((key>>32)+","+(int)key,page.name);
+            }
+            data.add("directory",pages);
         }
         if(stream)data.addProperty("tileStream",true);
         if(serveParts){
@@ -65,7 +107,7 @@ final class LiveIndex {
         // Keep the persisted scene and server geometry ordinals intact. The
         // live viewer opens each 512-block bin only as it approaches the camera.
         scene.add("tiles",new JsonArray());
-        data.add("tileBins",bins);
+        directories=groups;
         byte[] result=gzip(bytes(Engine.template().replace("/*DATASET*/",JSON.toJson(data).replace("<","\\u003c"))));
         gridReady=hasGrid;
         layout=updated;

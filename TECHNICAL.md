@@ -168,7 +168,13 @@ A desktop browser connects to `/_maimap/_` for the main map or `/_maimap/<dimens
 
 The `maimap.v1` protocol accepts masked binary requests for cache hashes, cancellations and acknowledgements. Camera selection, short-range prediction and cache inventory stay in the browser. It requests the two nearest full-detail meshes during fast approaches and cancels queued work when the selection changes. The server sends existing gzip members in chunks of at most 60 KiB with at most 12 unacknowledged frames. Each response has a big-endian request ID and total compressed size. A size of zero indicates a cache miss. Web requests cannot create capture records or supply geometry. The trusted Minecraft capture channel remains independent.
 
-The normal WebSocket path carries full-detail geometry. Smaller dependency requests, wide grids, snapshots, mobile and static maps retain their existing loading paths. The optional `stream=all` query also sends model part requests over the socket when capacity permits. `stream=0` disables WebSocket use for that tab. A stalled or disconnected stream releases outstanding requests to the ordinary HTTP path.
+For maps with more than 64 regions, the live page lists content-addressed directories covering 2,048 × 2,048 blocks. The browser requests visible directories with a border for stitching. Static exports and snapshots retain self-contained indexes.
+
+The renderer draws identical opaque model templates from a shared GPU buffer while any resident tile uses them. Each independently downloadable mesh still contains its own templates. Placements use compact offsets only when translation reproduces the expanded vertex coordinates exactly. Translucent faces stay in draw order.
+
+Desktop viewers can warm up to two nearby compressed meshes during a pan or after 450 ms at rest. This uses the existing 12 MiB stream buffer. Static exports with precomputed geometry warm one pack at a time. Mobile and data-saver sessions skip predictive requests.
+
+The normal WebSocket path carries full-detail geometry and predicted nearby meshes. Smaller dependency requests, wide grids, snapshots, mobile and static maps retain their existing loading paths. The optional `stream=all` query also sends model part requests over the socket when capacity permits. `stream=0` disables WebSocket use for that tab. A stalled or disconnected stream releases outstanding requests to the ordinary HTTP path.
 
 Each batch identifies immutable members by hash. A little-endian table gives the cumulative end offsets of up to 16 gzip members, including the table itself. Responses are capped at 4 MiB, or 16 MiB for atlas batches containing original PNGs. The server flushes at member boundaries. The viewer can decompress completed members before the rest arrive and retry individual URLs on failure.
 

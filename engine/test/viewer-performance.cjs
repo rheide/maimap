@@ -160,7 +160,18 @@ function capture(q){
 const repeated=capture([...face,false]);
 assert.deepEqual(repeated.groups.map(g=>[g.modelKey,g.copies,g.count]),[[0,2,16]]);
 assert.equal(capture([...face,true]).groups.length,0);
-assert.equal(capture([2,0,face[2].map(([x,y,z])=>[x+.1,y,z]),face[3],false]).groups.length,0);
+assert.equal(capture([2,0,face[2].map(([x,y,z])=>[x+.1,y,z]),face[3],false]).groups.length,1);
+// Never use a rounded template if translating it changes even one bit.
+const fraction=.50000012+2e-9;
+const unsafe=Array.from({length:1000},(_,i)=>fraction+i*.000013)
+    .find(v=>Math.fround(3+v)!==Math.fround(3+Math.fround(v)));
+assert.ok(unsafe);
+assert.equal(capture([2,0,face[2].map(([x,y,z])=>[x+unsafe,y,z]),face[3],false]).groups.length,0);
+const mixed={kind:'captured',faces:Array(6).fill(0),variants:{0:[[...face,true],...Array(4).fill([...face,false])]}};
+const glass=packMesh([0,3].map(x=>[x,1,1,6,1,1,0,0]),false,{images:[0],materials:[mixed]},false,true);
+assert.deepEqual(glass.groups.map(g=>[g.copies,g.count]),[[2,16]]);
+assert.equal(glass.centers.length,6);
+assert.equal(glass.all.length,32*(16+8));
 console.log('Glazed interiors and captured instances passed');
 const north=extract('pointNorth'),project=extract('matrix');
 for(const [width,height] of [[390,844],[1920,1080]])for(const tilt of [12,30,85]){
@@ -216,3 +227,30 @@ for(const reverse of [true,false]){
     assert.equal(new DataView(pack.rect.buffer,pack.rect.byteOffset).getUint16(20,true),0);
 }
 console.log('Projected surface and model appearance cache separation passed');
+
+// Predictions must not warm the whole ring or compete with visible work.
+{
+    const sent=[],focuses=[];
+    const state={active:{tiles:[]},activeStep:1,document:{hidden:false},compactMobile:false,
+        navigator:{connection:{}},meshDB:{},sharedMeshes:new Set(['a','b','c','d','e']),
+        data:{catalogFiles:{}},captureDate:null,coverageStep:0,loadingKey:'',lastInteraction:0,
+        target:[10,0,0],velocityX:1,velocityZ:0,meshKeys:new Set(['a']),wantedKeys:new Set(['b']),
+        tileMeshes:new Map(),tileStream:{available:()=>true,has:()=>false,ask:id=>sent.push(id)},
+        tileNeighbors:()=>[],meshKey:(_,tiles)=>Promise.resolve(tiles[0]),
+        selectDistrictTiles:(_s,_step,_margin,focus)=>{
+            focuses.push(focus);
+            return [...state.sharedMeshes].map(key=>({key,tile:key}));
+        }};
+    const predict=require('node:vm').runInNewContext('('+extract('predictNeighbors').toString()+')',state);
+    (async()=>{
+        predict(true);await Promise.resolve();
+        assert.deepEqual(sent,['c','d']);assert(focuses[0][0]>10);
+        sent.length=0;predict(false);state.lastInteraction++;await Promise.resolve();
+        assert.equal(sent.length,0);
+        state.compactMobile=true;predict(false);
+        state.compactMobile=false;state.navigator.connection.saveData=true;predict(true);
+        state.navigator.connection.saveData=false;state.loadingKey='busy';predict(true);
+        assert.equal(focuses.length,2);
+        console.log('Pan prediction, stale selection and speculative request limits passed');
+    })().catch(e=>{console.error(e);process.exitCode=1});
+}

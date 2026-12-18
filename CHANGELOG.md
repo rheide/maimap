@@ -2,6 +2,10 @@
 
 ## 1.2.0
 
+- Load the live tile directory in 2,048-block pages as the camera approaches.
+- Share more repeated model geometry across tiles, keeping translucent faces in their original order.
+- Anticipate pans and warm nearby compressed meshes on desktop when the connection allows it.
+
 - Use pure Java MVStore for live maps, dimension data, snapshots and browser caches. [Convert existing SQLite maps offline](tools/mvstore/README.md#upgrade-a-sqlite-map).
 - Publish immutable updates with atomic file replacement so independent readers can follow the writer during compaction.
 - Serve HTTP and HTTPS using the JDK over HTTP/1.1. HTTP/2 now requires a reverse proxy.

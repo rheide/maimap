@@ -18,7 +18,7 @@ final class MeshBuilder {
     final Stream solid=new Stream(),blend=new Stream(),rect=new Stream(),centers=new Stream();
     final List<Stream> arrays=new ArrayList<>(Arrays.asList(solid,blend,rect,centers));
     final Map<Long,List<int[]>> instances=new LinkedHashMap<>();
-    final Map<Long,Integer> counts=new HashMap<>();
+    final Map<Long,Template> counts=new HashMap<>();
     final JsonArray ranges=new JsonArray(),rectRanges=new JsonArray(),groups=new JsonArray(),rails=new JsonArray();
     Model model;
     int aux,x,y,z,used;
@@ -82,17 +82,37 @@ final class MeshBuilder {
         for(int i=0;i<4;i++)out[i]=vector(at(e,i));
         return out;
     }
-    static boolean eligible(Model m,int aux){
-        JsonArray faces=m.variant(aux);
-        if(faces==null||faces.size()<4)return false;
-        for(JsonElement q:faces){
-            if(flag(q,4)||at(q,7)!=null||at(q,3)==null)return false;
-            for(JsonElement p:at(q,2).getAsJsonArray())for(JsonElement n:p.getAsJsonArray()){
-                double v=n.getAsDouble();
-                if(v< -1||v>2||(float)v!=v)return false;
+    // A local float plus an integer placement must round exactly as the
+    // expanded world vertex. Check only components that lose precision locally.
+    static final class Template {
+        int opaque,copies;
+        boolean mixed;
+        final List<double[]> checks=new ArrayList<>();
+        Template(JsonArray faces){
+            if(faces==null||faces.size()<4)return;
+            for(JsonElement q:faces){
+                if(flag(q,4)||at(q,7)!=null){mixed=true;continue;}
+                if(at(q,3)==null){opaque=0;return;}
+                opaque++;
+                for(JsonElement p:at(q,2).getAsJsonArray()){
+                    int axis=0;
+                    for(JsonElement n:p.getAsJsonArray()){
+                        double v=n.getAsDouble();
+                        if(v< -1||v>2){opaque=0;return;}
+                        if((float)v!=v)checks.add(new double[]{axis,v});
+                        axis++;
+                    }
+                }
             }
         }
-        return true;
+        boolean fits(int[] r){
+            if(opaque<4)return false;
+            for(double[] c:checks){
+                int t=r[(int)c[0]];
+                if((float)c[1]+t!=(float)(c[1]+t))return false;
+            }
+            return true;
+        }
     }
     static final double[][][] PLANES={
         {{0,0,0},{0,1,0},{0,1,1},{0,0,1}},
@@ -121,9 +141,13 @@ final class MeshBuilder {
         else quad(PLANES[f>>1],f,null,tex,s.tint,s.alpha,null,X,Y,Z,A-a,B-b,C-c,null,0);
     }
     void captures(JsonArray faces,boolean nativeModel){
+        captures(faces,nativeModel,0);
+    }
+    void captures(JsonArray faces,boolean nativeModel,int pass){
         byte[] light=nativeModel?null:model.light;
         int offset=0;
         for(JsonElement q:faces){
+            if(pass!=0&&(flag(q,4)||at(q,7)!=null)!=(pass==2)){offset+=16;continue;}
             int f=at(q,0).getAsInt(),tex=at(q,1).getAsInt();
             double[][] uv=vectors(at(q,3)),lit=vectors(at(q,6));
             double[] tint=vector(at(q,5));
@@ -176,7 +200,11 @@ final class MeshBuilder {
         JsonObject row=model.row;
         if(model.captured()&&(row.has("variants")||row.has("geometryRef"))){
             long key=code(model.id,aux);
-            if(counts.getOrDefault(key,0)>1)instances.computeIfAbsent(key,k->new ArrayList<>()).add(r);
+            Template t=counts.get(key);
+            if(t!=null&&(t.copies>1||t.opaque>=256)&&t.fits(r)){
+                instances.computeIfAbsent(key,k->new ArrayList<>()).add(r);
+                if(t.mixed)captures(model.variant(aux),false,2);
+            }
             else captures(model.variant(aux),false);
             return;
         }
@@ -259,7 +287,7 @@ final class MeshBuilder {
     void group(long key,List<int[]> rows){
         model=catalog.models.get((int)(key>>16));aux=(int)key&65535;x=y=z=0;
         int start=solid.vertices();
-        if(model.kind.equals("captured"))captures(model.variant(aux),false);
+        if(model.kind.equals("captured"))captures(model.variant(aux),false,1);
         else nativeQuads();
         Stream offsets=new Stream();arrays.add(offsets);
         JsonArray runs=new JsonArray();
@@ -310,9 +338,11 @@ final class MeshBuilder {
         Map<Long,List<int[]>> buckets=new LinkedHashMap<>();
         for(int[] r:tile.rows){
             buckets.computeIfAbsent(MeshTerrain.key(bucket(r[0]),bucket(r[2])),k->new ArrayList<>()).add(r);
-            if(r[3]==6&&catalog.models.get(r[6]).kind.equals("captured"))counts.merge(code(r[6],r[7]),1,Integer::sum);
+            if(r[3]==6&&catalog.models.get(r[6]).kind.equals("captured")){
+                Template t=counts.computeIfAbsent(code(r[6],r[7]),k->new Template(catalog.models.get(r[6]).variant(r[7])));
+                if(t.fits(r))t.copies++;
+            }
         }
-        counts.entrySet().removeIf(e->e.getValue()<2||!eligible(catalog.models.get((int)(e.getKey()>>16)),e.getKey().intValue()&65535));
         for(List<int[]> rows:buckets.values())batch(rows);
         int opaque=solid.vertices();
         instances.forEach(this::group);

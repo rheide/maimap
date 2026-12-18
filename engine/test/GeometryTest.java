@@ -90,6 +90,16 @@ public final class GeometryTest {
         splitMesh();
         Path dir=Files.createTempDirectory(Paths.get("."),"geometry");
         nativeMesh(dir);
+        // A template is safe only at placements that preserve world rounding.
+        double v=.50000012;
+        while((float)(v+3)==(float)v+3&&v<.51)v+=.000013;
+        check(v<.51);
+        JsonArray quads=new JsonArray();
+        for(int i=0;i<5;i++)quads.add(JSON.toJsonTree(new Object[]{0,1,new double[][]{{v,0,1}},
+            new double[][]{{0,0}},i==1}));
+        MeshBuilder.Template template=new MeshBuilder.Template(quads);
+        check(template.mixed&&template.opaque==4&&template.fits(new int[]{0,0,0}));
+        check(!template.fits(new int[]{3,0,0}));
         Properties p=new Properties();
         p.setProperty("geometryCacheMiB","1");
         publish(dir,12);

@@ -39,6 +39,44 @@ public final class LiveIndexTest {
         Files.write(dir.resolve("page"),unzip(page));
         return manifest(dir.resolve("page"));
     }
+    static void directoryChecks(Path dir)throws Exception{
+        LiveIndex live=new LiveIndex(dir);
+        List<JsonObject> tiles=new ArrayList<>();
+        for(int i=-32;i<=32;i++)tiles.add(tile(i*512,"a"));
+        JsonObject data=obj("scenes",Collections.singletonList(obj("tiles",tiles)),"catalogFiles",obj());
+        String old=null;
+        byte[] untouched=null;
+        for(int pass=0;pass<2;pass++){
+            if(pass==0)publishDb(dir,data);
+            else try(MvDatabase db=new MvDatabase(MvFiles.live(dir))){
+                db.put("scenes","0000000000000020",MvFormat.pack(bytes(JSON.toJson(tile(-512,"b"))),null));
+                MapStore.put(db,"publication",bytes("one-edit"));db.commit();
+            }
+            Files.write(dir.resolve("page"),unzip(live.page()));
+            JsonObject page=manifest(dir.resolve("page"));
+            check(!page.has("tileBins")&&page.getAsJsonArray("regions").size()==0);
+            JsonObject pages=page.getAsJsonObject("directory");
+            check(pages.size()==17);
+            String name=pages.get("-1,-1").getAsString();
+            byte[] first=live.region(pages.get("0,-1").getAsString());
+            if(pass>0)check(!name.equals(old)&&live.region(old)!=null&&untouched==first);
+            old=name;untouched=first;
+            BitSet seen=new BitSet();
+            for(Map.Entry<String,JsonElement> e:pages.entrySet()){
+                byte[] raw=unzip(live.region(e.getValue().getAsString()));
+                for(JsonElement entry:JsonParser.parseString(text(raw)).getAsJsonArray()){
+                    JsonArray row=entry.getAsJsonArray();
+                    int id=row.get(0).getAsInt();
+                    check(!seen.get(id)&&live.region(row.get(1).getAsString())!=null);
+                    seen.set(id);
+                    String[] fields=row.get(2).getAsString().split(",");
+                    check(Integer.parseInt(fields[2])==id);
+                    check(e.getKey().equals((Integer.parseInt(fields[0])>>2)+",-1"));
+                }
+            }
+            check(seen.cardinality()==tiles.size());
+        }
+    }
     static void incremental()throws Exception{
         Path dir=Files.createTempDirectory(Paths.get("."),"edits");
         LiveIndex live=new LiveIndex(dir);
@@ -226,6 +264,7 @@ public final class LiveIndexTest {
             web.geometryBatch(key).write(payload);
             check(Arrays.equals(original,Arrays.copyOfRange(payload.toByteArray(),4,payload.size())));
         }
+        directoryChecks(Files.createTempDirectory(Paths.get("."),"directory"));
         System.out.println("Live region and pack checks passed");
     }
 }

@@ -63,7 +63,7 @@ final class GeometryScene {
     String key(String catalogHash,List<Integer> ids,int step,boolean auto){
         JsonArray inputs=new JsonArray();
         for(int j:ids)inputs.add(JSON.toJsonTree(new Object[]{left(j),top(j),width(j),depth(j),versions[j]}));
-        return hex(hash(bytes(JSON.toJson(new Object[]{step==4?15:step==2?13:3,catalogHash,x,z,step,auto,inputs}))));
+        return hex(hash(bytes(JSON.toJson(new Object[]{step==4?15:step==2?13:4,catalogHash,x,z,step,auto,inputs}))));
     }
     JsonObject tile(int i,Map<byte[],JsonArray> decoded)throws IOException{
         byte[] blob=blobs[bounds[i*6+4]];
