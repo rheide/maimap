@@ -1,28 +1,19 @@
 # MaiMap changelog
 
-## 1.2.3
-
-- Add optional, read-only WebSocket streaming for cached full-detail meshes on the existing map ports. It uses the JDK and falls back to HTTP on disconnect.
-- Start uncached builds earlier, reduce full-detail HTTP batch size and prefetch nearby geometry during rapid zooms. No changes to the storage format or Forge client capture protocol.
-- Share repeated coordinate values while decoding model pages to keep complex tiles within the geometry worker heap.
-
-## 1.2.2
-
-- Avoid blocking reverse DNS lookups for remote HTTPS connections. Keep the same certificate, public port and HTTP/1.1 protocol.
-- Stop taking cache images during drags and shadow transitions. Avoid resizing the visible canvas to cache extra terrain on large displays.
-
-## 1.2.1
-
-- Warm the Overworld index on startup and rebuild only affected regions for ordinary edits. Open tabs can fetch existing regions during refreshes.
-- Increase the number of concurrent HTTP and HTTPS downloads so slow connections leave room for terrain requests. Idle workers exit after 30 seconds.
-- Use G1 for large Java 8 hosted map processes to reduce pauses. Minecraft keeps its own JVM settings.
-
 ## 1.2.0
 
 - Use pure Java MVStore for live maps, dimension data, snapshots and browser caches. [Convert existing SQLite maps offline](tools/mvstore/README.md#upgrade-a-sqlite-map).
 - Publish immutable updates with atomic file replacement so independent readers can follow the writer during compaction.
 - Serve HTTP and HTTPS using the JDK over HTTP/1.1. HTTP/2 now requires a reverse proxy.
 - Remove bundled Netty, SQLite JDBC, platform binaries and SLF4J from both mod packages.
+- Add optional, read-only WebSocket streaming for cached full-detail meshes on the existing map ports. It uses the JDK and falls back to HTTP on disconnect.
+- Start uncached builds earlier, reduce full-detail HTTP batch size and prefetch nearby geometry during rapid zooms. No changes to the storage format or Forge client capture protocol.
+- Share repeated coordinate values while decoding model pages to keep complex tiles within the geometry worker heap.
+- Avoid blocking reverse DNS lookups for remote HTTPS connections. Keep the same certificate, public port and HTTP/1.1 protocol.
+- Stop taking cache images during drags and shadow transitions. Avoid resizing the visible canvas to cache extra terrain on large displays.
+- Warm the Overworld index on startup and rebuild only affected regions for ordinary edits. Open tabs can fetch existing regions during refreshes.
+- Increase the number of concurrent HTTP and HTTPS downloads so slow connections leave room for terrain requests. Idle workers exit after 30 seconds.
+- Use G1 for large Java 8 hosted map processes to reduce pauses. Minecraft keeps its own JVM settings.
 
 ## 1.1.5
 

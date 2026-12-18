@@ -30,7 +30,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 // Preserve the original registry ID in existing Forge saves.
-@Mod(modid="surfaceatlas_bridge",name="MaiMap",version="1.2.3",
+@Mod(modid="surfaceatlas_bridge",name="MaiMap",version="1.2.0",
      acceptableRemoteVersions="*",acceptedMinecraftVersions="[1.12.2]")
 public final class Bridge implements IWorldEventListener {
     private final Map<String,Long> pending = new LinkedHashMap<>();
