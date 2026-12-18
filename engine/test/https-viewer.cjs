@@ -56,6 +56,15 @@ async function trial(address,n){
             results.firstTerrain=Date.now()-start;
             results.busy=await js('!!(loadingKey||pending)');
         }else await settle('load',start);
+        // Direct links receive an empty scene list until the timeline loads.
+        if(url.searchParams.has('at')){
+            assert.equal(await js('captureDate'),url.searchParams.get('at'));
+            if(url.searchParams.has('detail')){
+                const level=url.searchParams.get('detail');
+                assert.equal(await js('detailMenu.value'),level);
+                if(Number(level)>1)assert.equal(await js('activeStep'),Number(level));
+            }
+        }
         start=Date.now();
         if(process.env.MAIMAP_ZOOM_IN==='1'){
             const wide=await js('span');

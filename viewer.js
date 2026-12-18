@@ -3723,7 +3723,6 @@ function updateDetailOptions(scene,value=detailMenu.value){
     detailMenu.value=value;
     if(detailMenu.selectedIndex<0)detailMenu.value='0';
 }
-updateDetailOptions(data.scenes[0],mapParams().get('detail')??'0');
 detailMenu.onchange=()=>{coverageStep=0;syncCameraUrl();loadScene(true).catch(fail)};
 function setOrientation(angle,tilt){
     if(!active)return;
@@ -4560,6 +4559,9 @@ async function init(){
         atlas=texture;initShadow();requestDraw();
     });
     if(!overlap)await ready;else await palettesReady;
+    // Direct timeline links start with an empty shell. Only the loaded
+    // capture knows which overview levels are available.
+    if(data.scenes.length)updateDetailOptions(data.scenes[0],mapParams().get('detail')??'0');
     area.hidden=data.scenes.length<2;
     data.scenes.forEach((s,i)=>area.add(new Option(s.name,i)));area.selectedIndex=0;area.onchange=()=>loadScene().catch(fail);
     if(!data.seedMode){

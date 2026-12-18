@@ -95,7 +95,7 @@ final class Dimensions implements AutoCloseable {
         Properties p=new Properties();p.putAll(root.options);
         p.setProperty("dimensionFolder",info.path);
         p.setProperty("dimensionClock",info.id instanceof Integer?info.id.toString():"unavailable");
-        p.setProperty("playersUrl","");p.setProperty("geometryCacheMiB","0");
+        p.setProperty("localPlayerMarkers","false");p.setProperty("geometryCacheMiB","0");
         p.setProperty("modelCacheMiB","0");
         Web web=new Web(site,root.bridge,p);
         Engine app=new Engine(root,web,info);

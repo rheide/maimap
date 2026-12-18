@@ -17,7 +17,7 @@ Open a preview in your browser. Drag to pan, right-drag to orbit and scroll to z
 
 ## Quick start with Forge or NeoForge
 
-Choose the JAR that matches your Minecraft installation. MaiMap includes a web server and uses Minecraft’s Java installation.
+Choose the JAR that matches your Minecraft installation. MaiMap includes a web server. In hosted mode, it extracts its bundled map engine to a temporary directory and runs it in a separate process using Minecraft’s Java installation. The engine can start an additional Java worker when shared geometry caching is enabled.
 
 | Minecraft | Loader | Java | Download |
 |---|---|---|---|
@@ -75,6 +75,8 @@ MaiMap creates `config/maimap.properties` on first start. Copy a preset there be
 | [Read-only viewer](examples/reader.properties) | Keeps a published map online when Minecraft stops. Use a [separate configuration file](#run-independently-or-share-one-map). |
 
 The map uses memory in addition to Minecraft. See the [full settings file](forge/maimap.properties) for resource limits, map bounds, history and network options.
+
+**Player markers** are off by default. With player consent, set `localPlayerMarkers=true` to show names and positions from Dynmap’s Overworld feed to everyone who can view the map. This requires Dynmap on the same machine at `127.0.0.1:8123`. Custom and remote player feed URLs are disabled.
 
 ### Faster zooming on live maps
 

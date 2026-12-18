@@ -20,6 +20,8 @@ Run the commands below from the server directory using the same Java installatio
 
 For the reader, **first** create the [read-only configuration](README.md#run-independently-or-share-one-map) with `readOnly=true`, a different port and the same `dataDir`. Only one writer can own the map. The screenshot and export commands read the published map directly and exit. They can run with Minecraft online or offline. For custom paths, replace `maimap/overworld` with the published directory beside its live MVStore files.
 
+**Standalone pre-generation for Forge 1.12.2** runs only when an operator invokes `pregen`. The dry run above checks the job. For actual generation, each worker copies the local Forge installation, mods and configuration into a temporary workspace and launches a separate Java process with a loopback-only Forge server. Only use a trusted modpack. On Linux the worker uses `nice` and `ionice` when available. Hosted mapping reads saved chunks and never starts these Forge workers.
+
 ## Screenshots
 
 No display, browser, source checkout or additional software is required. The camera center uses X, Y and Z in blocks. Span is the vertical field of view in blocks. The file defaults to `surface.png` in the current directory and replaces an existing file of the same name.

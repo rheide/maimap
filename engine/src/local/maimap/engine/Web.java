@@ -136,18 +136,34 @@ final class Web implements AutoCloseable {
         }catch(IOException|RuntimeException ignored){}
         return obj("connected",false);
     }
+    // The optional feed can only reach Dynmap's standard loopback endpoint.
+    // Existing servers with exactly that setting remain opted in. Never
+    // construct a destination from configuration or follow HTTP redirects.
+    private static final String LOCAL_PLAYERS="http://127.0.0.1:8123/up/world/world/";
+    static boolean localPlayers(Properties options){
+        String setting=options.getProperty("localPlayerMarkers");
+        if(setting!=null)return Boolean.parseBoolean(setting);
+        return (LOCAL_PLAYERS+"{time}").equals(options.getProperty("playersUrl"));
+    }
+    static HttpURLConnection playerConnection(long now)throws IOException{
+        URL url=new URL(LOCAL_PLAYERS+now);
+        HttpURLConnection conn=(HttpURLConnection)url.openConnection(Proxy.NO_PROXY);
+        conn.setInstanceFollowRedirects(false);
+        conn.setUseCaches(false);
+        conn.setReadTimeout(2000);conn.setConnectTimeout(2000);
+        return conn;
+    }
     long checked;
     JsonObject sample;
     synchronized JsonObject players(){
-        String feed=config.getProperty("playersUrl","");
         long now=System.currentTimeMillis();
-        if(feed.isEmpty())return obj("enabled",false,"players",new JsonArray());
+        if(!localPlayers(config))return obj("enabled",false,"players",new JsonArray());
         if(sample!=null&&now-checked<1500)return sample;
         checked=now;
+        HttpURLConnection conn=null;
         try{
-            URL url=new URL(feed.replace("{time}",""+now));
-            HttpURLConnection conn=(HttpURLConnection)url.openConnection();
-            conn.setReadTimeout(2000);conn.setConnectTimeout(2000);
+            conn=playerConnection(now);
+            if(conn.getResponseCode()!=200)throw new IOException("Player feed unavailable");
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             try(InputStream in=conn.getInputStream()){
                 int n;byte[] buf=new byte[8192];
@@ -165,6 +181,7 @@ final class Web implements AutoCloseable {
             }
             return sample=obj("enabled",true,"connected",true,"players",players);
         }catch(Exception e){return sample=obj("enabled",true,"connected",false,"players",new JsonArray());}
+        finally{if(conn!=null)conn.disconnect();}
     }
     volatile Dimensions dimensions;
     void handle(HttpExchange req)throws IOException{
