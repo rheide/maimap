@@ -218,16 +218,16 @@ function program(vertex=vertexSource,fragment=fragSource){
 }
 
 let uniforms, depthBuffer, depthTex, shadowSize, atlas;
-const atlasGrids=new WeakMap();
+const atlasGrids=new WeakMap(),atlasCapacity=new WeakMap();
 // Filter straight-alpha sprites in premultiplied space so transparent black
 // never bleeds into a leaf or crop when a block covers only a few pixels.
-function spriteMips(pixels){
+function spriteMips(pixels,all=false){
     let covered=0,cutout=true;
     for(let i=3;i<pixels.length;i+=4){
         if(pixels[i])covered++;
         if(pixels[i]!==0&&pixels[i]!==255)cutout=false;
     }
-    if(covered===pixels.length/4||!covered)return [];
+    if(!all&&(covered===pixels.length/4||!covered))return [];
     const coverage=covered/(pixels.length/4),levels=[];
     for(let width=16;width>=1;width/=2){
         const next=new Uint8Array(width*width*4);
@@ -243,7 +243,7 @@ function spriteMips(pixels){
         }
         pixels=next;
         const result=next.slice();
-        if(cutout&&width>1){
+        if(cutout&&coverage<1&&width>1){
             const values=next.filter((_,index)=>index%4===3).sort();
             const boundary=values[Math.min(values.length-1,Math.floor((1-coverage)*values.length))];
             if(boundary>0)for(let i=3;i<result.length;i+=4)result[i]=Math.min(255,Math.round(result[i]*82/boundary));
@@ -677,21 +677,28 @@ async function catalogBuffer(url){
     if(!response.ok)throw Error('Catalog request failed ('+response.status+') '+url);
     return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
-async function textures(catalog=data){
+async function textures(catalog=data,reuse=null,first=0){
     const layers=catalog.images.length+1,filtered=[];
-    const grid=Math.ceil(Math.sqrt(layers/gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS)));
+    // Reserve two small pages on live maps. New captures append sprites
+    // without changing any existing layer indices or refetching old pages.
+    const capacity=layers+(catalog.liveUpdates?128:0);
+    const grid=reuse?atlasGrids.get(reuse):Math.ceil(Math.sqrt(capacity/gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS)));
     if(grid*32>gl.getParameter(gl.MAX_TEXTURE_SIZE))throw Error('Texture catalog exceeds the GPU texture limit');
-    const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D_ARRAY,t);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY,6,gl.RGBA8,32*grid,32*grid,Math.ceil(layers/(grid*grid)));
-    atlasGrids.set(t,grid);
+    const t=reuse??gl.createTexture();
+    if(!reuse){
+        gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D_ARRAY,t);
+        gl.texStorage3D(gl.TEXTURE_2D_ARRAY,6,gl.RGBA8,32*grid,32*grid,Math.ceil(capacity/(grid*grid)));
+        atlasGrids.set(t,grid);atlasCapacity.set(t,capacity);
+    }
+    try{
     const tile=document.createElement('canvas');tile.width=tile.height=32;const ctx=tile.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingEnabled=false;
     let spritePage,spriteBatch,rawCells=false,rawIndices;
     const stride=catalog.catalogFiles&&catalog.regions&&!compactMobile?64:16;
-    for(let offset=0;offset<layers;offset+=stride){
+    for(let offset=Math.floor(first/64)*64;offset<layers;offset+=stride){
         if(catalog.catalogFiles && offset<layers-1 && offset%64===0){
             const page=offset/64;
             rawCells=catalog.catalogFiles.rgba&&!catalog.catalogFiles.pngPages?.includes(page);
-            if(page%4===0)spriteBatch=await Promise.all(catalog.catalogFiles.sprites.slice(page,page+4).map(catalogBuffer));
+            if(!spriteBatch||page%4===0)spriteBatch=await Promise.all(catalog.catalogFiles.sprites.slice(page-page%4,page+4).map((url,i)=>i<page%4?null:catalogBuffer(url)));
             const raw=spriteBatch[page%4];spriteBatch[page%4]=null;
             const view=new DataView(raw);spritePage=[];
             rawIndices=new Set();
@@ -704,14 +711,14 @@ async function textures(catalog=data){
             }
         }
         const images=rawCells?[]:await Promise.all(Array.from({length:Math.min(stride,layers-1-offset)},async (_,j)=>{
-            if(rawIndices?.has((offset+j)%64))return null;
+            if(offset+j<first||rawIndices?.has((offset+j)%64))return null;
             const i=offset+j,name=catalog.catalogFiles?i:catalog.images[i][0];
             const bytes=catalog.catalogFiles?spritePage[i%64]:Uint8Array.from(atob(catalog.images[i][1]),c=>c.charCodeAt(0));
             try{return await createImageBitmap(new Blob([bytes],{type:'image/png'}))}
             catch(error){console.warn('Using fallback for unreadable texture',name);return null}
         }));
         gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D_ARRAY,t);
-        for(let i=offset;i<Math.min(offset+stride,layers);i++){
+        for(let i=Math.max(first,offset);i<Math.min(offset+stride,layers);i++){
             const img=images[i-offset];
             let pixels;
             if(rawIndices?.has(i%64)&&i<layers-1)pixels=spritePage[i%64];
@@ -721,18 +728,22 @@ async function textures(catalog=data){
                 else{ctx.fillStyle='#d5cab6';ctx.fillRect(0,0,32,32);ctx.fillStyle='#c5baa8';ctx.fillRect(2,5,5,2);ctx.fillRect(9,11,3,2)}
                 pixels=ctx.getImageData(0,0,32,32).data;
             }
-            const mips=spriteMips(pixels);if(mips.length)filtered.push([i,mips]);
+            const mips=spriteMips(pixels,!!reuse);if(mips.length)filtered.push([i,mips]);
             img?.close();
             gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,(i%grid)*32,(Math.floor(i/grid)%grid)*32,Math.floor(i/(grid*grid)),32,32,1,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
         }
     }
-    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    if(!reuse)gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     for(const [i,mips] of filtered)mips.forEach((pixels,j)=>{
         const level=j+1,size=32>>level;
         gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,level,(i%grid)*size,(Math.floor(i/grid)%grid)*size,Math.floor(i/(grid*grid)),size,size,1,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
     });
     gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.NEAREST_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.NEAREST);return t;
+    }catch(error){
+        if(!reuse)gl.deleteTexture(t);
+        throw error;
+    }
 }
 let shadowSlots=[],shadowIndex=0,shadowBlendStart=-Infinity;
 function initShadow(){
@@ -4358,16 +4369,37 @@ async function checkLiveTiles(){
         const known=active.savedOnly&&new Set((patch.complete?allTiles(active):active.tiles).map(t=>t.x+','+t.z));
         const old=data.catalogFiles,next=data.regions&&patch.catalogFiles?batchCatalog(patch.catalogFiles):patch.catalogFiles;
         const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-        // Model indices are append-only. Workers can reopen changed model pages
-        // without discarding any GPU meshes or rebuilding the sprite atlas.
-        if(patch.reload||!old||!next||!same(old.billboards,next.billboards)||old.imageCount!==next.imageCount||
-           old.rgba!==next.rgba||!same(old.sprites,next.sprites)||!same(old.pngPages??[],next.pngPages??[])||
+        if(patch.reload||!old||!next||next.imageCount<old.imageCount||
+           !same(old.billboards,next.billboards)||
            (known&&((patch.complete&&known.size!==Object.keys(patch.tiles).length)||
                     Object.keys(patch.tiles).some(k=>!known.has(k))))){
-            syncCameraUrl();location.reload();return;
+            // Index topology changed. Stage a replacement while retaining the
+            // displayed canvas and camera, just as for a timeline transition.
+            const latest=await captureData(null);
+            if(opening!==active||captureDate||timelineBusy)return;
+            timelineBusy=true;
+            try{await swapCapture(latest,false);requestDraw()}
+            finally{timelineBusy=false}
+            return;
         }
+        const spritesChanged=old.imageCount!==next.imageCount||old.rgba!==next.rgba||
+            !same(old.sprites,next.sprites)||!same(old.pngPages??[],next.pngPages??[]);
         const newModels=old.pageSize!==next.pageSize||!same(old.pages,next.pages);
-        if(newModels){
+        if(spritesChanged){
+            const append=next.imageCount>old.imageCount&&next.imageCount+1<=atlasCapacity.get(atlas)&&
+                old.rgba===next.rgba&&old.sprites.slice(0,Math.floor(old.imageCount/64))
+                    .every((url,i)=>originalMember(url)===originalMember(next.sprites[i]));
+            const images={length:next.imageCount};
+            const prior=atlas;
+            const texture=await textures({...data,images,catalogFiles:next},append?prior:null,append?old.imageCount:0);
+            if(opening!==active||captureDate||timelineBusy||prior!==atlas){
+                if(texture!==prior)gl.deleteTexture(texture);
+                return;
+            }
+            atlas=texture;data.images=images;
+            if(texture!==prior)gl.deleteTexture(prior);
+        }
+        if(newModels||spritesChanged){
             data.catalogFiles=next;
             if(!buildingTile)for(const worker of districtWorkers.splice(0))worker.terminate();
         }
@@ -4394,7 +4426,7 @@ async function checkLiveTiles(){
             updateDetailOptions(active);
         }
         liveRevision=revision;
-        if(previewChanged||changed.length||newModels)loadDistrictView(active).catch(fail);
+        if(previewChanged||changed.length||newModels||spritesChanged)loadDistrictView(active).catch(fail);
     }catch(error){console.warn('Live district update will retry',error)}
     finally{livePolling=false;if(liveAgain){liveAgain=false;scheduleLiveCheck()}}
 }

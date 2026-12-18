@@ -11,7 +11,7 @@ mkdir -p "$here/.build"
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir -p "$scratch/classes" "$scratch/tool"
-"${JAVAC:-javac}" --release 8 -proc:none -cp "$mapped:$gson:$guava:$root/minecraft_server.1.12.2.jar" -d "$scratch/classes" "$here"/src/local/maimap/*.java
+"${JAVAC:-javac}" --release 8 -proc:none -cp "$mapped:$gson:$guava:$root/libraries/java3d/vecmath/1.5.2/vecmath-1.5.2.jar:$root/minecraft_server.1.12.2.jar" -d "$scratch/classes" "$here"/src/local/maimap/*.java
 "${JAVAC:-javac}" --release 8 -cp "$asm" -d "$scratch/tool" "$here/Remap.java"
 "${JAVA:-java}" -cp "$asm:$scratch/tool" Remap "$mappings" "$mapped" "$scratch/classes" "$here/.build/maimap-bridge.jar"
 mkdir -p "$scratch/META-INF"

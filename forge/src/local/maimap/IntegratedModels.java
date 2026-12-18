@@ -51,13 +51,13 @@ public final class IntegratedModels {
         return mc.getIntegratedServer()==null&&
             mc.getCurrentServerData()!=null&&CapturePolicy.enabled(server,share,mc.getCurrentServerData().serverIP);
     }
-    private WorldQuads dispatcher;
     private Set<String> requests;
     private final Map<Chunk,Long> done=new WeakHashMap<>();
     private final Set<String> blendedSprites=new HashSet<>();
     private final Map<TextureAtlasSprite,String> sprites=new IdentityHashMap<>();
     private final ThreadPoolExecutor writer=new ThreadPoolExecutor(0,1,20,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(2),r->{Thread t=new Thread(r,"MaiMap client models");t.setDaemon(true);t.setPriority(Thread.MIN_PRIORITY);return t;});
+    private final PassiveTiles observer=new PassiveTiles();
     private Chunk chunk;
     private Batch batch;
     private int cursor,delay;
@@ -65,10 +65,11 @@ public final class IntegratedModels {
 
     public IntegratedModels(Bridge bridge){this.bridge=bridge;}
     @SubscribeEvent public void reload(net.minecraftforge.client.event.TextureStitchEvent.Post e){
-        done.clear();sprites.clear();spriteData.clear();blendedSprites.clear();dispatcher=null;chunk=null;batch=null;
+        observer.reset();
+        done.clear();sprites.clear();spriteData.clear();blendedSprites.clear();chunk=null;batch=null;
     }
     @SubscribeEvent public void tick(TickEvent.RenderTickEvent e){
-        if(e.phase!=TickEvent.Phase.END)return;
+        if(e.phase==TickEvent.Phase.START){observer.start();return;}
         Minecraft mc=Minecraft.getMinecraft();
         SaveJournal current=bridge.clientJournal();
         CaptureNetwork.Sender granted=bridge.network==null?null:bridge.network.sender;
@@ -81,6 +82,7 @@ public final class IntegratedModels {
         WorldClient next=(companion||current!=null&&mc.getIntegratedServer()!=null)&&mc.world!=null&&
             mc.world.provider.getDimension()==0?mc.world:null;
         if(journal!=current||next!=listening||remote!=companion||upload!=granted){
+            observer.reset();
             upload=granted;
             if(listening!=null)listening.removeEventListener(bridge);
             listening=next;remote=companion;edits.clear();
@@ -90,9 +92,10 @@ public final class IntegratedModels {
                 if(upload!=null)System.out.println("[MaiMap] Server authorized model capture over Forge");
                 else if(remote)System.out.println("[MaiMap] Trusted Forge capture active for "+server);
             }
-            journal=current;targets.clear();done.clear();sprites.clear();spriteData.clear();blendedSprites.clear();chunk=null;batch=null;dispatcher=null;
+            journal=current;targets.clear();done.clear();sprites.clear();spriteData.clear();blendedSprites.clear();chunk=null;batch=null;
             delay=60;warned=false;
         }
+        observer.finish(true);
         if(listening==null||mc.player==null||
             mc.world.provider.getDimension()!=0||mc.isGamePaused()||delay-->0||writer.getQueue().remainingCapacity()==0)return;
         try{
@@ -104,7 +107,6 @@ public final class IntegratedModels {
             if(requests!=wanted){targets.clear();requests=wanted;done.clear();chunk=null;batch=null;sprites.clear();spriteData.clear();blendedSprites.clear();}
             int budget=CapturePolicy.budget(remote?null:mc.getIntegratedServer().tickTimeArray);
             if(budget==0){delay=10;return;}
-            if(dispatcher==null)dispatcher=new WorldQuads(mc);
             if(chunk!=null&&mc.world.getChunkProvider().getLoadedChunk(chunk.x,chunk.z)!=chunk){chunk=null;batch=null;sprites.clear();spriteData.clear();blendedSprites.clear();}
             long deadline=System.nanoTime()+budget;
             if(chunk==null){
@@ -135,6 +137,7 @@ public final class IntegratedModels {
             ExtendedBlockStorage[] sections=chunk.getBlockStorageArray();
             while(cursor<sections.length*4096){
                 if(CapturePolicy.full(batch.count,batch.rows.size())||upload!=null&&(batch.pixels.size()>=256||batch.count>=4096||batch.rows.size()>=512)){
+                    if(observer.pending())return;
                     writer.execute(batch);
                     batch=new Batch(current,chunk.x,chunk.z,batch.page);
                     return;
@@ -161,30 +164,30 @@ public final class IntegratedModels {
                     batch.skipped.set(p);
                     try{
                         TileEntity tile=builtin?null:chunk.getTileEntity(pos,Chunk.EnumCreateEntityType.CHECK);
-                        if(upload!=null&&(tile==null||tile instanceof net.minecraft.tileentity.TileEntitySign))continue;
-                        List<Object> faces=dispatcher.build(mc,pos,s,batch);
-                        if(!builtin&&tile==null&&block.hasTileEntity(s)&&faces.isEmpty())continue;
-                        if(!builtin&&tile!=null&&TileEntityRendererDispatcher.instance.getRenderer(tile)!=null){
-                            if(remote||bridge.sampleTiles()){
-                                try{faces.addAll(SpecialQuads.capture(mc,tile,dispatcher,batch));}
-                                catch(IOException unsupported){continue;}
-                            }else if(faces.isEmpty())continue;
-                        }
-                        // Match BlockStateContainer.getDataForNBT, including non-bijective metadata.
+                        if((upload!=null&&tile==null)||tile instanceof net.minecraft.tileentity.TileEntitySign)continue;
                         int saved=Block.BLOCK_STATE_IDS.get(s);
-                        if((upload==null||!faces.isEmpty())&&saved>=0&&faces.size()<=4096)batch.record(p,target.name,saved&15,faces);
+                        if(saved<0)continue;
+                        boolean special=tile!=null&&TileEntityRendererDispatcher.instance.getRenderer(tile)!=null;
+                        if(special&&!remote&&!bridge.sampleTiles())continue;
+                        List<Object> faces=BakedCapture.build(mc,pos,s,batch);
+                        if(special){
+                            // Keep the old sample unless the game supplies a complete draw.
+                            observer.request(tile,batch,p,target.name,saved&15,faces);
+                            if(observer.full())return;
+                        }else if(!faces.isEmpty())batch.record(p,target.name,saved&15,faces);
                     }catch(Exception|LinkageError error){
                         if(!warned){warned=true;System.err.println("[MaiMap] Client model skipped at "+pos+": "+error);}
                     }
                 }
             }
+            if(observer.pending())return;
             done.put(chunk,started);
             batch.last=true;
             writer.execute(batch);
             batch=null;chunk=null;
         }catch(Exception|LinkageError problem){
             if(!warned){warned=true;System.err.println("[MaiMap] Client renderer: "+problem);}
-            chunk=null;batch=null;delay=120;sprites.clear();spriteData.clear();blendedSprites.clear();
+            observer.reset();chunk=null;batch=null;delay=120;sprites.clear();spriteData.clear();blendedSprites.clear();
         }
     }
     // Copy frame pixels while on the render thread. PNG encoding and all disk IO run on the writer.
@@ -208,7 +211,11 @@ public final class IntegratedModels {
             if(s.getIconName().equals("missingno"))throw new IOException("Missing atlas sprite");
             int w=s.getIconWidth(),h=s.getIconHeight();
             int[] src=s.getFrameCount()>0?s.getFrameTextureData(0)[0]:null;
-            if(src==null)src=Capture.readAtlasSprite(s,w,h);
+            if(src==null){
+                if(bridge!=null)throw new IOException("Sprite has no CPU pixels");
+                // Only the separate offline replay fixture has no bridge.
+                src=Capture.readAtlasSprite(s,w,h);
+            }
             file=image(java.nio.IntBuffer.wrap(src),w,h);sprites.put(s,file);
             return file;
         }

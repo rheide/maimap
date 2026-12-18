@@ -132,7 +132,7 @@ For a dedicated server, use a client with matching mods and resource packs.
 
 Some machines need a nearby client to show their configured appearance. **Captures can include visible screen contents and persist in map history.** Only enable this for trusted players and servers.
 
-On the server, set `clientCapture=true` and list trusted UUIDs in `clientCaptureTrustedPlayers`. On the client, install MaiMap and add both `-Dmaimap.clientCapture=true` and `-Dmaimap.captureServer=play.example.org` to the JVM arguments. Replace the example with the exact address you join, including the port if entered. Restart both sides and visit the build. See [capture details](TECHNICAL.md#forge-companion-uploads).
+On the server, set `clientCapture=true` and list trusted UUIDs in `clientCaptureTrustedPlayers`. On the client, install MaiMap and add both `-Dmaimap.clientCapture=true` and `-Dmaimap.captureServer=play.example.org` to the JVM arguments. Replace the example with the exact address you join, including the port if entered. Restart both sides and look at the build. Special models need to be visible during sampling. Unsupported draws keep the previous capture or the basic map appearance. See [capture details](TECHNICAL.md#forge-companion-uploads).
 
 ## Run independently or share one map
 

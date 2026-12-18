@@ -112,9 +112,54 @@ final class SpecialQuads extends WorldVertexBufferUploader {
         finally{buffer.reset();}
     }
     private void record(BufferBuilder buffer) throws IOException {
+        read(buffer,values(0x0BA6),false);
+    }
+
+    // Observe the draw the game was about to submit. All reads use absolute
+    // offsets into a duplicate buffer. Never reset the original or bind a texture.
+    static final class Observer extends WorldVertexBufferUploader {
+        final WorldVertexBufferUploader downstream;
+        final SpecialQuads reader;
+        final javax.vecmath.Matrix4f inverse;
+        final float x,y,z;
+        long elapsed;
+        boolean failed;
+        Observer(WorldVertexBufferUploader downstream,WorldQuads terrain,IntegratedModels.Batch batch,
+                 double x,double y,double z){
+            this.downstream=downstream;
+            this.x=(float)x;this.y=(float)y;this.z=(float)z;
+            reader=new SpecialQuads(Minecraft.getMinecraft(),terrain,batch);
+            inverse=new javax.vecmath.Matrix4f(values(0x0BA6));
+            inverse.transpose();inverse.invert();
+        }
+        List<Object> result(){return failed?null:reader.faces;}
+        @Override public void draw(BufferBuilder buffer){
+            long begin=System.nanoTime();
+            try{
+                if(elapsed>=850000||buffer.getVertexCount()>4096)failed=true;
+                if(!failed){
+                    javax.vecmath.Matrix4f m=new javax.vecmath.Matrix4f(values(0x0BA6));
+                    m.transpose();m.mul(inverse,m);
+                    m.m03-=x;m.m13-=y;m.m23-=z;
+                    m.transpose();
+                    float[] local=new float[16];
+                    for(int i=0;i<16;i++)local[i]=m.getElement(i/4,i%4);
+                    reader.read(buffer,local,true);
+                }
+            }catch(Exception|LinkageError ignored){failed=true;}
+            finally{
+                elapsed+=System.nanoTime()-begin;
+                downstream.draw(buffer);
+            }
+        }
+    }
+    private void read(BufferBuilder buffer,float[] matrix,boolean passive) throws IOException {
         int mode=buffer.getDrawMode(),count=mode==7?4:mode==4?3:0;
         VertexFormat format=buffer.getVertexFormat();
-        if(count==0||!format.hasUvOffset(0))return;
+        if(count==0||!format.hasUvOffset(0)){
+            if(passive)throw new IOException("Unsupported vertex format");
+            return;
+        }
         if(textures instanceof IntegratedModels.Batch&&faces.size()+buffer.getVertexCount()/count>4096)
             throw new IOException("Too many tile renderer vertices");
         int xyz=-1;
@@ -123,10 +168,14 @@ final class SpecialQuads extends WorldVertexBufferUploader {
             if(e.getUsage()==VertexFormatElement.EnumUsage.POSITION && e.getType()==VertexFormatElement.EnumType.FLOAT)
                 xyz=format.getOffset(i);
         }
-        if(xyz<0)return;
-        float[] matrix=values(0x0BA6),current=values(0x0B00);
+        if(xyz<0){
+            if(passive)throw new IOException("Missing vertex positions");
+            return;
+        }
+        float[] current=values(0x0B00);
         int id=GlStateManager.glGetInteger(0x8069);
         boolean atlas=id==mc.getTextureMapBlocks().getGlTextureId();
+        if(passive&&!atlas)throw new IOException("Not a terrain atlas draw");
         ByteBuffer bytes=buffer.getByteBuffer().duplicate().order(ByteOrder.nativeOrder());
         for(int start=0;start+count<=buffer.getVertexCount();start+=count){
             float[][] points=new float[4][5],colors=new float[4][4];

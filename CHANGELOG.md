@@ -2,6 +2,8 @@
 
 ## 1.2.0
 
+- Read baked models and observe visible Forge tile draws without asking the player’s game to render a second time. Update live textures in the viewer without reloading the page.
+
 - Preview small Overworld edits before saves on hosted Forge 1.12.2 maps. Bound the preview queues, drop overloaded batches and reconcile with saved terrain. Connected viewers can receive change notifications and incremental tile updates.
 - Restrict optional player markers to the local Dynmap feed. Existing settings for the exact default loopback feed keep working. Redirects and custom endpoints are disabled.
 - Extend desktop 4-block detail to wider views. New wide openings show an 8-block preview while finer terrain loads. The detail menu now includes available overviews up to a 256-block grid.

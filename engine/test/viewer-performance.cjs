@@ -310,3 +310,11 @@ console.log('Projected surface and model appearance cache separation passed');
     assert.deepEqual(patch(model,[[0,32,0,99,128|64,3]],10,-40),[[10,32,-40,6,1,1,99,3]]);
     console.log('Preview placement, removal, neighbor masks and merged rectangle cuts passed');
 }
+
+// An appended opaque sprite needs its own full mip chain. It cannot rely
+// on regenerating the whole GPU atlas on each live edit.
+assert(!src.includes('location.reload('));
+const opaqueTile=new Uint8Array(32*32*4).fill(255);
+const appended=extract('spriteMips')(opaqueTile,true);
+assert.deepEqual(appended.map(m=>m.length),[1024,256,64,16,4]);
+assert(appended.every(m=>m.every(v=>v===255)));
