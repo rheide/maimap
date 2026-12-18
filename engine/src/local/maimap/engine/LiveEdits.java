@@ -35,6 +35,13 @@ final class LiveEdits {
     static final class Edit {
         final int x,y,z,code;
         final long time;
+        // At most seven sparse rows. No decoded chunk survives a refresh.
+        boolean pending=true;
+        final List<int[]> rows=new ArrayList<>(7);
+        void include(Set<Long> needed){
+            for(int a=(x-2)>>4;a<=(x+2)>>4;a++)
+                for(int b=(z-2)>>4;b<=(z+2)>>4;b++)needed.add(key(a,b));
+        }
         Edit(String row,long now){
             String[] fields=row.split(",");
             if(fields.length!=5)throw new IllegalArgumentException();
@@ -46,29 +53,68 @@ final class LiveEdits {
         }
     }
     void offer(String line){
-        if(line.length()>4096||!input.offer(line)){input.clear();input.offer("reset");}
+        if(line.length()>4096)return;
+        if(!input.offer(line)&&!line.equals("saved")){
+            // Prefer the most recent hints if publication stalls the writer.
+            input.poll();
+            input.offer(line);
+        }
+    }
+    private void invalidate(Edit changed){
+        dirty=true;
+        // Each hint owns its block and adjacent faces. Those faces in turn
+        // depend on states up to two blocks away, including across chunks.
+        for(Edit e:edits.values())
+            if(Math.abs(changed.x-e.x)+Math.abs(changed.y-e.y)+Math.abs(changed.z-e.z)<=2)
+                e.pending=true;
     }
     void accept(String line,long now){
-        dirty=true;
-        if(line.equals("reset")){edits.clear();return;}
+        if(line.equals("reset")){edits.clear();dirty=true;return;}
+        Map<Long,Edit> batch=new LinkedHashMap<>();
+        Set<Long> needed=new HashSet<>();
         try{
             for(String row:line.split(" ")){
                 Edit e=new Edit(row,now);
                 if(!covered.contains(e.x,e.z)||watermarks.getOrDefault(key(e.x>>4,e.z>>4),0L)>e.time)continue;
                 long p=pos(e.x,e.y,e.z);
-                Edit previous=edits.get(p);
-                if(previous==null||previous.time<=e.time)edits.put(p,e);
-                if(edits.size()>MAX_EDITS){edits.clear();return;}
+                Edit previous=batch.getOrDefault(p,edits.get(p));
+                if(previous!=null&&previous.time>e.time)continue;
+                e.include(needed);
+                if(needed.size()>MAX_CHUNKS||batch.size()>=64)return;
+                batch.put(p,e);
             }
-        }catch(IllegalArgumentException bad){edits.clear();}
+        }catch(IllegalArgumentException bad){return;}
+        for(Map.Entry<Long,Edit> entry:batch.entrySet()){
+            Edit old=edits.remove(entry.getKey()),e=entry.getValue();
+            if(old==null&&edits.size()==MAX_EDITS){
+                Iterator<Edit> oldest=edits.values().iterator();
+                Edit removed=oldest.next();
+                oldest.remove();invalidate(removed);
+            }
+            edits.put(entry.getKey(),e);
+            invalidate(e);
+        }
+    }
+    private void retire(java.util.function.Predicate<Edit> done){
+        Iterator<Edit> it=edits.values().iterator();
+        while(it.hasNext()){
+            Edit e=it.next();
+            if(done.test(e)){it.remove();invalidate(e);}
+        }
     }
     // Called only after committing the reread. A capture invalidation (stamp
     // zero) or a save preceding a newer edit must not retire that edit.
     void confirmed(Map<Long,Long> saved){
         for(Map.Entry<Long,Long> entry:saved.entrySet())
             watermarks.merge(entry.getKey(),entry.getValue(),Math::max);
-        if(!edits.isEmpty()&&edits.values().removeIf(e->saved.getOrDefault(key(e.x>>4,e.z>>4),0L)>e.time))
-            dirty=true;
+        if(saved.isEmpty()||edits.isEmpty())return;
+        retire(e->saved.getOrDefault(key(e.x>>4,e.z>>4),0L)>e.time);
+        // A save may also include changes for which there was no hint.
+        Set<Long> halo=new HashSet<>();
+        for(Edit e:edits.values()){
+            halo.clear();e.include(halo);
+            if(!Collections.disjoint(halo,saved.keySet())){e.pending=true;dirty=true;}
+        }
     }
     boolean waitForWork(Engine app,Surface surface,long deadline)throws InterruptedException{
         long now=System.currentTimeMillis();
@@ -78,15 +124,15 @@ final class LiveEdits {
             now=System.currentTimeMillis();
             if(now>=expire&&!edits.isEmpty()){
                 long cutoff=now-TTL;
-                dirty|=edits.values().removeIf(e->e.time<=cutoff);
+                retire(e->e.time<=cutoff);
                 expire=now+1000;
             }
             if(dirty&&now>=next){
                 dirty=false;
                 try{
                     app.web.changes.preview(render((Legacy)surface.world,surface.models));
-                }catch(IOException|RuntimeException bad){
-                    edits.clear();app.web.changes.preview("[]");
+                }catch(RuntimeException bad){
+                    System.err.println("[MaiMap] Skipping preview refresh: "+bad);
                 }
                 next=System.currentTimeMillis()+150;
             }
@@ -108,9 +154,31 @@ final class LiveEdits {
     static final int[] DX={1,-1,0,0,0,0},DY={0,0,1,-1,0,0},DZ={0,0,0,0,1,-1};
     private final Map<Long,Chunk> chunks=new HashMap<>();
     private final Map<Long,State> overlay=new HashMap<>();
-    private final Set<Long> cells=new LinkedHashSet<>();
-    private void add(int x,int y,int z){
-        if(y>=0&&y<=255&&covered.contains(x,z))cells.add(pos(x,y,z));
+    private final Map<Long,List<Edit>> cells=new LinkedHashMap<>();
+    private void add(Edit owner,int x,int y,int z){
+        if(y>=0&&y<=255&&covered.contains(x,z))
+            cells.computeIfAbsent(pos(x,y,z),k->new ArrayList<>()).add(owner);
+    }
+    private String snapshot(){
+        Map<Long,int[]> result=new LinkedHashMap<>();
+        for(Edit e:edits.values())for(int[] row:e.rows)
+            result.put(pos(row[0],row[1],row[2]),row);
+        String json=IO.JSON.toJson(result.values());
+        return json.length()<=128*1024?json:"[]";
+    }
+    // Separate small batches may collectively exceed the per-refresh limit.
+    // Defer excess work without removing already published rows.
+    List<Edit> select(Set<Long> needed){
+        List<Edit> selected=new ArrayList<>();
+        for(Edit e:edits.values())if(e.pending){
+            Set<Long> extra=new HashSet<>();
+            e.include(extra);
+            extra.removeAll(needed);
+            if(needed.size()+extra.size()>MAX_CHUNKS){dirty=true;continue;}
+            needed.addAll(extra);
+            selected.add(e);
+        }
+        return selected;
     }
     private State state(int x,int y,int z){
         if(y<0||y>255)return null;
@@ -131,19 +199,31 @@ final class LiveEdits {
         return m!=null&&(!m.model||m.kind.equals("native")||m.kind.equals("pane")||
             m.kind.equals("fence")||m.kind.equals("wall")||m.kind.equals("captured"));
     }
-    String render(Legacy world,Models models)throws IOException{
+    String render(Legacy world,Models models){
         if(edits.isEmpty())return "[]";
         try{
-            Set<Long> needed=new HashSet<>();
-            for(Edit e:edits.values()){
-                for(int a=(e.x-2)>>4;a<=(e.x+2)>>4;a++)
-                    for(int b=(e.z-2)>>4;b<=(e.z+2)>>4;b++)needed.add(key(a,b));
-                if(needed.size()>MAX_CHUNKS){edits.clear();return "[]";}
-            }
+            Set<Long> needed=new LinkedHashSet<>();
+            List<Edit> selected=select(needed);
             Anvil.PreviewBudget budget=new Anvil.PreviewBudget();
-            for(long k:needed){
-                Chunk c=world.read((int)(k>>32),(int)k,budget);
-                if(c!=null)chunks.put(k,c);
+            Set<Long> read=new HashSet<>();
+            List<Edit> ready=new ArrayList<>();
+            for(Edit e:selected){
+                e.pending=false;
+                e.rows.clear();
+                Set<Long> halo=new LinkedHashSet<>();
+                e.include(halo);
+                try{
+                    for(long k:halo)if(read.add(k)){
+                        Chunk c=world.read((int)(k>>32),(int)k,budget);
+                        if(c!=null)chunks.put(k,c);
+                    }
+                    ready.add(e);
+                }catch(IOException|RuntimeException bad){
+                    // Skip this edit and leave later ones pending. Stop here
+                    // because an unsuccessful decode may exhaust the budget.
+                    dirty=true;
+                    break;
+                }
             }
             for(Edit e:edits.values()){
                 Chunk c=chunks.get(key(e.x>>4,e.z>>4));
@@ -155,15 +235,17 @@ final class LiveEdits {
                 State s=e.code==0?null:world.states.computeIfAbsent(e.code,world::resolve);
                 if(e.code!=0&&(s==null||!supported(known(models,s))))continue;
                 overlay.put(pos(e.x,e.y,e.z),s);
-                add(e.x,e.y,e.z);
-                for(int f=0;f<6;f++)add(e.x+DX[f],e.y+DY[f],e.z+DZ[f]);
             }
-            List<int[]> rows=new ArrayList<>();
-            for(long p:cells){
+            for(Edit e:ready){
+                if(!overlay.containsKey(pos(e.x,e.y,e.z)))continue;
+                add(e,e.x,e.y,e.z);
+                for(int f=0;f<6;f++)add(e,e.x+DX[f],e.y+DY[f],e.z+DZ[f]);
+            }
+            for(long p:cells.keySet()){
                 int x=unpackX(p),z=unpackZ(p),y=(int)(p&255);
                 State s=state(x,y,z);
                 if(s==null){
-                    if(overlay.containsKey(p))rows.add(new int[]{x,y,z,-1,0,0});
+                    if(overlay.containsKey(p))for(Edit e:cells.get(p))e.rows.add(new int[]{x,y,z,-1,0,0});
                     continue;
                 }
                 Material m=known(models,s);
@@ -176,12 +258,10 @@ final class LiveEdits {
                     if(Surface.connected(m,neighbor))mask|=1<<f;
                     if(Surface.exposed(m,neighbor,false))visible|=1<<f;
                 }
-                rows.add(new int[]{x,y,z,m.id,m.model?(visible==0?0:64):visible,
+                for(Edit e:cells.get(p))e.rows.add(new int[]{x,y,z,m.id,m.model?(visible==0?0:64):visible,
                     m.model&&!m.kind.equals("captured")?Surface.connections(mask):0});
             }
-            String json=IO.JSON.toJson(rows);
-            if(json.length()>128*1024){edits.clear();return "[]";}
-            return json;
+            return snapshot();
         }finally{chunks.clear();cells.clear();overlay.clear();}
     }
 }

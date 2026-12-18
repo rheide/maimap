@@ -27,9 +27,33 @@ public class LiveEditsTest {
         q.accept(placement,now+4);
         check(q.edits.isEmpty());
         for(int i=0;i<257;i++)q.accept(now+","+i+",65,0,1",now);
-        check(q.edits.isEmpty());
+        check(q.edits.size()==256&&q.edits.values().iterator().next().x==1);
         for(int i=0;i<10000;i++)q.offer(placement);
-        check(q.input.size()<=8&&q.input.contains("reset"));
+        check(q.input.size()==8&&!q.input.contains("reset"));
+        q.accept("reset",now);
+        // A busy region must not wipe a small build somewhere else.
+        for(int i=0;i<30;i++)q.accept(now+","+(15+i%5)+",69,"+(-35+i/5)+",22",now);
+        StringJoiner spread=new StringJoiner(" ");
+        for(int i=0;i<20;i++)spread.add(now+","+(1028+16*i)+",130,4,16");
+        q.accept(spread.toString(),now);
+        q.accept("bad",now);
+        check(q.edits.size()==30);
+        for(int i=30;i<57;i++)q.accept(now+","+(15+i%5)+",69,"+(-35+i/5)+",22",now);
+        check(q.edits.size()==57);
+        // Independent valid batches share a fixed read budget across passes.
+        for(String row:spread.toString().split(" "))q.accept(row,now);
+        Set<Long> needed=new HashSet<>();
+        List<LiveEdits.Edit> first=q.select(needed);
+        check(needed.size()<=16&&first.size()>=57&&first.size()<77);
+        for(LiveEdits.Edit e:first)e.pending=false;
+        needed.clear();
+        List<LiveEdits.Edit> rest=q.select(needed);
+        check(needed.size()<=16&&first.size()+rest.size()==77);
+        for(LiveEdits.Edit e:rest)e.pending=false;
+        q.accept(now+",16,69,-35,0",now);
+        for(LiveEdits.Edit e:q.edits.values())
+            check(e.pending==(Math.abs(e.x-16)+Math.abs(e.z+35)<=2));
+        q.accept("reset",now);
         q.accept(placement,now+100000);
         check(q.edits.isEmpty());
         Anvil.PreviewBudget budget=new Anvil.PreviewBudget();

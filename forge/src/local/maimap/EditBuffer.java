@@ -28,10 +28,10 @@ final class EditBuffer {
     void stop(){sender.shutdownNow();}
     void discard(){overflow=true;}
     void offer(int x,int y,int z,int state,long now){
-        if(overflow)return;
-        if(!busy.compareAndSet(false,true)){overflow=true;return;}
+        if(overflow||state<0)return;
+        if(!busy.compareAndSet(false,true))return;
         try{
-            if(size==LIMIT||state<0){overflow=true;return;}
+            if(size==LIMIT){overflow=true;return;}
             int offset=4*size;
             rows[offset]=x;rows[offset+1]=y;rows[offset+2]=z;rows[offset+3]=state;
             times[size++]=now;
@@ -42,7 +42,8 @@ final class EditBuffer {
         int count;
         try{
             count=size;size=0;
-            if(overflow){overflow=false;return "edit reset";}
+            // This batch is incomplete. Never reset unrelated previews.
+            if(overflow){overflow=false;return null;}
             if(count==0)return null;
             System.arraycopy(rows,0,copy,0,4*count);
             System.arraycopy(times,0,stamps,0,count);

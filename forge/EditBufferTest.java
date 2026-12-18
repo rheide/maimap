@@ -12,13 +12,13 @@ public final class EditBufferTest {
         for(int i=0;i<64;i++)q.offer(i,100,-i,32,100);
         check(q.drain().split(" ").length==65);
         for(int i=0;i<100000;i++)q.offer(i,40,-i,1,11);
-        check(q.drain().equals("edit reset")&&q.drain()==null);
+        check(q.drain()==null);
         // A blocked pipe must never block the producer or grow a queue.
-        CountDownLatch blocked=new CountDownLatch(1),release=new CountDownLatch(1),reset=new CountDownLatch(1);
+        CountDownLatch blocked=new CountDownLatch(1),release=new CountDownLatch(1),recovered=new CountDownLatch(1);
         AtomicInteger lines=new AtomicInteger();
         q.start(line->{
             lines.incrementAndGet();
-            if(line.equals("edit reset"))reset.countDown();
+            if(line.equals("edit 3,1,2,3,16"))recovered.countDown();
             blocked.countDown();
             try{release.await();}catch(InterruptedException e){Thread.currentThread().interrupt();}
         });
@@ -30,8 +30,10 @@ public final class EditBufferTest {
             long ns=System.nanoTime()-start;
             check(lines.get()==1);
             release.countDown();
-            check(reset.await(3,TimeUnit.SECONDS));
-            System.out.println("Bounded edit buffer: 1,000,000 offers behind a blocked writer in "+ns/1000+" us, single reset");
+            Thread.sleep(300);
+            q.offer(1,2,3,16,3);
+            check(recovered.await(3,TimeUnit.SECONDS));
+            System.out.println("Bounded edit buffer: 1,000,000 offers behind a blocked writer in "+ns/1000+" us, no global reset");
         }finally{release.countDown();q.stop();}
     }
 }
