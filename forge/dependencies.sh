@@ -13,9 +13,7 @@ fetch(){
     echo "$hash  $name" | sha256sum -c -
 }
 fetch gson-2.10.1.jar https://libraries.minecraft.net/com/google/code/gson/gson/2.10.1/gson-2.10.1.jar 4241c14a7727c34feea6507ec801318a3d4a90f070e4525681079fb94ee4c593
-fetch sqlite-jdbc-3.51.3.0.jar https://repo.maven.apache.org/maven2/org/xerial/sqlite-jdbc/3.51.3.0/sqlite-jdbc-3.51.3.0.jar 3684ac5e9bd893cbe68eb0ac1708343f66be829b1d2b5ab317e783d05acd5aef
-fetch slf4j-api-1.7.36.jar https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/1.7.36/slf4j-api-1.7.36.jar d3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0
-fetch slf4j-nop-1.7.36.jar https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/1.7.36/slf4j-nop-1.7.36.jar c214958b07816cb4412b30c7bdbd4308ffdc6ba2a83767b8f3a9229cbd9274d6
+fetch h2-mvstore-2.2.224.jar https://repo.maven.apache.org/maven2/com/h2database/h2-mvstore/2.2.224/h2-mvstore-2.2.224.jar 10c78293cb07bbeeb37b0cc2c919a7909e95c9e4eef0467f21bf961b2492214c
 fetch asm-9.7.jar https://maven.minecraftforge.net/org/ow2/asm/asm/9.7/asm-9.7.jar adf46d5e34940bdf148ecdd26a9ee8eea94496a72034ff7141066b3eea5c4e9d
 fetch asm-commons-9.7.jar https://maven.minecraftforge.net/org/ow2/asm/asm-commons/9.7/asm-commons-9.7.jar 389bc247958e049fc9a0408d398c92c6d370c18035120395d4cba1d9d9304b7a
 fetch asm-tree-9.7.jar https://maven.minecraftforge.net/org/ow2/asm/asm-tree/9.7/asm-tree-9.7.jar 62f4b3bc436045c1acb5c3ba2d8ec556ec3369093d7f5d06c747eb04b56d52b1

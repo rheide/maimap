@@ -3,7 +3,6 @@ package local.maimap.engine;
 import com.google.gson.*;
 import java.io.*;
 import java.nio.file.*;
-import java.sql.*;
 import java.util.*;
 import static local.maimap.engine.IO.*;
 
@@ -67,22 +66,11 @@ final class HistoryDetail {
         if(in.read()!=-1)throw new IOException("Trailing patch data");
         return result;
     }
-    static void schema(Statement s)throws SQLException{
-        s.execute("CREATE TABLE IF NOT EXISTS details(name TEXT PRIMARY KEY,base TEXT NOT NULL,patch BLOB NOT NULL,digest BLOB NOT NULL)");
-        s.execute("CREATE TABLE IF NOT EXISTS detail_refs(k TEXT,since TEXT,name TEXT,PRIMARY KEY(k,since,name)) WITHOUT ROWID");
+    static String anchor(MvDatabase db,String name)throws IOException{
+        byte[] row=db.get("details",name);
+        return row==null?null:text(MvFormat.unpack(row,3)[0]);
     }
-    static void prune(Statement s)throws SQLException{
-        schema(s);
-        s.executeUpdate("DELETE FROM detail_refs WHERE NOT EXISTS (SELECT 1 FROM versions v WHERE v.k=detail_refs.k AND v.since=detail_refs.since)");
-        s.executeUpdate("DELETE FROM details WHERE name NOT IN (SELECT name FROM detail_refs)");
-    }
-    static String anchor(Connection c,String name)throws SQLException{
-        try(PreparedStatement p=c.prepareStatement("SELECT base FROM details WHERE name=?")){
-            p.setString(1,name);
-            try(ResultSet r=p.executeQuery()){return r.next()?r.getString(1):null;}
-        }
-    }
-    static void record(Connection c,Path site,String key,String since,JsonObject old,JsonObject tile)throws SQLException{
+    static void record(MvDatabase c,Path site,String key,String since,JsonObject old,JsonObject tile)throws IOException{
         JsonObject files=tile.getAsJsonObject("files"),prior=old.getAsJsonObject("files");
         Set<String> seen=new HashSet<>();
         for(String layer:new String[]{"1","structure"}){
@@ -100,32 +88,14 @@ final class HistoryDetail {
                     HistoryDetail source=new HistoryDetail(unzip(Published.read(site.resolve(base))));
                     byte[] diff=new HistoryDetail(raw).diff(source);
                     if(diff==null||diff.length+384>=content.length||!Arrays.equals(raw,source.restore(diff)))continue;
-                    try(PreparedStatement p=c.prepareStatement("INSERT INTO details VALUES(?,?,?,?)")){
-                        p.setString(1,name);p.setString(2,base);p.setBytes(3,diff);p.setBytes(4,hash(raw));p.executeUpdate();
-                    }
+                    c.put("details",name,MvFormat.pack(bytes(base),diff,hash(raw)));
                 }catch(IOException unsupported){continue;} // Other encodings retain the complete file.
             }
-            try(PreparedStatement p=c.prepareStatement("INSERT INTO detail_refs VALUES(?,?,?)")){
-                p.setString(1,key);p.setString(2,since);p.setString(3,name);p.executeUpdate();
-            }
+            c.put("detail_refs",key+"/"+since+"/"+name,bytes(name));
         }
     }
     static byte[] restore(Path dir,String name)throws IOException{
-        if(!name.matches(DETAIL)||!Files.isRegularFile(dir.resolve("timeline.sqlite")))return null;
-        try(Connection c=Timeline.open(dir,false)){
-            if(!HistoryRow.modern(c))return null;
-            try(PreparedStatement p=c.prepareStatement("SELECT base,patch,digest FROM details WHERE name=?")){
-                p.setString(1,name);
-                try(ResultSet r=p.executeQuery()){
-                    if(!r.next())return null;
-                    String base=r.getString(1);
-                    if(!base.matches(DETAIL))throw new IOException("Invalid detail anchor");
-                    Path file=dir.getParent().resolve(base);
-                    byte[] raw=new HistoryDetail(unzip(Published.read(file))).restore(r.getBytes(2));
-                    if(!Arrays.equals(hash(raw),r.getBytes(3)))throw new IOException("Detail checksum mismatch");
-                    return gzip(raw);
-                }
-            }
-        }catch(SQLException e){throw new IOException(e);}
+        if(name.matches(DETAIL)&&MvFiles.exists(MvFiles.history(dir)))return MvRead.restore(dir,name);
+        return null;
     }
 }

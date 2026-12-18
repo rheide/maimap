@@ -16,7 +16,7 @@ final class ArchiveIndex {
     private boolean dirty;
 
     ArchiveIndex(Path site,JsonArray current){
-        file=site.resolveSibling(site.getFileName()+"-cache.sqlite");
+        file=site.resolveSibling(site.getFileName()+"-cache.mv");
         if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))return;
         Set<String> live=new HashSet<>();
         for(JsonElement key:current)live.add(key.getAsString());
@@ -84,7 +84,8 @@ final class ArchiveIndex {
             for(byte[] record:pages.values()){
                 data.write(hash(record));data.writeInt(record.length);data.write(record);
             }
-            MapStore.writeFile(file,"projections",out.toByteArray());
+            MapStore.writeFile(file,"projections",out.size()==0?null:out.toByteArray());
+            dirty=false;
         }catch(IOException bad){System.err.println("[MaiMap] Cannot cache model index: "+bad);}
     }
 }

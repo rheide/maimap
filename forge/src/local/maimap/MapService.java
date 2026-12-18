@@ -244,10 +244,6 @@ public final class MapService {
 
 
     private int run(String... command) throws Exception {
-        String arch=System.getProperty("os.arch");
-        if((!WINDOWS && !OS.startsWith("linux")) ||
-           !(arch.equalsIgnoreCase("amd64") || arch.equalsIgnoreCase("x86_64")))
-            throw new IOException("MaiMap requires an x86-64 Linux or Windows JVM");
         Path root=Files.createTempDirectory("maimap-");
         try {
             Path engine=root.resolve("maimap-engine.jar");
@@ -256,15 +252,6 @@ public final class MapService {
                 if(in==null)throw new IOException("Missing map engine");
                 Files.copy(in,engine);
             }
-            // The engine manifest references its private JDBC driver beside it.
-            // Only the map JVM should resolve org.sqlite and its native libraries.
-            try(java.util.jar.JarFile jar=new java.util.jar.JarFile(engine.toFile())){
-                java.util.jar.JarEntry driver=jar.getJarEntry("META-INF/lib/maimap-sqlite.jar");
-                if(driver==null)throw new IOException("Missing SQLite JDBC driver");
-                try(InputStream in=jar.getInputStream(driver)){
-                    Files.copy(in,root.resolve("maimap-sqlite.jar"));
-                }
-            }
             int heap=Integer.parseInt(options.getProperty("processMemoryMiB",command.length>0&&command[0].equals("pregen")?"1536":"512").trim());
             if(heap<256)throw new IOException("processMemoryMiB must be at least 256");
             String java=Paths.get(System.getProperty("java.home"),"bin",WINDOWS?"java.exe":"java").toString();
@@ -272,7 +259,7 @@ public final class MapService {
             // Keep the CPU hint optional. Extraction still has an explicit pool limit.
             List<String> args=new ArrayList<>(Arrays.asList(java,"-Xmx"+heap+"m",
                 "-XX:+IgnoreUnrecognizedVMOptions","-XX:+ExitOnOutOfMemoryError","-XX:ActiveProcessorCount=2",
-                "-Djava.awt.headless=true","-Dorg.sqlite.tmpdir="+root,"-jar",engine.toString()));
+                "-Djava.awt.headless=true","-jar",engine.toString()));
             Collections.addAll(args,command);
             for(String key:options.stringPropertyNames())args.add(key+"="+options.getProperty(key).trim());
             if(save!=null){args.add("server=.");args.add("world="+save.getCanonicalPath());args.add("waitForSave=true");}

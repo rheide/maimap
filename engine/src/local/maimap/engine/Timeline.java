@@ -2,7 +2,6 @@ package local.maimap.engine;
 
 import java.io.*;
 import java.nio.file.*;
-import java.sql.*;
 import java.util.*;
 import java.util.zip.GZIPOutputStream;
 import com.google.gson.*;
@@ -12,25 +11,11 @@ import static local.maimap.engine.IO.*;
 
 /** One version per changed map tile. Half-open intervals let old dates expire independently. */
 final class Timeline {
-    private static Path path(Path directory){return directory.resolve("timeline.sqlite");}
-    static Connection open(Path dir,boolean write)throws SQLException,IOException{
-        Path file=path(dir);
-        try{Class.forName("org.sqlite.JDBC");}catch(ClassNotFoundException e){throw new IOException(e);}
-        if(Files.isSymbolicLink(file))throw new IOException("Invalid timeline path");
-        return DriverManager.getConnection("jdbc:sqlite:"+file.toUri().toASCIIString()+(write?"?mode=rwc":"?mode=ro"));
-    }
-    static void upgrade(Path dir)throws IOException{
-        if(!Files.isRegularFile(path(dir)))return;
-        try(Connection c=open(dir,true)){
-            HistoryRow.prepare(c,dir.getParent());
-        }catch(SQLException e){throw new IOException(e);}
-    }
+    private final Map<String,String> active=new HashMap<>();
     static void dates(Path directory,List<String> dates)throws IOException{
-        if(!Files.isRegularFile(path(directory)))return;
-        try(Connection c=open(directory,false);Statement s=c.createStatement();
-            ResultSet rows=s.executeQuery("SELECT stamp FROM frames")){
-            while(rows.next())dates.add(rows.getString(1));
-        }catch(SQLException e){throw new IOException(e);}
+        if(MvFiles.exists(MvFiles.history(directory)))try(MvFiles.View v=MvFiles.at(MvFiles.history(directory)).read()){
+            v.scan("frames","",(date,body)->dates.add(date));return;
+        }
     }
     private final Map<String,JsonObject> pending=new LinkedHashMap<>();
     private boolean reconcile=true;
@@ -61,46 +46,35 @@ final class Timeline {
         JsonArray scenes=new JsonArray();scenes.add(view);header.add("scenes",scenes);
         current=tiles;published=true;
     }
-    private static final String LIVE=" FROM versions WHERE until IS NULL";
-    private static final String AT=" FROM versions WHERE since<=? AND (until IS NULL OR until>?)";
-    private static final class Changes implements AutoCloseable{
-        final PreparedStatement get,end,put;
+    private final class Changes {
         final String stamp;
         boolean changed;
-        final Connection db;
+        final MvDatabase db;
         final Path site;
-        Changes(Connection c,Path dir,String stamp)throws SQLException{
-            db=c;site=dir.getParent();
-            this.stamp=stamp;
-            get=c.prepareStatement("SELECT body"+LIVE+" AND k=?");
-            end=c.prepareStatement("UPDATE versions SET until=? WHERE until IS NULL AND k=?");
-            put=c.prepareStatement(HistoryRow.INSERT);
+        Changes(MvDatabase db,Path dir,String stamp){
+            this.db=db;site=dir.getParent();this.stamp=stamp;
         }
-        void apply(String key,JsonObject value)throws SQLException,IOException{
+        void apply(String key,JsonObject value)throws IOException{
             String body=value==null?null:JSON.toJson(value);
-            String previous=null;
-            get.setString(1,key);
-            try(ResultSet row=get.executeQuery()){
-                if(row.next()){
-                    previous=HistoryRow.decode(row.getBytes(1));
-                    if(previous.equals(body))return;
-                }else if(body==null)return;
-            }
-            end.setString(1,stamp);end.setString(2,key);end.executeUpdate();
+            String previous=null,id=active.get(key);
+            if(id!=null){
+                byte[][] fields=MvFormat.unpack(db.get("versions",id),5);
+                previous=HistoryRow.decode(fields[3]);
+                if(previous.equals(body))return;
+                fields[2]=bytes(stamp);
+                db.put("versions",id,MvFormat.pack(fields));
+                active.remove(key);
+            }else if(body==null)return;
             if(body!=null){
-                HistoryRow.insert(put,key,stamp,null,body,value);
+                active.put(key,HistoryRow.insert(db,key,stamp,body,value));
                 if(previous!=null&&key.startsWith("0:"))HistoryDetail.record(db,site,key,stamp,parse(previous),value);
             }
             changed=true;
         }
-        public void close()throws SQLException{get.close();end.close();put.close();}
     }
-    private void baseline(Connection c,Changes changes)throws SQLException,IOException{
-        // Reconcile only at startup, including changes published before an unclean exit.
-        Set<String> missing=new HashSet<>();
-        try(Statement s=c.createStatement();ResultSet rows=s.executeQuery("SELECT k"+LIVE+" AND k!='header'")){
-            while(rows.next())missing.add(rows.getString(1));
-        }
+    private void baseline(Changes changes)throws IOException{
+        Set<String> missing=new HashSet<>(active.keySet());
+        missing.remove("header");
         for(JsonObject tile:current){
             String k="0:"+ArchiveUpdates.key(tile);missing.remove(k);changes.apply(k,tile);
         }
@@ -114,59 +88,62 @@ final class Timeline {
     boolean capture(Path dir,String stamp)throws IOException{
         if(!published)return false;
         boolean changed;
-        try(Connection c=open(dir,true);Statement s=c.createStatement()){
-            s.execute("PRAGMA journal_mode=WAL");
-            s.execute("CREATE TABLE IF NOT EXISTS frames(stamp TEXT PRIMARY KEY)");
-            HistoryRow.prepare(c,dir.getParent());
-            HistoryDetail.schema(s);
-            c.setAutoCommit(false);
-            try(ResultSet latest=s.executeQuery("SELECT max(stamp) FROM frames")){
-                if(latest.next()&&latest.getString(1)!=null&&stamp.compareTo(latest.getString(1))<=0)return false;
+        try(MvDatabase db=new MvDatabase(MvFiles.history(dir))){
+            List<String> dates=new ArrayList<>();
+            db.scan("frames","",(k,v)->dates.add(k));
+            if(!dates.isEmpty()&&stamp.compareTo(Collections.max(dates))<=0)return false;
+            if(reconcile){
+                active.clear();
+                db.scan("versions","",(k,v)->{
+                    byte[][] f=MvFormat.unpack(v,5);
+                    if(f[2]==null)active.put(text(f[0]),k);
+                });
             }
-            try(Changes changes=new Changes(c,dir,stamp)){
-                changes.apply("header",header);
-                if(reconcile)baseline(c,changes);
-                else for(Map.Entry<String,JsonObject> e:pending.entrySet())changes.apply(e.getKey(),e.getValue());
-                changed=changes.changed;
-            }
-            if(changed)try(PreparedStatement insert=c.prepareStatement("INSERT INTO frames VALUES(?)")){
-                insert.setString(1,stamp);insert.executeUpdate();
-            }
-            c.commit();
-        }catch(SQLException e){throw new IOException(e);}
+            Changes changes=new Changes(db,dir,stamp);
+            changes.apply("header",header);
+            if(reconcile)baseline(changes);
+            else for(Map.Entry<String,JsonObject> e:pending.entrySet())changes.apply(e.getKey(),e.getValue());
+            changed=changes.changed;
+            if(changed)db.put("frames",stamp,bytes(stamp));
+            db.commit();
+        }catch(IOException|RuntimeException e){reconcile=true;throw e;}
         pending.clear();reconcile=false;published=false;
         return changed;
     }
     static void prune(Path dir,List<String> expired)throws IOException{
-        if(expired.isEmpty()||!Files.isRegularFile(path(dir)))return;
-        try(Connection c=open(dir,true);Statement s=c.createStatement();
-            PreparedStatement drop=c.prepareStatement("DELETE FROM frames WHERE stamp=?")){
-            c.setAutoCommit(false);
-            for(String stamp:expired){drop.setString(1,stamp);drop.executeUpdate();}
-            s.executeUpdate("DELETE FROM versions WHERE until IS NOT NULL AND NOT EXISTS "+
-                "(SELECT 1 FROM frames WHERE stamp>=since AND stamp<until)");
-            HistoryDetail.prune(s);
-            c.commit();
-        }catch(SQLException e){throw new IOException(e);}
+        if(expired.isEmpty()||!MvFiles.exists(MvFiles.history(dir)))return;
+        try(MvDatabase db=new MvDatabase(MvFiles.history(dir))){
+            TreeSet<String> frames=new TreeSet<>();
+            for(String k:expired)db.put("frames",k,null);
+            db.scan("frames","",(k,v)->frames.add(k));
+            Set<String> removed=new HashSet<>(),keep=new HashSet<>();
+            db.scan("versions","",(k,v)->{
+                byte[][] f=MvFormat.unpack(v,5);
+                String next=frames.ceiling(text(f[1]));
+                if(next==null||f[2]!=null&&next.compareTo(text(f[2]))>=0){
+                    db.put("versions",k,null);
+                    removed.add(text(f[0])+"/"+text(f[1]));
+                }
+            });
+            db.scan("detail_refs","",(k,v)->{
+                if(removed.contains(k.substring(0,k.lastIndexOf('/'))))db.put("detail_refs",k,null);
+                else keep.add(text(v));
+            });
+            db.scan("details","",(k,v)->{if(!keep.contains(k))db.put("details",k,null);});
+            db.commit();
+        }
     }
     static void excludeHistory(Path dir,Set<String> unused)throws IOException{
-        if(!Files.isRegularFile(path(dir)))return;
+        if(!MvFiles.exists(MvFiles.history(dir)))return;
         Set<String> packed=new HashSet<>();
-        try(Connection c=open(dir,false);Statement s=c.createStatement()){
-            c.setAutoCommit(false);
-            if(HistoryRow.modern(c)){
-                try(ResultSet r=s.executeQuery("SELECT name,base FROM details")){
-                    while(r.next()){
-                        String name=r.getString(1);
-                        unused.remove(r.getString(2));
-                        if(unused.contains(name)&&HistoryDetail.restore(dir,name)!=null)packed.add(name);
-                    }
-                }
-            }
-            try(ResultSet rows=s.executeQuery("SELECT body FROM versions")){
-                while(rows.next()){
+        try(MvFiles.View view=MvFiles.at(MvFiles.history(dir)).read()){
+            view.scan("details","",(name,v)->{
+                unused.remove(text(MvFormat.unpack(v,3)[0]));
+                if(unused.contains(name)&&HistoryDetail.restore(dir,name)!=null)packed.add(name);
+            });
+            view.scan("versions","",(k,v)->{
                     if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
-                    JsonObject row=parse(HistoryRow.decode(rows.getBytes(1)));
+                    JsonObject row=parse(HistoryRow.decode(MvFormat.unpack(v,5)[3]));
                     if(row.has("catalogFiles")){
                         Set<String> catalog=new HashSet<>();
                         Engine.retainCatalog(row,catalog);
@@ -175,121 +152,27 @@ final class Timeline {
                         String name=e.getValue().getAsString();
                         if(!packed.contains(name))unused.remove(name);
                     }
-                }
-            }
-        }catch(SQLException e){throw new IOException(e);}
+            });
+        }
     }
     static void retain(Path dir,Set<String> keep)throws IOException{
-        if(!Files.isRegularFile(path(dir)))return;
-        try(Connection c=open(dir,false);Statement s=c.createStatement();
-            ResultSet rows=s.executeQuery("SELECT body FROM versions")){
-            while(rows.next()){
-                JsonObject row=parse(HistoryRow.decode(rows.getBytes(1)));
+        if(!MvFiles.exists(MvFiles.history(dir)))return;
+        try(MvFiles.View view=MvFiles.at(MvFiles.history(dir)).read()){
+            view.scan("versions","",(k,v)->{
+                JsonObject row=parse(HistoryRow.decode(MvFormat.unpack(v,5)[3]));
                 if(row.has("catalogFiles"))Engine.retainCatalog(row,keep);
                 else row.getAsJsonObject("files").entrySet().forEach(e->keep.add(e.getValue().getAsString()));
-            }
-        }catch(SQLException e){throw new IOException(e);}
-    }
-    private static void array(JsonWriter out,PreparedStatement tiles,String level)throws SQLException,IOException{
-        out.beginArray();
-        tiles.setString(3,level+":*");
-        try(ResultSet rows=tiles.executeQuery()){
-            while(rows.next())out.jsonValue(HistoryRow.decode(rows.getBytes(1)));
-        }
-        out.endArray();
-    }
-    static void stream(Connection c,String stamp,OutputStream target)throws SQLException,IOException{
-        stream(c,stamp,target,false);
-    }
-    static void stream(Connection c,String stamp,OutputStream target,boolean packed)throws SQLException,IOException{
-        try(PreparedStatement meta=c.prepareStatement("SELECT body"+AT+" AND k='header'");
-            PreparedStatement tiles=c.prepareStatement("SELECT body"+AT+" AND k GLOB ?");
-            JsonWriter out=new JsonWriter(new BufferedWriter(new OutputStreamWriter(target,"UTF-8")))){
-            meta.setString(1,stamp);meta.setString(2,stamp);tiles.setString(1,stamp);tiles.setString(2,stamp);
-            JsonObject header;
-            try(ResultSet row=meta.executeQuery()){
-                if(!row.next())throw new IOException("Missing timeline header");
-                header=parse(HistoryRow.decode(row.getBytes(1)));
-            }
-            JsonObject scene=header.remove("scenes").getAsJsonArray().get(0).getAsJsonObject();
-            JsonElement wide=scene.remove("wide");
-            out.beginObject();
-            for(Map.Entry<String,JsonElement> e:header.entrySet())JSON.toJson(e.getValue(),out.name(e.getKey()));
-            Map<Long,Integer> regions=new LinkedHashMap<>();
-            if(packed){
-                try(PreparedStatement first=c.prepareStatement("SELECT body"+AT+" AND region IS NOT NULL LIMIT 1")){
-                    first.setString(1,stamp);first.setString(2,stamp);
-                    try(ResultSet r=first.executeQuery()){
-                        if(!r.next())packed=false;
-                        else{
-                            JsonObject files=parse(HistoryRow.decode(r.getBytes(1))).getAsJsonObject("files");
-                            out.name("packed").value(true);
-                            out.name("levels");JSON.toJson(files.keySet(),Set.class,out);
-                        }
-                    }
-                }
-            }
-            out.name("scenes").beginArray().beginObject();
-            for(Map.Entry<String,JsonElement> e:scene.entrySet())JSON.toJson(e.getValue(),out.name(e.getKey()));
-            if(!packed)array(out.name("tiles"),tiles,"0");
-            else{
-                out.name("tiles").beginArray();
-                try(PreparedStatement boxes=c.prepareStatement("SELECT region,bounds"+AT+" AND region IS NOT NULL ORDER BY rowid")){
-                    boxes.setString(1,stamp);boxes.setString(2,stamp);
-                    try(ResultSet r=boxes.executeQuery()){
-                        while(r.next()){
-                            int id=regions.computeIfAbsent(r.getLong(1),k->regions.size());
-                            java.nio.ByteBuffer box=java.nio.ByteBuffer.wrap(r.getBytes(2)).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-                            out.beginArray();
-                            while(box.hasRemaining())out.value(box.getInt());
-                            out.value(id).endArray();
-                        }
-                    }
-                }
-                out.endArray();
-            }
-            if(wide!=null){
-                out.name("wide").beginObject();
-                for(String level:wide.getAsJsonObject().keySet())array(out.name(level),tiles,level);
-                out.endObject();
-            }
-            out.endObject().endArray();
-            if(packed){
-                out.name("regions").beginArray();
-                for(long id:regions.keySet())out.value("history-region/"+stamp+"/"+id);
-                out.endArray();
-            }
-            out.endObject();
+            });
         }
     }
     static byte[] region(Path directory,String stamp,String key)throws IOException{
         long id;
         try{id=Long.parseLong(key);}catch(NumberFormatException e){return null;}
-        if(!Files.isRegularFile(path(directory)))return null;
-        try(Connection c=open(directory,false);PreparedStatement p=c.prepareStatement("SELECT body"+AT+
-            " AND region=? AND EXISTS(SELECT 1 FROM frames WHERE stamp=?) ORDER BY rowid")){
-            p.setString(1,stamp);p.setString(2,stamp);p.setLong(3,id);p.setString(4,stamp);
-            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-            try(ResultSet r=p.executeQuery();JsonWriter out=new JsonWriter(new OutputStreamWriter(new GZIPOutputStream(bytes),"UTF-8"))){
-                if(!r.next())return null;
-                out.beginArray();
-                do{out.jsonValue(HistoryRow.decode(r.getBytes(1)));}while(r.next());
-                out.endArray();
-            }
-            return bytes.toByteArray();
-        }catch(SQLException e){throw new IOException(e);}
+        if(MvFiles.exists(MvFiles.history(directory)))return MvRead.region(MvFiles.history(directory),stamp,id);
+        return null;
     }
     static boolean serve(Path directory,String stamp,HttpExchange req,boolean head)throws IOException{
-        if(!Files.isRegularFile(path(directory)))return false;
-        try(Connection c=open(directory,false);PreparedStatement find=c.prepareStatement("SELECT 1 FROM frames WHERE stamp=?")){
-            c.setAutoCommit(false);
-            find.setString(1,stamp);
-            try(ResultSet rows=find.executeQuery()){if(!rows.next())return false;}
-            req.getResponseHeaders().set("Content-Type","application/json");
-            req.sendResponseHeaders(200,head?-1:0);
-            if(!head)stream(c,stamp,new GZIPOutputStream(req.getResponseBody(),32768),
-                "packed=1".equals(req.getRequestURI().getRawQuery())&&HistoryRow.modern(c));
-            return true;
-        }catch(SQLException e){throw new IOException(e);}
+        if(MvFiles.exists(MvFiles.history(directory)))return MvRead.serve(MvFiles.history(directory),stamp,req,head);
+        return false;
     }
 }

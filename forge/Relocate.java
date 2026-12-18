@@ -4,11 +4,11 @@ import org.objectweb.asm.*;
 import org.objectweb.asm.commons.*;
 
 /** Both loaders expose embedded libraries to the game. Give bundled Java
- * dependencies their own packages. SQLite JNI requires its original name. */
+ * dependencies their own packages. */
 public final class Relocate extends Remapper {
     @Override public String map(String name) {
-        if (name.startsWith("io/netty/") || name.startsWith("com/google/gson/") ||
-                name.startsWith("org/slf4j/")) return "local/maimap/shaded/" + name;
+        if (name.startsWith("com/google/gson/") ||
+                name.startsWith("org/h2/")) return "local/maimap/shaded/" + name;
         return name;
     }
 

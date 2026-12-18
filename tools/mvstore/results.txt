@@ -1,0 +1,58 @@
+# Dispersed
+source/overworld readers=1 round=-1 bytes=322105771 reads/s=1863 median=444.4 p95=1377.3 p99=1971.8 us
+source/overworld readers=1 round=0 bytes=321370972 reads/s=3147 median=190.6 p95=958.9 p99=1367.3 us
+source/overworld readers=1 round=1 bytes=323247966 reads/s=3248 median=193.2 p95=908.8 p99=1277.3 us
+source/overworld readers=1 round=2 bytes=320616112 reads/s=3323 median=187.4 p95=894.5 p99=1278.8 us
+source/overworld readers=4 round=-1 bytes=322105771 reads/s=11095 median=193.7 p95=1142.2 p99=1736.9 us
+source/overworld readers=4 round=0 bytes=321370972 reads/s=10255 median=236.1 p95=1189.0 p99=1828.1 us
+source/overworld readers=4 round=1 bytes=323247966 reads/s=9399 median=265.3 p95=1270.5 p99=1924.0 us
+source/overworld readers=4 round=2 bytes=320616112 reads/s=10852 median=213.4 p95=1135.2 p99=1688.4 us
+data/overworld readers=1 round=-1 bytes=322105771 reads/s=4551 median=182.7 p95=505.7 p99=953.0 us
+data/overworld readers=1 round=0 bytes=321370972 reads/s=7691 median=103.2 p95=347.3 p99=504.6 us
+data/overworld readers=1 round=1 bytes=323247966 reads/s=11057 median=19.7 p95=300.7 p99=483.6 us
+data/overworld readers=1 round=2 bytes=320616112 reads/s=10482 median=21.2 p95=321.6 p99=574.7 us
+data/overworld readers=4 round=-1 bytes=322105771 reads/s=30790 median=23.8 p95=411.5 p99=693.2 us
+data/overworld readers=4 round=0 bytes=321370972 reads/s=37623 median=19.5 p95=371.5 p99=615.7 us
+data/overworld readers=4 round=1 bytes=323247966 reads/s=43972 median=17.3 p95=331.3 p99=621.1 us
+data/overworld readers=4 round=2 bytes=320616112 reads/s=37048 median=18.7 p95=374.0 p99=652.6 us
+# Repeated 4096
+source/overworld readers=1 round=-1 bytes=309452896 reads/s=16042 median=30.8 p95=205.2 p99=616.1 us
+source/overworld readers=1 round=0 bytes=309452896 reads/s=30831 median=25.8 p95=47.7 p99=63.2 us
+source/overworld readers=1 round=1 bytes=309452896 reads/s=30999 median=25.9 p95=47.6 p99=63.3 us
+source/overworld readers=1 round=2 bytes=309452896 reads/s=31723 median=25.0 p95=46.5 p99=63.6 us
+source/overworld readers=4 round=-1 bytes=309452896 reads/s=108934 median=28.8 p95=53.8 p99=73.3 us
+source/overworld readers=4 round=0 bytes=309452896 reads/s=115148 median=27.5 p95=50.7 p99=67.6 us
+source/overworld readers=4 round=1 bytes=309452896 reads/s=114438 median=27.6 p95=51.7 p99=70.2 us
+source/overworld readers=4 round=2 bytes=309452896 reads/s=113017 median=28.2 p95=51.5 p99=68.8 us
+data/overworld readers=1 round=-1 bytes=309452896 reads/s=26814 median=5.8 p95=210.7 p99=378.2 us
+data/overworld readers=1 round=0 bytes=309452896 reads/s=93927 median=6.0 p95=7.8 p99=9.9 us
+data/overworld readers=1 round=1 bytes=309452896 reads/s=95425 median=5.9 p95=8.6 p99=11.1 us
+data/overworld readers=1 round=2 bytes=309452896 reads/s=91354 median=6.5 p95=8.9 p99=11.3 us
+data/overworld readers=4 round=-1 bytes=309452896 reads/s=212570 median=9.1 p95=22.1 p99=36.5 us
+data/overworld readers=4 round=0 bytes=309452896 reads/s=270976 median=7.9 p95=14.6 p99=19.9 us
+data/overworld readers=4 round=1 bytes=309452896 reads/s=265783 median=8.9 p95=17.5 p99=23.9 us
+data/overworld readers=4 round=2 bytes=309452896 reads/s=328413 median=7.1 p95=13.0 p99=17.1 us
+# Index projection
+source/overworld projection 3554.2 ms cached 0.290 ms
+data/overworld projection 3175.0 ms cached 0.017 ms
+data/overworld projection 3138.2 ms cached 0.012 ms
+source/overworld projection 3127.1 ms cached 0.258 ms
+source/overworld projection 3163.5 ms cached 0.241 ms
+data/overworld projection 3159.7 ms cached 0.009 ms
+# Updates
+Input 9274074
+sqlite total 2010.5 p50 12.5 p95 30.4 p99 60.4 max 229.5 ms
+mv total 581.3 p50 3.5 p95 7.5 p99 26.2 max 46.1 ms
+drain 30.0 ms
+# Updates
+Input 9274074
+sqlite total 1929.5 p50 12.0 p95 28.2 p99 61.1 max 246.0 ms
+mv total 441.1 p50 3.3 p95 4.4 p99 6.7 max 9.4 ms
+drain 7.0 ms
+reader1 770 snapshots, 65 revisions
+reader2 769 snapshots, 65 revisions
+Stale writer rejected, killed writer recovered, p50 11.82 p95 19.46 ms
+reader1 286 snapshots, 65 revisions
+reader2 287 snapshots, 65 revisions
+Stale writer rejected, killed writer recovered, p50 4.02 p95 6.04 ms
+Two JVM HTTP mirrors saw all 32 commits and survived writer close

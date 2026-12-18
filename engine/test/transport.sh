@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke-test the packaged Netty classes, including TLS negotiation on both JDKs.
+# Smoke-test the JDK HTTPS listener, including TLS negotiation on both JDKs.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"
@@ -26,10 +26,10 @@ for jvm in "${JAVA8:-java}" java; do
     port="$(sed -n 's/.*https:\/\/127.0.0.1:\([0-9]*\).*/\1/p' server.log)"
     [[ -n "$port" ]] || { cat server.log; exit 1; }
     url="https://127.0.0.1:$port/"
-    version="$(curl --http2 --cacert cert.pem -fsS --max-time 10 -o page -w '%{http_version}' "$url")"
-    [[ "$version" == 2 ]]
+    version="$(curl --http1.1 --cacert cert.pem -fsS --max-time 10 -o page -w '%{http_version}' "$url")"
+    [[ "$version" == 1.1 ]]
     grep -q 'MaiMap' page
     kill "$pid"; wait "$pid" || true
     pid=
-    echo "HTTP/2 passed on $jvm"
+    echo "HTTPS HTTP/1.1 passed on $jvm"
 done

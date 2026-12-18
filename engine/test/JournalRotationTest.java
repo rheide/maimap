@@ -33,7 +33,7 @@ public final class JournalRotationTest {
         check(!next.equals(old));
         Files.write(log,bytes("\t14\n"),StandardOpenOption.APPEND);
         check(text(Files.readAllBytes(log)).equals(next+"\n"+unread+"\t14\n"));
-        // Restart with a stale SQLite offset, even after the file has regrown.
+        // Restart with a stale journal offset, even after the file has regrown.
         check(JournalRotation.resume(old,next,offset,offset+5)==0);
         check(JournalRotation.resume(null,next,offset,offset+5)==0);
         check(JournalRotation.resume(next,next,offset,offset+5)==offset);

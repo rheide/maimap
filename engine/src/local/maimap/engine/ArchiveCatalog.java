@@ -4,7 +4,6 @@ import com.google.gson.*;
 import java.io.*;
 import java.nio.*;
 import java.nio.file.*;
-import java.sql.*;
 import java.util.*;
 import java.util.zip.*;
 import static local.maimap.engine.IO.*;
@@ -23,13 +22,13 @@ final class ArchiveCatalog {
     final List<Integer> metadata=new ArrayList<>();
     final List<String> names=new ArrayList<>(),kinds=new ArrayList<>();
     final Map<Integer,JsonObject> surfaces=new HashMap<>();
-    final Connection db;
+    final MvDatabase db;
     final GridMaterials grid;
     int rows,images;
-    ArchiveCatalog(Path site,JsonObject catalog,WorldSource world,Models m,Connection db)throws Exception{
+    ArchiveCatalog(Path site,JsonObject catalog,WorldSource world,Models m,MvDatabase db)throws Exception{
         this(site,catalog,world,m,db,null);
     }
-    ArchiveCatalog(Path site,JsonObject catalog,WorldSource world,Models m,Connection db,GridMaterials grid)throws Exception{
+    ArchiveCatalog(Path site,JsonObject catalog,WorldSource world,Models m,MvDatabase db,GridMaterials grid)throws Exception{
         this.grid=grid;this.site=site;this.world=world;this.catalog=catalog;this.db=db;models=m;
         Set<String> conflicts=new HashSet<>();
         Map<String,JsonArray> sprites=new HashMap<>(),fixed=new HashMap<>();
@@ -92,9 +91,10 @@ final class ArchiveCatalog {
         known.putAll(billboards);
         rows=names.size();
         images=catalog.get("imageCount").getAsInt();
-        try(Statement s=db.createStatement();ResultSet rs=s.executeQuery("SELECT images FROM catalog WHERE id=1")){
-            if(!rs.next())throw new IOException("Missing catalog");
-            for(JsonElement e:JsonParser.parseString(rs.getString(1)).getAsJsonArray()){
+        {
+            byte[] row=db.get("catalog","1");
+            if(row==null)throw new IOException("Missing catalog");
+            for(JsonElement e:JsonParser.parseString(text(MvFormat.unpack(row,2)[1])).getAsJsonArray()){
                 JsonArray ref=e.getAsJsonArray();
                 m.names.add(ref.get(0).getAsString());
                 m.spriteIds.put(ref.get(1).getAsString(),m.images.size());m.images.add(null);
@@ -200,10 +200,8 @@ final class ArchiveCatalog {
             pages.add(name);
             project(name,page,colors,0);
         }
-        JsonArray refs;
-        try(Statement s=db.createStatement();ResultSet rs=s.executeQuery("SELECT images FROM catalog WHERE id=1")){
-            rs.next();refs=JsonParser.parseString(rs.getString(1)).getAsJsonArray();
-        }
+        byte[][] fields=MvFormat.unpack(db.get("catalog","1"),2);
+        JsonArray refs=JsonParser.parseString(text(fields[1])).getAsJsonArray();
         if(!catalog.has("pngPages"))catalog.add("pngPages",new JsonArray());
         for(int i=images;i<models.images.size();){
             int page=i/64,end=Math.min(models.images.size(),(page+1)*64);
@@ -214,14 +212,11 @@ final class ArchiveCatalog {
                 if(png==null){
                     String digest=refs.get(j).getAsJsonArray().get(1).getAsString();
                     if(!digest.matches("[a-f0-9]{64}"))throw new IOException("Invalid sprite digest");
-                    try(Statement s=db.createStatement();ResultSet rs=s.executeQuery("SELECT body FROM blobs WHERE hash=x'"+digest+"'")){
-                        if(!rs.next())throw new IOException("Missing sprite");png=rs.getBytes(1);
-                    }
+                    png=db.get("blobs",digest);
+                    if(png==null)throw new IOException("Missing sprite");
                 }else if(j>=images){
                     byte[] key=hash(png);
-                    try(PreparedStatement p=db.prepareStatement("INSERT OR IGNORE INTO blobs VALUES(?,?)")){
-                        p.setBytes(1,key);p.setBytes(2,png);p.executeUpdate();
-                    }
+                    if(db.get("blobs",hex(key))==null)db.put("blobs",hex(key),png);
                     refs.add(JSON.toJsonTree(new String[]{models.names.get(j),hex(key)}));
                 }
                 out.write(buffer(4).putInt(png.length).array());out.write(png);
@@ -231,9 +226,7 @@ final class ArchiveCatalog {
             if(!png.contains(new JsonPrimitive(page)))png.add(page);
             i=end;
         }
-        try(PreparedStatement p=db.prepareStatement("UPDATE catalog SET images=? WHERE id=1")){
-            p.setString(1,JSON.toJson(refs));p.executeUpdate();
-        }
+        db.put("catalog","1",MvFormat.pack(fields[0],bytes(JSON.toJson(refs))));
         // Repeated recapture can append thousands of lit meshes per publication.
         // The full JSON now lives in immutable model pages.
         // Keep only what subsequent patches and overview rebuilds consult.

@@ -6,32 +6,32 @@ Planned integrations are documented separately in the [JourneyMap proposal](docs
 
 ## Using the installed JAR
 
-Download the [Forge 1.12.2 JAR](releases/maimap-1.1.5-forge-1.12.2.jar) or [NeoForge 1.21.1 JAR](releases/maimap-1.1.5-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
+Download the [Forge 1.12.2 JAR](releases/maimap-1.2.0-forge-1.12.2.jar) or [NeoForge 1.21.1 JAR](releases/maimap-1.2.0-neoforge-1.21.1.jar) and put it in the server’s `mods` folder. Start Minecraft normally. MaiMap writes `config/maimap.properties` on first start and serves the map at `http://127.0.0.1:8139/` by default. See the [installation guide](README.md#quick-start-with-forge-or-neoforge) for textures, client captures and network settings.
 
-Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap-1.1.5-forge-1.12.2.jar` with `mods/maimap-1.1.5-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
+Run the commands below from the server directory using the same Java installation as Minecraft. For NeoForge, replace `mods/maimap-1.2.0-forge-1.12.2.jar` with `mods/maimap-1.2.0-neoforge-1.21.1.jar`. All commands here use the installed JAR. You can skip the source and build sections.
 
 | Task | Command |
 |---|---|
-| List entry points | `java -jar mods/maimap-1.1.5-forge-1.12.2.jar --help` |
-| Save a PNG | `java -jar mods/maimap-1.1.5-forge-1.12.2.jar --screenshot --site maimap/overworld -o surface.png` |
-| Export a 1,000 × 1,000 static map | `java -jar mods/maimap-1.1.5-forge-1.12.2.jar --export maimap/overworld my-map 100 -100 1000` |
-| Check a Forge pregen job | `java -jar mods/maimap-1.1.5-forge-1.12.2.jar pregen --center 100 -100 --radius 500 --dry-run` |
-| Run a separate read-only host | `java -jar mods/maimap-1.1.5-forge-1.12.2.jar config/maimap-reader.properties` |
+| List entry points | `java -jar mods/maimap-1.2.0-forge-1.12.2.jar --help` |
+| Save a PNG | `java -jar mods/maimap-1.2.0-forge-1.12.2.jar --screenshot --site maimap/overworld -o surface.png` |
+| Export a 1,000 × 1,000 static map | `java -jar mods/maimap-1.2.0-forge-1.12.2.jar --export maimap/overworld my-map 100 -100 1000` |
+| Check a Forge pregen job | `java -jar mods/maimap-1.2.0-forge-1.12.2.jar pregen --center 100 -100 --radius 500 --dry-run` |
+| Run a separate read-only host | `java -jar mods/maimap-1.2.0-forge-1.12.2.jar config/maimap-reader.properties` |
 
-For the reader, **first** create the [read-only configuration](README.md#run-independently-or-share-one-map) with `readOnly=true`, a different port and the same `dataDir`. Only one writer can own the map. The screenshot and export commands read the published map directly and exit. They can run with Minecraft online or offline. For custom paths, replace `maimap/overworld` with the published directory beside its live SQLite database and keep its sibling SQLite database in place.
+For the reader, **first** create the [read-only configuration](README.md#run-independently-or-share-one-map) with `readOnly=true`, a different port and the same `dataDir`. Only one writer can own the map. The screenshot and export commands read the published map directly and exit. They can run with Minecraft online or offline. For custom paths, replace `maimap/overworld` with the published directory beside its live MVStore files.
 
 ## Screenshots
 
 No display, browser, source checkout or additional software is required. The camera center uses X, Y and Z in blocks. Span is the vertical field of view in blocks. The file defaults to `surface.png` in the current directory and replaces an existing file of the same name.
 
 ```sh
-java -jar mods/maimap-1.1.5-forge-1.12.2.jar --screenshot --site maimap/overworld --center 100 149 -100 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
+java -jar mods/maimap-1.2.0-forge-1.12.2.jar --screenshot --site maimap/overworld --center 100 149 -100 --pixels 1280 720 --span 340 --sun-az 225 --sun-alt 49 -o surface.png
 ```
 
 To reuse a view, copy the map URL after positioning the camera. Quote it so your shell preserves the ampersands. The command reads coordinates from the URL locally. Choose the correct dimension with `--site`.
 
 ```sh
-java -jar mods/maimap-1.1.5-forge-1.12.2.jar --screenshot --site maimap/overworld --view "http://127.0.0.1:8139/?x=100&y=149&z=-100&az=45&pitch=30&span=340" -o town.png
+java -jar mods/maimap-1.2.0-forge-1.12.2.jar --screenshot --site maimap/overworld --view "http://127.0.0.1:8139/?x=100&y=149&z=-100&az=45&pitch=30&span=340" -o town.png
 ```
 
 | Option | Effect |
@@ -72,11 +72,11 @@ The optional Forge 1.12.2 client export runs at the main menu with `-Dmaimap.exp
 
 Each server has one optional registry input, `maimap-models.zip`. MaiMap opens that ZIP once per model loader and reads individual states as needed. The `--export-models` command creates offline copies only. MaiMap never scans for additional ZIPs in export directories.
 
-Each dimension has its own live `<site>.sqlite`, `<site>/snapshots/timeline.sqlite` and disposable `<site>-cache.sqlite`. The live database holds terrain, model pages, sprite data, save identity, placemarks, structure records and the publication header. The web host assembles the page from one read transaction. Only portable exports need an HTML file. Back up live and history databases together while stopped, including any WAL files.
+Each dimension has its own live `<site>.mv`, `<site>/snapshots/timeline.mv` and disposable `<site>-cache.mv`. The live store holds terrain, models, sprites, identity, placemarks, structures and publication metadata. Every base file can have a matching `.head` and multiple `.run.*` files. Back up the entire directory with the writer stopped. Copying the base alone loses updates.
 
-On the first writer start after upgrading, allow extra memory for reading the previous index. Upgrade the writer before starting a read-only mirror. MaiMap imports earlier JSON snapshots, folds the current revision into the database and moves superseded sidecars into `<site>.pre-1.1.5`. Earlier standalone HTML snapshots remain in that directory for manual use. Keep a full backup for rollback.
+[Convert a SQLite map offline](tools/mvstore/README.md#upgrade-a-sqlite-map) into a separate directory and point both the writer and any mirrors at the new location. The writer refuses an unconverted SQLite map.
 
-When reopening an imported map for live updates, MaiMap derives lookup tables and simplified grid materials from the published model pages in the map database. The disposable `<site>-cache.sqlite` database caches up to 32 MiB of these results. Each record uses the content hash of its source page and a checksum. Changed, missing or damaged records rebuild during startup. You can omit this file from backups and delete it while MaiMap is stopped. It cannot replace the registry ZIP, world captures or map database.
+When reopening an imported map for live updates, MaiMap derives lookup tables and simplified grid materials from the published model pages in the map database. The disposable `<site>-cache.mv` database caches up to 32 MiB of these results. Each record uses the content hash of its source page and a checksum. Changed, missing or damaged records rebuild during startup. The cache is disposable. Remove its entire file set only while stopped.
 
 The writer reads the ZIP from the configured server root. For modded blocks, a matching observation at the position takes priority, then the registry model, then resource files. A default state can lack joins, biome colors, placement variants, animation or tile data. Forge registry coverage measures availability of geometry. It cannot verify in-world appearance. Changing the export triggers a rebuild of current Java-format tiles on startup. Older imported maps only replace unresolved modded materials, preserving existing captures and stored terrain. This first upgrade can take several minutes and use additional disk space. It cannot reveal surfaces omitted by the original scan.
 
@@ -90,7 +90,7 @@ For an unresolved archive material the viewer can reuse a single centered, camer
 
 ### Surface format 1
 
-The SQLite application ID and tables for blobs, scenes, LODs and catalog follow the earlier layout. A `map_state` row records bounds, a save path fingerprint and the committed journal offset. The single writer replaces changed tiles and assigns stable catalog indices. The browser requests content-addressed gzip resources. The published table maps their public names to compressed data in blobs. Only registered names are served. Reads use independent SQLite connections in WAL mode, and responses release their cursors before network writes. The revisions table keeps the latest four cumulative patches so clients can skip intermediate changes. Its manifest includes vertical bounds and tile palettes. For older 1.12.2 sites with a paged catalog and MC01 archive, `ArchiveUpdates` uses the existing tile origins and preserves captured material numbers. It imports the previous journal position where available, then stores the cursor in `map_journal` in the same transaction as the terrain and revision. It patches existing tiles within published coverage, including wide pages. It does not recapture dynamic client models. The archive mode retains older objects for snapshot compatibility. Reserve `readOnly=true` for an explicit second reader.
+The live store uses typed key-value maps for blobs, scenes, LODs and catalog data. A `map_state` row records bounds, a save path fingerprint and the committed journal offset. The single writer replaces changed tiles and assigns stable catalog indices. The browser requests content-addressed gzip resources. The published table maps their public names to compressed data in blobs. Only registered names are served. Reads use pinned immutable generations, and responses release their cursors before network writes. The revisions table keeps the latest four cumulative patches so clients can skip intermediate changes. Its manifest includes vertical bounds and tile palettes. For older 1.12.2 sites with a paged catalog and MC01 archive, `ArchiveUpdates` uses the existing tile origins and preserves captured material numbers. It imports the previous journal position where available, then stores the cursor in `map_journal` in the same transaction as the terrain and revision. It patches existing tiles within published coverage, including wide pages. It does not recapture dynamic client models. The archive mode retains older objects for snapshot compatibility. Reserve `readOnly=true` for an explicit second reader.
 
 * Detail marker `J` uses 15 byte planes in little-endian field order. Each row contains local X (u8), absolute Y (i32), local Z, side, width and depth or height (u8 each), local material (u32) and auxiliary data (u16).
 * Grid marker `G` is followed by tile size and stride (u8 each), then row-major cells containing Y (i32), local material plus one (u32, zero for absent) and auxiliary data (u16). Current strides are 2, 4, 8 and 16.
@@ -100,7 +100,7 @@ The SQLite application ID and tables for blobs, scenes, LODs and catalog follow 
 
 The engine discovers Forge `DIM*/region` folders and NeoForge `dimensions/<namespace>/<path>/region` folders alongside the save's `DIM1` End. It excludes `DIM-1` and `minecraft:the_nether`. The root supplies the data version and registries. Each dimension supplies its own region files and biome palettes. Discovery runs every 15 seconds when idle. One coordinator rotates through maps and submits one tile at a time to the existing worker pool. It compares region file times and fingerprints Anvil slot locations and timestamps per 128-block tile, including the chunk border used for neighbor joins. A completed cell is recorded even when its saved chunks contain only air. With `liveUpdates=false`, existing dimensions get an initial pass only.
 
-The primary writer lock covers the sibling `overworld-dimensions` tree. Each surface has its own SQLite file, catalog, history and publication. The HTTP and HTTPS listeners dispatch `/d/<key>/` only to registered maps. A read-only mirror discovers published maps from `dimension.txt` without a Minecraft save. Secondary maps use browser-side meshing and the shared model export. Position-specific Overworld samples cannot be reused across dimensions. Forge numeric clocks are read per dimension. Without a clock, the viewer uses manual lighting.
+The primary writer lock covers the sibling `overworld-dimensions` tree. Each surface has its own MVStore file set, catalog, history and publication. The HTTP and HTTPS listeners dispatch `/d/<key>/` only to registered maps. A read-only mirror discovers published maps from `dimension.txt` without a Minecraft save. Secondary maps use browser-side meshing and the shared model export. Position-specific Overworld samples cannot be reused across dimensions. Forge numeric clocks are read per dimension. Without a clock, the viewer uses manual lighting.
 
 ## Live publication
 
@@ -132,15 +132,15 @@ For a replacement world use fresh `dataDir` and `bridgeDir` paths. A changed sav
 
 ## Timeline storage and recovery
 
-The writer reconciles the published index with `snapshots/timeline.sqlite` on the first eligible interval after startup. It tracks subsequent changed tile keys in memory, including removals and refreshed overview pages. Individual tile records reference immutable assets. Each row is valid from its first timestamp up to, and excluding, its replacement. One SQLite transaction commits the versions and date together. If no descriptor changed, the timeline gains no entry. Expiration deletes closed versions only when no retained date needs them. Earlier gzip snapshots remain readable.
+The writer reconciles the published index with `snapshots/timeline.mv` on the first eligible interval after startup. It tracks subsequent changed tile keys in memory, including removals and refreshed overview pages. Individual tile records reference immutable assets. Each row is valid from its first timestamp up to, and excluding, its replacement. One MVStore publication commits the versions and date together. If no descriptor changed, the timeline gains no entry. Expiration deletes closed versions only when no retained date needs them.
 
-The first writer start upgrades an earlier SQLite timeline in a transaction. Version 1 stores compact binary descriptors using a fixed DEFLATE dictionary, indexed 512-block regions and separate bounds. The database is vacuumed after conversion, so allow temporary space for another copy of the index. An older binary cannot read the upgraded timeline.
+The history store uses compact binary descriptors with a fixed DEFLATE dictionary, indexed 512-block regions and separate bounds. Retain the corresponding live store for model pages and other content-addressed assets.
 
 The full timeline endpoint streams the selected versions as compressed JSON in a read transaction. The viewer requests `?packed=1` to get bounds, overview levels and catalog references. Detailed rows come from `/history-region/<timestamp>/<region>` as they become visible. Old gzip snapshots are projected into the same layout on demand. Only the last legacy projection is cached.
 
 For S and J detail geometry, compare groups of records by their origin in a tile-local 16 × 16 grid. Keep the new group order and changed groups as a compressed patch when it saves space. Retain a full base and verify the decoded geometry before accepting a patch. Single-file and batch HTTP reads can reconstruct retired detail assets directly from that base. No playback depends on replaying a chain of patches. Other formats and small or expensive changes retain whole files.
 
-A background scan checks SQLite history and legacy manifests. The writer checks the latest publication, including wide pages, before retiring published names and their unreferenced blobs. An unused asset must survive two scans at least 24 hours apart. A pass removes up to 2,048 files and checks archive scene, LOD and sprite references before releasing terrain blobs. SQLite can reuse released pages without decreasing its file size. Snapshot retention and file reclamation are separate operations.
+A background scan checks the timeline. The writer checks the latest publication, including wide pages, before retiring published names and their unreferenced blobs. An unused asset must survive two scans at least 24 hours apart. A pass removes up to 2,048 files and checks archive scene, LOD and sprite references before releasing terrain blobs. Background compaction combines updates. Deletions hide data in the immutable base without shrinking it. Snapshot retention and file reclamation are separate operations.
 
 The writer no longer reparses the complete HTML and builds another complete JSON string for each snapshot. Hosted recovery uses the existing supervisor thread. It waits for the child process to exit, reports the exit status and retries with bounded delays. It does not monitor stalled requests or restart Minecraft.
 
@@ -150,7 +150,7 @@ Forge tile entity capture temporarily requests the non-VBO path during the synch
 
 Automatic two- and four-block grids retain clipped structure pages. When a repair refers to a whole detail tile, the worker extracts floors and undersides from hinted columns and cuts openings in grid walls. It also samples the same faces along walls at least 12 blocks high, restoring material strips within the stitched faces without filling openings. Sampling is limited to 65,536 wall cells per tile. The hosted writer projects texture and color data into a bounded 16 MiB in-memory cache served through `batch/grid1`. Missing projections and model placements use the full catalog.
 
-The live viewer uses `batch/parts1` to request 16-record groups from 512-record model pages. Workers share compressed groups by page hash and group number. Up to 16 groups travel together. The server stores each compressed group in its own SQLite row and rebases each group’s lighting offsets while keeping global geometry references intact. On a miss the viewer requests the corresponding whole page through `batch/mesh1`. The host prepares groups on demand within the same cache budget. A derived page uses little-endian offsets for individual material records, a Float64 dictionary and Uint16 geometry indices. A low-priority encoder builds missing gzip pages as requests arrive. Requests can use the original encoding while the cache warms up. Read-only servers reuse existing pages. The cache is disposable and has a default disk budget of 128 MiB. The authoritative model pages, snapshot references and static exports keep their existing formats.
+The live viewer uses `batch/parts1` to request 16-record groups from 512-record model pages. Workers share compressed groups by page hash and group number. Up to 16 groups travel together. The server stores each compressed group in its own MVStore entry and rebases each group’s lighting offsets while keeping global geometry references intact. On a miss the viewer requests the corresponding whole page through `batch/mesh1`. The host prepares groups on demand within the same cache budget. A derived page uses little-endian offsets for individual material records, a Float64 dictionary and Uint16 geometry indices. A low-priority encoder builds missing gzip pages as requests arrive. Requests can use the original encoding while the cache warms up. Read-only servers reuse existing pages. The cache is disposable and has a default disk budget of 128 MiB. The authoritative model pages, snapshot references and static exports keep their existing formats.
 
 The mobile viewer decodes up to two model pages at once in one worker. It budgets 1.5 MiB for raw pages and another 1.5 MiB for decoded materials, apart from the current job. During movement the upload lanes share a 1 MiB mobile or 4 MiB desktop target per animation frame. An indivisible instance buffer can exceed this target.
 
@@ -158,9 +158,9 @@ The mobile viewer decodes up to two model pages at once in one worker. It budget
 
 The live HTML stores tile bounds in 512-block groups. Each group starts with its signed grid coordinates. Tile records contain publication ordinal, X, Z, width, depth, minimum and maximum Y, and version or zero. Ordinal and position use deltas from the preceding record, starting at zero. The viewer expands groups on demand, including for edits outside the current view. Prediction metadata stays in the archive.
 
-The map process shares routes and caches between the JDK HTTP listener and the optional HTTP/2 listener. TLS uses JDK ALPN with h2 only. The build resolves Netty modules from Maven Central, verifies forge/netty.sha256 and packages them inside the isolated engine. Set NETTY_CACHE to a populated directory for offline builds.
+The JDK serves HTTP/1.1 over plain HTTP or HTTPS. To enable HTTPS set `httpsEnabled=true`, `httpsPort=8140` (or any unused port), `httpsCert` to a PEM certificate chain with the leaf first, and `httpsKey` to the corresponding unencrypted PKCS#8 PEM key. Relative paths resolve from the server directory. Protect the key and keep it outside the map folder. Set `httpEnabled=false` for HTTPS only. A reverse proxy can terminate HTTP/2 and forward to a loopback HTTP listener. The viewer polls for revisions and streams batches over ordinary HTTP requests.
 
-Each batch identifies immutable members by hash. A little-endian table gives the cumulative end offsets of up to 16 gzip members, including the table itself. Responses are capped at 4 MiB, or 16 MiB for atlas batches containing original PNGs. The server flushes at member boundaries. The viewer can decompress completed members before the rest arrive and retry individual URLs on failure. HTTP/2 queues up to 32 writes or roughly 256 KiB per active sender before waiting for flow control.
+Each batch identifies immutable members by hash. A little-endian table gives the cumulative end offsets of up to 16 gzip members, including the table itself. Responses are capped at 4 MiB, or 16 MiB for atlas batches containing original PNGs. The server flushes at member boundaries. The viewer can decompress completed members before the rest arrive and retry individual URLs on failure.
 
 The same cache budget covers `batch/atlas1` pages keyed by source hash. Each signed little-endian length represents a PNG when positive or a 32×32 RGBA cell when −4096. The writer preserves PNGs with color profiles, grayscale or ambiguous alpha rounding for canvas decoding. Pages with a mix of encodings work during warmup. The browser retries original assets individually if a batch fails.
 
@@ -178,9 +178,9 @@ After GPU upload a worker encodes finished geometry as 32-bit words. Two bits pe
 
 The live viewer sends a GET for a settled selection after 650 ms. This carries a grid mode and up to 1,024 ordinals in the published map. The server resolves positions, neighbors, source assets, versions and output keys itself. No request accepts geometry, file paths, executable code or world data. The host holds up to 2,048 recent tasks in memory. Repeated interest and newer views take priority. The index tracks recently requested terrain for live edits. Changes are coalesced and rechecked for ten minutes after the last request. No task calls the Minecraft world or generator.
 
-With shared geometry enabled, the writable map host owns one low-priority Java worker, using its own JVM and a 320 MiB heap limit. MeshTerrain and MeshSpans extract the visible surfaces from published assets. MeshBuilder writes compact WebGL buffers in bounded segments. MeshCatalog retains up to 32 MiB of decoded asset bytes between jobs. The worker has a 60-second job and idle timeout. Errors leave ordinary browser meshing available. The cache is derived from public map data and can retain old meshes until eviction. The geometry and model budgets each default to 128 MiB of compressed payload. The geometry cache also limits entries to 4,096 and uses demand order for eviction. Models, including all groups of a page, expire together in insertion order. SQLite pages, reusable free space and journal files add overhead. Static exports and history are independent.
+With shared geometry enabled, the writable map host owns one low-priority Java worker, using its own JVM and a 320 MiB heap limit. MeshTerrain and MeshSpans extract the visible surfaces from published assets. MeshBuilder writes compact WebGL buffers in bounded segments. MeshCatalog retains up to 32 MiB of decoded asset bytes between jobs. The worker has a 60-second job and idle timeout. Errors leave ordinary browser meshing available. The cache is derived from public map data and can retain old meshes until eviction. Set the compressed payload budgets with `geometryCacheMiB` and `modelCacheMiB`. The geometry cache also limits entries to 4,096 and uses demand order for eviction. Models, including all groups of a page, expire together in insertion order. The budget covers active payloads. Immutable runs and superseded data add disk overhead. Static exports and history are independent.
 
-The host owns a separate `<site>-cache.sqlite` database in WAL mode. One writer drains up to 32 entries per commit from a queue bounded by 64 entries and 8 MiB. A full queue skips optional writes. Readers use independent connections and release statements before streaming responses. The geometry index is derived from committed entries and refreshed on demand. On startup, enabled caches import recognized files from `browser-models-v1` and `browser-geometry-v1` and remove them after commit. To clear the shared cache, stop the host and mirrors and delete only the cache database and its matching WAL and SHM files.
+The host owns a separate `<site>-cache.mv` store. One writer drains up to 32 entries per commit from a queue bounded by 64 entries and 8 MiB. A full queue skips optional writes. The geometry index and its payloads publish together. To clear this cache stop the writer and mirrors and remove only the matching `<site>-cache.mv` and `<site>-cache.mv.*` files.
 
 The desktop viewer checks its own cache first. On a miss it groups up to 12 matching shared keys in camera order. The read-only server routes stream a little-endian offset table followed by individual gzip members, with a maximum of 16 members and 16 MiB per request. Missing members invalidate that batch and the viewer rebuilds locally. After a new view settles, eligible desktop tabs revalidate the index at most once every 15 seconds. Unchanged indexes return HTTP 304. Refreshing the index does not evict displayed geometry.
 
@@ -223,29 +223,29 @@ java -jar forge/maimap.jar --help
 java -jar forge/maimap-neoforge-1.21.1.jar --help
 ```
 
-The local build outputs are `forge/maimap.jar` and `forge/maimap-neoforge-1.21.1.jar`. Each works on both Linux and Windows x86-64. Distribute only the file for your Minecraft version.
+The local build outputs are `forge/maimap.jar` and `forge/maimap-neoforge-1.21.1.jar`. The same JAR targets every operating system for each loader. Distribute only the file for your Minecraft version.
 
-For a release, use the following command with the same prepared dependencies and bridge. It requires Java 8 for compatibility tests, OpenSSL and curl with HTTP/2 support.
+For a release, use the following command with the same prepared dependencies and bridge. It requires Java 8 for compatibility tests, OpenSSL and curl with HTTPS support.
 
 ```sh
 JAVA8=/path/to/java8/bin/java bash forge/release.sh "$deps"
 ```
 
-Both packages use the JDK jar tool with conventional per-entry compression and fixed timestamps. The engine includes all classes from the selected Netty modules. The build remaps Forge game references and relocates Netty, Gson and SLF4J into `local.maimap.shaded` using ASM. The release script builds twice with the same inputs and JDK, compares bytes, validates the archives, checks both bundled SQLite platforms, exercises HTTP/2 and runs the engine tests before copying the pair to `releases/` as `maimap-<version>-<loader>-<minecraft>.jar`. Both loaders must declare the same MaiMap version. Keep dependency hashes pinned and rerun these checks after upgrades. The HTTP/2 test uses a temporary local certificate and an ephemeral loopback port.
+Both packages use ordinary JAR compression and fixed timestamps. The release script builds twice, compares bytes, validates the archives, checks the engine dependencies, exercises HTTPS using a temporary loopback certificate and runs engine tests before copying both files to `releases/`. Keep versions synchronized across both loaders.
 
 Substitute `forge` or `neoforge` for `both` in both scripts to build a single target. The NeoForge target does not require a 1.12.2 workspace. The Forge target skips the modern client download. Refresh the bridge with `forge/build.sh` after editing its sources.
 
-Both packages contain the same Java 8 engine JAR, viewer, Gson, SLF4J and the Linux and Windows x86-64 SQLite JDBC binaries. The outer JAR starts a separate JVM using the current Java installation. Allow native library loading from the JVM temporary directory. The 512 MiB default limits heap, not total process memory. One or two extraction workers share that heap. HTTP and SQLite stay outside the game JVM.
+Both packages contain the same Java 8 engine JAR, viewer, Gson and H2 MVStore. The outer JAR starts a separate JVM using the current Java installation. The 512 MiB default limits heap. One or two extraction workers share that heap. Map storage and web serving run outside the game JVM.
 
 ### Embedded engine
 
 The Forge 1.12.2 package includes `mcmod.info` with the original `surfaceatlas_bridge` ID. Its manifest declares `ContainedDeps: maimap-engine.jar`. Forge extracts the library from `META-INF/libraries/` using its versioned `Maven-Artifact` coordinate. NeoForge 1.21.1 uses `META-INF/jarjar/metadata.json` to select the same engine under `META-INF/jarjar/`. The engine declares the automatic module `local.maimap.engine`. See [Forge dependency extraction](https://docs.minecraftforge.net/en/1.12.x/gettingstarted/dependencymanagement/) and [NeoForge Jar-in-Jar](https://docs.neoforged.net/toolchain/docs/dependencies/jarinjar/).
 
-The game loaders can see the engine classes. The SQLite native interface requires the original `org.sqlite` names, which other mods may already supply. The engine therefore carries a private `META-INF/lib/maimap-sqlite.jar`. The launcher copies the engine and that driver into the same temporary directory for the child JVM. Its manifest class path loads the driver there. The same launch procedure works without a game loader. For developer tools run `bash forge/extract-engine.sh forge/maimap.jar /tmp/maimap-engine.jar` and keep both extracted files together.
+ASM relocates Gson and H2 MVStore under `local.maimap.shaded` at build time to isolate them from mod dependencies. The map engine bundles no native libraries, JDBC driver or Netty classes. Forge network packets use the buffer API supplied by the game.
 
 ### Local checks
 
-The [published asset benchmark](tools/storage/README.md) compares SQLite with MVStore on a read-only sample of a map.
+See [MVStore design, migration and measurements](tools/mvstore/README.md) and the earlier [published asset benchmark](tools/storage/README.md).
 
 Run the session test in an empty directory. It starts two waiting pages on the same port in sequence. It requires no Minecraft process.
 
@@ -262,7 +262,7 @@ To check the shared engine against the official 1.21.1 assets, run the following
 JAVA8=/path/to/java8/bin/java bash engine/test/check.sh "$deps/client"
 ```
 
-Set `MAIMAP_TEST_ARCHIVE` to the reference archive directory beside its live SQLite database for the location-specific regressions, including the cross-chunk dish and smaller antenna. The standard suite exercises synthetic links, empty supports, stale owners and portal rings without that private archive. Run `node engine/test/viewer-performance.cjs` to check the viewer mesher and layer filters separately.
+Set `MAIMAP_TEST_ARCHIVE` to the reference archive directory beside its live MVStore file set for the location-specific regressions, including the cross-chunk dish and smaller antenna. The standard suite exercises synthetic links, empty supports, stale owners and portal rings without that private archive. Run `node engine/test/viewer-performance.cjs` to check the viewer mesher and layer filters separately.
 
 ## Vanilla seed explorer
 

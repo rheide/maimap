@@ -114,7 +114,7 @@ public class DimensionsTest {
             a.step();b.step();
             get("/d/dim1/",404);
             check(other.equals(text(get("/d/"+key+"/live-revision.json",200))));
-            check(Files.isRegularFile(maps.base.resolve(key+".sqlite")));
+            check(Files.isRegularFile(maps.base.resolve(key+".mv")));
             root.options.setProperty("readOnly","true");
             try(Dimensions reader=new Dimensions(root)){
                 reader.refresh();check(reader.lookup(key)!=null&&reader.lookup("dim1")==null);

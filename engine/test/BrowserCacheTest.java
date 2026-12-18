@@ -31,17 +31,9 @@ public final class BrowserCacheTest {
             cache.start();check(cache.put(mesh,geometry,true));expect(cache,mesh,-1,geometry);
             check(!cache.put(mesh,geometry,true));
         }
-        // Simulate interruption after commit but before removing the source.
-        Path old=Files.createDirectory(site.resolve("browser-geometry-v1"));
-        Files.write(old.resolve(mesh+".gz"),geometry);
-        Files.write(old.resolve("index.gz"),bytes("obsolete"));
-        Path pages=Files.createDirectory(site.resolve("browser-models-v1"));
-        Files.write(pages.resolve(name),model);
-        Files.write(pages.resolve(parts),groups());
-        Path unrelated=Files.write(pages.resolve("notes"),bytes("keep"));
         try(BrowserCache cache=new BrowserCache(site,options);BrowserCache reader=new BrowserCache(site,mirror)){
-            reader.start();check(!reader.put(mesh,geometry,true));check(Files.exists(old));
-            cache.start();expect(reader,name,0,model);expect(cache,parts,1,bytes("xyz"));expect(reader,mesh,-1,geometry);
+            reader.start();check(!reader.put(mesh,geometry,true));
+            cache.start();check(cache.put(name,model,false));check(cache.put(parts,groups(),false));expect(reader,name,0,model);expect(cache,parts,1,bytes("xyz"));expect(reader,mesh,-1,geometry);
             check(reader.get(parts,1,2)==null&&reader.get(parts,2,20)==null);
             ExecutorService pool=Executors.newFixedThreadPool(4);
             try{
@@ -61,13 +53,12 @@ public final class BrowserCacheTest {
             }finally{pool.shutdownNow();}
             check(cache.put("sprites-"+key(10)+".bin.gz",model,false));
         }
-        check(!Files.exists(old)&&Files.exists(unrelated)&&!Files.exists(pages.resolve(parts))&&!Files.exists(pages.resolve(name)));
         try(BrowserCache reader=new BrowserCache(site,mirror)){
             expect(reader,key(9),-1,geometry);expect(reader,"sprites-"+key(10)+".bin.gz",0,model);
             check(reader.get(name,0,model.length)==null);
             check(text(unzip(reader.geometryIndex())).equals(JSON.toJson(Collections.singletonList(key(9)))));
         }
-        System.out.println("Cache migration, restart, parallel reads and independent eviction passed");
+        System.out.println("Cache publication, restart, parallel reads and independent eviction passed");
     }
     static byte[] groups(){
         java.nio.ByteBuffer b=buffer(MeshPage.HEADER+5);

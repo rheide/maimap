@@ -1,7 +1,6 @@
 package local.maimap.engine;
 import java.io.*;
 import java.nio.file.*;
-import java.sql.*;
 import java.util.*;
 import com.google.gson.*;
 import static local.maimap.engine.IO.*;
@@ -36,8 +35,9 @@ public class HistoryCleanupTest {
         String old=blob(dir,"models",gzip(bytes("old"))),wide=blob(dir,"lod-256",gzip(bytes("wide")));
         String stale="live-"+hex(hash(bytes("stale")))+".json.gz";
         atomic(dir.resolve(stale),gzip(bytes("{}")));
-        atomic(history.resolve("2026-10-10T00-00-00Z.json.gz"),gzip(bytes(JSON.toJson(obj("catalogFiles",obj("pages",new String[]{old},"sprites",new JsonArray()),"scenes",Collections.singletonList(obj("tiles",new JsonArray())))))));
-        MapMigration.history(dir);
+        Timeline earlier=new Timeline();
+        earlier.publish(obj("catalogFiles",obj("pages",new String[]{old},"sprites",new JsonArray()),"scenes",Collections.singletonList(obj("tiles",new JsonArray()))),Collections.emptyList());
+        check(earlier.capture(history,"2026-10-10T00-00-00Z"));
         byte[] raw=rows(10);
         String a=blob(dir,"lod-1",gzip(raw));
         raw[10003]++;
@@ -63,9 +63,9 @@ public class HistoryCleanupTest {
         check(!Files.exists(dir.resolve(b))&&!Files.exists(dir.resolve(stale)));
         check(Arrays.equals(unzip(HistoryDetail.restore(history,b)),bdata));
         check(LiveIndex.batch(dir,"batch/lod-1/"+a.substring(6,70)+"-"+b.substring(6,70))!=null);
-        try(Connection db=Timeline.open(history,false)){
+        try(MvFiles.View db=MvFiles.at(MvFiles.history(history)).read()){
             ByteArrayOutputStream out=new ByteArrayOutputStream();
-            Timeline.stream(db,second,out,true);
+            MvRead.stream(db,second,out,true);
             JsonObject packed=parse(text(out.toByteArray()));
             String key=packed.getAsJsonArray("regions").get(0).getAsString().split("/")[2];
             check(text(unzip(Timeline.region(history,second,key))).contains(b));
@@ -74,25 +74,22 @@ public class HistoryCleanupTest {
         Timeline.prune(history,Collections.singletonList(second));
         check(HistoryDetail.restore(history,b)==null);
         // Even an unused file can share a digest with a current archive resource.
-        try(Connection db=DriverManager.getConnection("jdbc:sqlite::memory:");Statement sql=db.createStatement()){
-            sql.execute("CREATE TABLE scenes(hash BLOB)");
-            sql.execute("CREATE TABLE lods(hash BLOB)");
-            sql.execute("CREATE TABLE catalog(images TEXT)");
-            sql.execute("CREATE TABLE blobs(hash BLOB PRIMARY KEY)");
-            Published.init(db);
-            db.setAutoCommit(false);
+        try(MvDatabase db=new MvDatabase(MvFiles.live(dir))){
             AssetCleanup test=new AssetCleanup(dir,Collections.emptyList());
             for(int i=0;i<4;i++){
                 String filename=blob(dir,"lod-2",gzip(bytes("retired"+i)));
                 String digest=filename.substring(6,70);
-                sql.execute("INSERT INTO blobs VALUES(x'"+digest+"')");
-                if(i==0)sql.execute("INSERT INTO scenes VALUES(x'"+digest+"')");
-                if(i==1)sql.execute("INSERT INTO lods VALUES(x'"+digest+"')");
-                if(i==2)sql.execute("INSERT INTO catalog VALUES(json_array(json_array('sprite','"+digest+"')))");
+                byte[] body=Files.readAllBytes(dir.resolve(filename)),key=hash(body);
+                Published.put(db,"lod-2",body);
+                if(i==0)db.put("scenes","1",MvFormat.pack(bytes("{}"),key));
+                if(i==1)db.put("lods","1:2",key);
+                if(i==2)db.put("catalog","1",MvFormat.pack(null,bytes(JSON.toJson(new String[][]{{"sprite",digest}}))));
                 test.unused.add(filename);test.previous.put(filename,now);
             }
             check(test.finish(data,System.currentTimeMillis()+AssetCleanup.DAY,db)==4);
-            try(ResultSet r=sql.executeQuery("SELECT count(*) FROM blobs")){check(r.next()&&r.getInt(1)==3);}
+            int[] count={0};
+            db.scan("blobs","",(k,v)->count[0]++);
+            check(count[0]==3);
         }
         System.out.println("History geometry, region, pruning and cleanup checks passed");
     }

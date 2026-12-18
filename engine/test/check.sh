@@ -10,7 +10,7 @@ engine=maimap-engine.jar
 jar xf "$root/forge/maimap-neoforge-1.21.1.jar" META-INF/jarjar/maimap-engine.jar
 bash "$root/forge/extract-engine.sh" "$root/forge/maimap.jar" "$engine"
 cmp META-INF/jarjar/maimap-engine.jar "$engine"
-bash "$root/forge/compile-engine-tools.sh" "$engine" . "$root"/engine/test/*.java
+bash "$root/forge/compile-engine-tools.sh" "$engine" . "$root"/engine/test/*.java "$root"/tools/mvstore/TerrainTest.java
 bash "$root/forge/compile-engine-tools.sh" "$engine" . "$root"/forge/src/local/maimap/{SaveJournal,CapturePage,CapturePolicy,CaptureInbox,CaptureWire}.java "$root"/forge/CaptureTest.java
 bash "$root/forge/compile-engine-tools.sh" "$engine" . "$root"/tools/replay/{RepairPlan,AreaPlan,AssemblyPlan,ProofTest,SupportProof,PublishReplay,VerifyReplay}.java
 for jvm in "${JAVA8:-java}" java; do
@@ -20,6 +20,7 @@ for jvm in "${JAVA8:-java}" java; do
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.HistoryTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.HistoryCleanupTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.PublishedTest
+    "$jvm" -Xmx128m -cp ".:$engine" local.maimap.engine.TerrainTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.LiveIndexTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.BrowserCacheTest
     "$jvm" -Xmx96m -cp ".:$engine" local.maimap.engine.JournalRotationTest

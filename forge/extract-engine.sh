@@ -9,4 +9,4 @@ cd "$work"
 jar xf "$input" META-INF/libraries/maimap-engine.jar
 cp META-INF/libraries/maimap-engine.jar "$out"
 jar xf META-INF/libraries/maimap-engine.jar META-INF/lib/maimap-sqlite.jar
-cp META-INF/lib/maimap-sqlite.jar "$(dirname "$out")/"
+if [[ -f META-INF/lib/maimap-sqlite.jar ]]; then cp META-INF/lib/maimap-sqlite.jar "$(dirname "$out")/"; fi

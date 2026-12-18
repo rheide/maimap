@@ -2,7 +2,6 @@ package local.maimap.engine;
 
 import java.io.*;
 import java.nio.file.*;
-import java.sql.*;
 import java.util.*;
 import com.google.gson.*;
 import com.google.gson.stream.JsonReader;
@@ -11,7 +10,7 @@ import static local.maimap.engine.IO.*;
 /** HTTP projection of an atomic publication. The archive, snapshots, exports
  * and screenshot tools keep their complete, self-contained manifest. */
 final class LiveIndex {
-    private final Path index;
+    private final Path mv;
     boolean trackGeometry,serveParts;
     private volatile Set<String> modelPages=Collections.emptySet();
     final GridMaterials grid=new GridMaterials();
@@ -22,27 +21,24 @@ final class LiveIndex {
     private final Map<String,byte[]> retired=new LinkedHashMap<>();
     private int retiredBytes;
 
-    LiveIndex(Path site){index=Published.database(site);}
+    LiveIndex(Path site){mv=MvFiles.live(site);}
 
     synchronized byte[] page()throws IOException{
-        if(!Files.isRegularFile(index,LinkOption.NOFOLLOW_LINKS))return null;
-        try(Connection db=Published.open(index)){
-            db.setAutoCommit(false);
-            if(!MapStore.initialized(db))return null;
-            byte[] publication=MapStore.get(db,"publication");
-            if(publication==null)return null;
-            String current=text(publication);
+        if(MvFiles.exists(mv))try(MvFiles.View v=MvFiles.at(mv).read()){
+            if(v.get("map_info","publication")==null)return null;
+            String current=text(v.get("map_info","publication"));
             if(current.equals(stamp))return html;
-            return project(db,current);
-        }catch(SQLException e){throw new IOException(e);}
+            return project(v.get("map_info","header"),visit->MvRead.tiles(v,visit),current);
+        }
+        return null;
     }
-    private byte[] project(Connection db,String current)throws IOException,SQLException{
-        JsonObject data=parse(text(unzip(MapStore.get(db,"header"))));
+    private byte[] project(byte[] header,MapStore.Tiles source,String current)throws IOException{
+        JsonObject data=parse(text(unzip(header)));
         JsonObject scene=data.getAsJsonArray("scenes").get(0).getAsJsonObject();
         Map<Long,Integer> ids=new LinkedHashMap<>();
         List<ByteArrayOutputStream> groups=new ArrayList<>();
         JsonArray bounds=new JsonArray();
-        MapStore.tiles(db,t->{
+        source.each(t->{
             if(bounds.size()==0)data.add("levels",JSON.toJsonTree(t.getAsJsonObject("files").keySet()));
             long id=ArchiveUpdates.key(num(t,"x")>>9,num(t,"z")>>9);
             int region=ids.computeIfAbsent(id,k->{groups.add(new ByteArrayOutputStream());return groups.size()-1;});

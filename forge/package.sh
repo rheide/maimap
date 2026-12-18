@@ -12,42 +12,28 @@ if [[ "$target" == both || "$target" == forge ]]; then
         exit 1
     fi
 fi
-case "$target" in forge|neoforge|both) ;; *) echo "Expected forge, neoforge or both" >&2; exit 2;; esac
+case "$target" in forge|neoforge|both|mvreader) ;; *) echo "Expected forge, neoforge, mvreader or both" >&2; exit 2;; esac
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
-netty="${NETTY_CACHE:-$deps/netty}"
-mkdir -p engine/META-INF neo/META-INF "$netty"
-netty="$(realpath "$netty")"
-while read -r hash jarname;do
-    if [[ ! -f "$netty/$jarname" ]];then
-        name="${jarname%-4.1.142.Final.jar}"
-        curl -fsSL --retry 2 "https://repo.maven.apache.org/maven2/io/netty/$name/4.1.142.Final/$jarname" -o "$work/$jarname"
-        echo "$hash  $work/$jarname" | sha256sum -c -
-        mv "$work/$jarname" "$netty/$jarname"
-    fi
-    echo "$hash  $netty/$jarname" | sha256sum -c -
-    (cd engine; jar xf "$netty/$jarname" io/netty META-INF/io.netty.versions.properties)
-done < "$root/forge/netty.sha256"
+mkdir -p engine/META-INF neo/META-INF
+libraries=(gson-2.10.1)
+sources=("$root"/engine/src/local/maimap/engine/*.java)
 cd engine
-for dep in gson-2.10.1 slf4j-api-1.7.36 slf4j-nop-1.7.36; do
+for dep in "${libraries[@]}"; do
     jar xf "$deps/$dep.jar" org com META-INF/maven
 done
-# Keep JNI names intact and the driver off both game classpaths.
-mkdir -p META-INF/lib ../jdbc
-cd ../jdbc
-jar xf "$deps/sqlite-jdbc-3.51.3.0.jar" org/sqlite META-INF/maven META-INF/services/java.sql.Driver
-mv org/sqlite/native ../native
-for os in Linux Windows; do
-    mkdir -p "org/sqlite/native/$os"
-    mv "../native/$os/x86_64" "org/sqlite/native/$os/"
-done
-jar --create --date=2000-01-01T00:00:00Z --file ../engine/META-INF/lib/maimap-sqlite.jar .
-cd ../engine
-javac --release 8 -proc:none -cp ".:$deps/gson-2.10.1.jar" -d . "$root"/engine/src/local/maimap/engine/*.java "$root"/engine/http2/*.java
+mv="$deps/h2-mvstore-2.2.224.jar"
+if [[ ! -f "$mv" ]]; then
+    mv="$work/mv.jar"
+    curl -fsSL https://repo.maven.apache.org/maven2/com/h2database/h2-mvstore/2.2.224/h2-mvstore-2.2.224.jar -o "$mv"
+fi
+echo "10c78293cb07bbeeb37b0cc2c919a7909e95c9e4eef0467f21bf961b2492214c  $mv" | sha256sum -c -
+jar xf "$mv" org/h2
+cp "$root/engine/MVSTORE-EPL.html" "$root/engine/APACHE-2.0.txt" META-INF/
+cp "$root/engine/NOTICE" META-INF/
+javac --release 8 -proc:none -cp ".:$deps/gson-2.10.1.jar" -d . "${sources[@]}"
 cp "$root"/viewer.{html,js} .
-cp "$root/engine/NOTICE" "$root/engine/NETTY-LICENSE.txt" META-INF/
-cp -R "$root/engine/netty" META-INF/
 cd ..
 # Use conventional per-entry JDK compression and retain every dependency class.
 # Normalize timestamps including those from the earlier Forge remapping step.
@@ -61,11 +47,15 @@ version=$(sed -n 's/^version="\([^"]*\)"$/\1/p' "$root/neoforge/neoforge.mods.to
 asm="$deps/asm-9.7.jar:$deps/asm-commons-9.7.jar:$deps/asm-tree-9.7.jar"
 javac -proc:none -cp "$asm" -d tool "$root/forge/Relocate.java"
 java -cp "tool:$asm" Relocate engine shaded
+if [[ "$target" == mvreader ]]; then
+    cp "$root/LICENSE" shaded/META-INF/
+    package "$root/forge/maimap-mv-reader.jar" local.maimap.engine.MvReader -C shaded .
+    exit 0
+fi
 cat > engine.mf <<EOF
 Maven-Artifact: local.maimap:maimap-engine:$version
 Automatic-Module-Name: local.maimap.engine
 FMLModType: GAMELIBRARY
-Class-Path: maimap-sqlite.jar
 EOF
 package maimap-engine.jar local.maimap.engine.Engine --manifest engine.mf -C shaded .
 cp "$root/forge/maimap.properties" .

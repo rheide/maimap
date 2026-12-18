@@ -91,7 +91,7 @@ final class Dimensions implements AutoCloseable {
         if(info==null||jobs.containsKey(info.key))return;
         Path site=base.resolve(info.key);
         if(Files.isSymbolicLink(site)||Files.isSymbolicLink(site.resolve("snapshots"))||
-           Files.isSymbolicLink(base.resolve(info.key+".sqlite")))throw new IOException("Invalid dimension directory");
+           Files.isSymbolicLink(base.resolve(info.key+".mv")))throw new IOException("Invalid dimension directory");
         Properties p=new Properties();p.putAll(root.options);
         p.setProperty("dimensionFolder",info.path);
         p.setProperty("dimensionClock",info.id instanceof Integer?info.id.toString():"unavailable");
@@ -99,7 +99,6 @@ final class Dimensions implements AutoCloseable {
         p.setProperty("modelCacheMiB","0");
         Web web=new Web(site,root.bridge,p);
         Engine app=new Engine(root,web,info);
-        if(!reader&&app.history.enabled)Timeline.upgrade(web.history);
         jobs.put(info.key,new Job(info,app,root.save));
     }
     void refresh()throws IOException{
@@ -272,7 +271,6 @@ final class Dimensions implements AutoCloseable {
             List<Cell> list=cells(new ArrayList<>(now.keySet()),samples);
             if(list.isEmpty()&&!visible())return false;
             Files.createDirectories(app.site);
-            if(stamp==null)MapMigration.run(app.site);
             WorldSource world=WorldSource.open(app.save,rootSave);
             JsonObject settings=obj("world",hex(hash(bytes(app.save.toString()))));
             try(Models models=new Models(app.server,app.options.getProperty("clientJar",""),world.version);

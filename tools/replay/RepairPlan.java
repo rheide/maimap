@@ -4,7 +4,6 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.zip.GZIPInputStream;
-import java.sql.*;
 import com.google.gson.*;
 import com.google.gson.stream.JsonReader;
 import static local.maimap.engine.IO.*;
@@ -60,8 +59,8 @@ public final class RepairPlan {
         }
         return seen;
     }
-    void catalog(Connection db,Path site)throws Exception{
-        JsonObject files=parse(text(unzip(MapStore.get(db,"header")))).getAsJsonObject("catalogFiles");
+    void catalog(MvDatabase db,Path site)throws Exception{
+        JsonObject files=parse(text(unzip(db.get("map_info","header")))).getAsJsonObject("catalogFiles");
         for(JsonElement e:files.getAsJsonArray("pages")){
             byte[] page=unzip(Published.read(db,site,e.getAsString()));
             int size=java.nio.ByteBuffer.wrap(page).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt();
@@ -159,18 +158,13 @@ public final class RepairPlan {
             }
         }
     }
-    void tile(JsonObject tile,PreparedStatement blob,byte[] hash)throws Exception{
+    void tile(JsonObject tile,MvDatabase blob,byte[] hash)throws Exception{
         int[] palette=JSON.fromJson(tile.get("palette"),int[].class);
         boolean use=false;
         for(int id:palette)if(suspect.get(id)){use=true;break;}
         if(!use)return;
         int x=num(tile,"x"),z=num(tile,"z");
-        blob.setBytes(1,hash);
-        byte[] bytes;
-        try(ResultSet r=blob.executeQuery()){
-            if(!r.next())throw new IOException("Missing detail payload");
-            bytes=unzip(r.getBytes(1));
-        }
+        byte[] bytes=unzip(blob.get("blobs",hex(hash)));
         for(int[] row:Detail.read(bytes)){
             int id=palette[row[6]];
             if(!suspect.get(id))continue;
@@ -179,7 +173,7 @@ public final class RepairPlan {
                 block(x+row[0]+(f<2?0:i),row[1]+(f==2||f==3?0:j),z+row[2]+(f<2?i:f<4?j:0),names.get(id));
         }
     }
-    void scan(Connection db,Path site)throws Exception{
+    void scan(MvDatabase db,Path site)throws Exception{
         catalog(db,site);
 
         if(multipartMods!=null){
@@ -189,19 +183,10 @@ public final class RepairPlan {
             for(int id=suspect.nextSetBit(0);id>=0;id=suspect.nextSetBit(id+1))
                 if(!selected.contains(names.get(id)))suspect.clear(id);
         }
-        // Short read transactions allow the live writer to publish between pages.
-        try(PreparedStatement page=db.prepareStatement("SELECT id,meta,hash FROM scenes WHERE id>? ORDER BY id LIMIT 128");
-            PreparedStatement blob=db.prepareStatement("SELECT body FROM blobs WHERE hash=?")){
-            long last=Long.MIN_VALUE;
-            while(true){
-                long start=last;
-                page.setLong(1,last);
-                try(ResultSet r=page.executeQuery()){
-                    while(r.next()){last=r.getLong(1);tile(parse(r.getString(2)),blob,r.getBytes(3));}
-                }
-                if(start==last)break;
-                if(last%2048==0)System.err.println("Scene "+last+", candidate chunks "+queue.size());
-            }
+        MvFiles.Rows rows=db.view().rows("scenes");
+        while(rows.next()){
+            byte[][] fields=MvFormat.unpack(rows.value,2);
+            tile(parse(text(fields[0])),db,fields[1]);
         }
     }
     public static void main(String[] args)throws Exception{
@@ -209,8 +194,7 @@ public final class RepairPlan {
         Path db=Paths.get(args[0]).toRealPath(),save=Paths.get(args[1]).toRealPath();
         RepairPlan audit=new RepairPlan((WorldSource.Legacy)WorldSource.open(save));
         if(args.length==4)audit.multipartMods=Paths.get(args[3]).toRealPath();
-        Class.forName("org.sqlite.JDBC");
-        try(Connection c=DriverManager.getConnection("jdbc:sqlite:"+db.toUri()+"?mode=ro&busy_timeout=30000")){audit.scan(c,Paths.get(db.toString().replaceFirst("[.]sqlite$","")));}
+        try(MvDatabase c=new MvDatabase(db)){audit.scan(c,Paths.get(db.toString().replaceFirst("[.]mv$","")));}
         if(audit.multipartMods!=null)audit.includeHidden();
         try(BufferedWriter out=Files.newBufferedWriter(Paths.get(args[2]),StandardOpenOption.CREATE_NEW)){
             for(Map.Entry<Long,StringBuilder> e:audit.queue.entrySet()){

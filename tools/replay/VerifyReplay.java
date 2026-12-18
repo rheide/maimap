@@ -2,7 +2,6 @@ package local.maimap.engine;
 
 import java.io.*;
 import java.nio.file.*;
-import java.sql.*;
 import java.util.*;
 import com.google.gson.*;
 import static local.maimap.engine.IO.*;
@@ -21,9 +20,9 @@ public final class VerifyReplay {
     final Map<String,Long> substitutedFaces=new TreeMap<>();
     final Set<String> multipart=new HashSet<>();
     long verified,scenes;
-    void catalog(Connection db,Models models,Path site,WorldSource.Legacy world)throws Exception{
+    void catalog(MvDatabase db,Models models,Path site,WorldSource.Legacy world)throws Exception{
         // Compare the exact JSON and texture indices delivered to the browser.
-        JsonObject manifest=parse(text(unzip(MapStore.get(db,"header"))));
+        JsonObject manifest=parse(text(unzip(db.get("map_info","header"))));
         ArchiveCatalog published=new ArchiveCatalog(site,manifest.getAsJsonObject("catalogFiles"),world,models,db);
         names.addAll(published.names);
         JsonObject aliases=published.catalog.getAsJsonObject("billboards");
@@ -52,7 +51,7 @@ public final class VerifyReplay {
         }
         System.err.println("Checking samples in "+captures.size()+" saved chunks");
     }
-    void tile(JsonObject t,PreparedStatement blob,byte[] digest)throws Exception{
+    void tile(JsonObject t,MvDatabase blob,byte[] digest)throws Exception{
         int x=num(t,"x"),z=num(t,"z");
         boolean found=false;
         for(int a=x>>4;a<=(x+num(t,"width")-1)>>4&&!found;a++)
@@ -62,12 +61,7 @@ public final class VerifyReplay {
         boolean hasSamples=found;
         if(!found)for(int id:palette)if(unresolved.containsKey(id)||substitutes.containsKey(id)){found=true;break;}
         if(!found)return;
-        blob.setBytes(1,digest);
-        byte[] bytes;
-        try(ResultSet r=blob.executeQuery()){
-            if(!r.next())throw new IOException("Missing detail payload");
-            bytes=unzip(r.getBytes(1));
-        }
+        byte[] bytes=unzip(blob.get("blobs",hex(digest)));
         for(int[] row:Detail.read(bytes)){
             int f=row[3],id=palette[row[6]];
             if(substitutes.containsKey(id))substitutedFaces.merge(substitutes.get(id),(long)row[4]*row[5],Long::sum);
@@ -95,34 +89,21 @@ public final class VerifyReplay {
         WorldSource.Legacy world=(WorldSource.Legacy)WorldSource.open(Paths.get(args[1]));
         Path bridge=Paths.get(args[2]).toRealPath();
         Models models=new Models(bridge,"",world.version);
-        Class.forName("org.sqlite.JDBC");
-        try(Connection db=DriverManager.getConnection("jdbc:sqlite:"+Paths.get(args[0]).toRealPath().toUri()+"?mode=ro&busy_timeout=180000")){
+        try(MvDatabase db=new MvDatabase(Paths.get(args[0]).toRealPath())){
             Path site=Paths.get(args[0]).toRealPath();
-            // Keep the manifest, compressed catalog and sprite count on one
-            // SQLite snapshot while a live importer is still publishing.
-            db.setAutoCommit(false);
-            check.catalog(db,models,site.resolveSibling(site.getFileName().toString().replaceFirst("[.]sqlite$","")),world);
+            check.catalog(db,models,site.resolveSibling(site.getFileName().toString().replaceFirst("[.]mv$","")),world);
             RepairPlan audit=new RepairPlan(world);
-            audit.catalog(db,site.resolveSibling(site.getFileName().toString().replaceFirst("[.]sqlite$","")));
-            db.commit();
-            db.setAutoCommit(true);
+            audit.catalog(db,site.resolveSibling(site.getFileName().toString().replaceFirst("[.]mv$","")));
             for(int id=audit.substitutes.nextSetBit(0);id>=0;id=audit.substitutes.nextSetBit(id+1))
                 check.substitutes.put(id,audit.names.get(id));
             Path mods=Paths.get(args[1]).toRealPath().resolveSibling("mods");
             if(!Files.isDirectory(mods))System.err.println("No adjacent mods directory. Multipart check skipped.");
             check.multipart.addAll(RepairPlan.multipart(mods,new HashSet<>(check.substitutes.values())));
             check.load(bridge,world,models);
-            try(PreparedStatement page=db.prepareStatement("SELECT id,meta,hash FROM scenes WHERE id>? ORDER BY id LIMIT 128");
-                PreparedStatement blob=db.prepareStatement("SELECT body FROM blobs WHERE hash=?")){
-                long last=Long.MIN_VALUE;
-                while(true){
-                    long start=last;
-                    page.setLong(1,last);
-                    try(ResultSet r=page.executeQuery()){
-                        while(r.next()){last=r.getLong(1);check.tile(parse(r.getString(2)),blob,r.getBytes(3));}
-                    }
-                    if(start==last)break;
-                }
+            MvFiles.Rows rows=db.view().rows("scenes");
+            while(rows.next()){
+                byte[][] fields=MvFormat.unpack(rows.value,2);
+                check.tile(parse(text(fields[0])),db,fields[1]);
             }
         }
         try(BufferedWriter out=Files.newBufferedWriter(Paths.get(args[3]),StandardOpenOption.CREATE_NEW)){

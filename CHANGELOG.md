@@ -1,5 +1,12 @@
 # MaiMap changelog
 
+## 1.2.0
+
+- Use pure Java MVStore for live maps, dimension data, snapshots and browser caches. [Convert existing SQLite maps offline](tools/mvstore/README.md#upgrade-a-sqlite-map).
+- Publish immutable updates with atomic file replacement so independent readers can follow the writer during compaction.
+- Serve HTTP and HTTPS using the JDK over HTTP/1.1. HTTP/2 now requires a reverse proxy.
+- Remove bundled Netty, SQLite JDBC, platform binaries and SLF4J from both mod packages.
+
 ## 1.1.5
 
 - Store live map metadata, placemarks and structures in each dimension’s SQLite database. Serve the viewer, screenshots and exports from committed tile references.

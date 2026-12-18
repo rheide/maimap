@@ -3,16 +3,15 @@ package local.maimap.engine;
 import java.nio.file.*;
 import java.time.Instant;
 import java.util.*;
-import java.sql.*;
 import java.io.*;
 import com.google.gson.JsonObject;
 import static local.maimap.engine.IO.*;
 
 public class HistoryTest {
     static void check(boolean value){if(!value)throw new AssertionError();}
-    static String render(Connection c,String stamp)throws Exception{
+    static String render(MvFiles c,String stamp)throws Exception{
         ByteArrayOutputStream out=new ByteArrayOutputStream();
-        Timeline.stream(c,stamp,out);
+        try(MvFiles.View v=c.read()){MvRead.stream(v,stamp,out,false);}
         return JSON.toJson(parse(text(out.toByteArray())));
     }
     public static void main(String[] args)throws Exception{
@@ -60,11 +59,11 @@ public class HistoryTest {
             h.capture(web,now.plusSeconds(2700));
             check(web.dates().size()==2);
             String second=web.dates().get(1);
-            try(Connection c=DriverManager.getConnection("jdbc:sqlite:"+web.history.resolve("timeline.sqlite"));
-                Statement st=c.createStatement()){
-                try(ResultSet result=st.executeQuery("SELECT count(*) FROM versions")){
-                    check(result.next()&&result.getInt(1)==5);
-                }
+            {
+                MvFiles c=MvFiles.at(MvFiles.history(web.history));
+                int[] count={0};
+                try(MvFiles.View v=c.read()){v.scan("versions","",(k,b)->count[0]++);}
+                check(count[0]==5);
                 check(render(c,first).contains("first")&&!render(c,first).contains("liveUpdates"));
                 check(render(c,second).contains("updated")&&render(c,second).contains("overview"));
                 Timeline.prune(web.history,Collections.singletonList(first));

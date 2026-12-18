@@ -30,7 +30,6 @@ final class Web implements AutoCloseable {
         return new LiveIndex.Batch(new Path[files.length],files,ends);
     }
     final Properties config;
-    Closeable secure;
     final LiveIndex liveIndex;
     final MeshCache meshCache;
     final GeometryCache geometry;
@@ -66,31 +65,33 @@ final class Web implements AutoCloseable {
         checkAddresses();
         browserCache.start();geometry.start();
         boolean plain=Boolean.parseBoolean(config.getProperty("httpEnabled","true"));
-        if(Boolean.parseBoolean(config.getProperty("httpsEnabled","false"))){
-            // Export-only tools compile the core without the optional transport.
-            try{
-                secure=(Closeable)Class.forName("local.maimap.engine.Http2Server").getConstructor(Web.class).newInstance(this);
-            }catch(ReflectiveOperationException|LinkageError failure){
-                Throwable cause=failure.getCause()==null?failure:failure.getCause();
-                if(!plain)throw new IOException("HTTPS unavailable",cause);
-                System.err.println("[MaiMap] HTTPS unavailable, check httpsCert, httpsKey and httpsPort");
-                cause.printStackTrace();
-            }
-        }
-        if(!plain)return;
-        // Set before the JDK HTTP server initializes. A delayed ACK on a
-        // small split header/body response can otherwise stall every tile batch.
         if(System.getProperty("sun.net.httpserver.nodelay")==null)
             System.setProperty("sun.net.httpserver.nodelay","true");
-        int port=Integer.parseInt(config.getProperty("port","8139"));
+        if(Boolean.parseBoolean(config.getProperty("httpsEnabled","false"))){
+            try{listen(Integer.parseInt(config.getProperty("httpsPort","8140")),Tls.context(config));}
+            catch(Exception failure){
+                if(!plain)throw new IOException("HTTPS unavailable",failure);
+                System.err.println("[MaiMap] HTTPS unavailable, check httpsCert, httpsKey and httpsPort: "+failure);
+            }
+        }
+        if(plain)listen(Integer.parseInt(config.getProperty("port","8139")),null);
+    }
+    private void listen(int port,javax.net.ssl.SSLContext tls)throws IOException{
         for(InetAddress address:addresses){
-            HttpServer server=HttpServer.create(new InetSocketAddress(address,port),64);
+            InetSocketAddress endpoint=new InetSocketAddress(address,port);
+            HttpServer server;
+            if(tls==null)server=HttpServer.create(endpoint,64);
+            else{
+                HttpsServer secure=HttpsServer.create(endpoint,64);
+                secure.setHttpsConfigurator(new HttpsConfigurator(tls));
+                server=secure;
+            }
             servers.add(server);
             server.createContext("/",this::handle);
             server.setExecutor(pool);server.start();
             String host=server.getAddress().getHostString();
             if(host.contains(":"))host="["+host+"]";
-            System.out.println("[MaiMap] Listening on http://"+host+":"+server.getAddress().getPort()+"/");
+            System.out.println("[MaiMap] Listening on "+(tls==null?"http":"https")+"://"+host+":"+server.getAddress().getPort()+"/");
         }
     }
     List<String> dates()throws IOException{
@@ -262,7 +263,6 @@ final class Web implements AutoCloseable {
         }finally{req.close();}
     }
     public void close(){
-        if(secure!=null)try{secure.close();}catch(IOException e){System.err.println("[MaiMap] HTTPS shutdown: "+e);}
         for(HttpServer s:servers)s.stop(0);
         pool.shutdownNow();geometry.close();meshCache.close();browserCache.close();Published.close(site);
     }

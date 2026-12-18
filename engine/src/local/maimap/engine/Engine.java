@@ -40,7 +40,7 @@ public final class Engine {
     long nextSweep;
     Future<AssetCleanup> sweep;
     JsonObject publication;
-    java.sql.Connection archive;
+    MvDatabase archive;
 
     Engine(String[] args)throws IOException{
         stop=new CountDownLatch(1);
@@ -53,8 +53,10 @@ public final class Engine {
         save=server.resolve(options.getProperty("world","world")).toFile().getCanonicalFile().toPath();
         bridge=server.resolve(options.getProperty("bridgeDir","maimap-bridge")).toFile().getCanonicalFile().toPath();
         Path base=Paths.get(options.getProperty("dataDir","maimap")).toFile().getCanonicalFile().toPath();
-        site=Files.isRegularFile(Published.database(base))||Files.isRegularFile(base.resolve("index.html"))?base:base.resolve("overworld");
-        if(Files.isSymbolicLink(site.resolve("snapshots"))||Files.isSymbolicLink(site.resolveSibling(site.getFileName()+".sqlite")))
+        site=MvFiles.exists(MvFiles.live(base))||Files.exists(base.resolveSibling(base.getFileName()+".sqlite"))||Files.isRegularFile(base.resolve("index.html"))?base:base.resolve("overworld");
+        if(!MvFiles.exists(MvFiles.live(site))&&Files.exists(site.resolveSibling(site.getFileName()+".sqlite")))
+            throw new IOException("SQLite map detected. Convert offline with tools/mvstore/import.sh into a new dataDir first.");
+        if(Files.isSymbolicLink(site.resolve("snapshots"))||Files.isSymbolicLink(site.resolveSibling(site.getFileName()+".mv")))
             throw new IOException("Invalid map directory");
         if(site.startsWith(save)||bridge.startsWith(save)||Files.isSymbolicLink(site))
             throw new IOException("Keep dataDir and bridgeDir outside the save");
@@ -90,7 +92,7 @@ public final class Engine {
     }
     void run()throws Exception{
         boolean reader=Boolean.parseBoolean(options.getProperty("readOnly","false"));
-        if(!reader&&!Files.exists(site.resolve("index.html"))&&!Files.exists(site.resolveSibling(site.getFileName()+".sqlite"))&&Files.isDirectory(site)){
+        if(!reader&&!Files.exists(site.resolve("index.html"))&&!Files.exists(site.resolveSibling(site.getFileName()+".mv"))&&Files.isDirectory(site)){
             try(DirectoryStream<Path> entries=Files.newDirectoryStream(site)){
                 if(entries.iterator().hasNext())throw new IOException("Expected an empty map directory");
             }
@@ -116,8 +118,6 @@ public final class Engine {
                 }
                 WorldSource source=WorldSource.open(save);
                 SaveIdentity.verify(site,save,source.seed,options.getProperty("adoptExistingMap",""));
-                MapMigration.run(site);
-                if(history.enabled)Timeline.upgrade(web.history);
                 web.start();
                 try{runWriter(source);}finally{
                     stop.countDown();
@@ -278,7 +278,7 @@ public final class Engine {
             catch(IOException e){store.settings.addProperty("cursor",start);throw e;}
         }
         else{
-            store.sql("UPDATE map_state SET settings=?",JSON.toJson(store.settings));
+            store.db.put("map_state","1",bytes(JSON.toJson(store.settings)));
             store.db.commit();
         }
     }
@@ -308,7 +308,7 @@ public final class Engine {
         JsonObject update=obj("complete",true,"tiles",tiles,"catalogFiles",files);
         if(overview!=null){
             update.add("wide",overview);
-            store.sql("UPDATE map_state SET settings=?",JSON.toJson(store.settings));
+            store.db.put("map_state","1",bytes(JSON.toJson(store.settings)));
         }
         byte[] patch=gzip(bytes(JSON.toJson(update)));
         String revision="live-"+hex(hash(patch))+".json.gz";
@@ -364,7 +364,7 @@ public final class Engine {
             nextSweep=now+(count==2048?3600000L:AssetCleanup.DAY);
         }catch(InterruptedException e){
             Thread.currentThread().interrupt();throw new InterruptedIOException();
-        }catch(ExecutionException|java.sql.SQLException e){throw new IOException("Asset cleanup failed",e);}
+        }catch(ExecutionException e){throw new IOException("Asset cleanup failed",e);}
         finally{sweep=null;}
     }
     static void retainCatalog(JsonObject data,Set<String> keep){

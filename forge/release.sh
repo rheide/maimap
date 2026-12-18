@@ -25,21 +25,18 @@ done
     engine=META-INF/libraries/maimap-engine.jar
     jar --validate --file "$engine"
     jar tf "$engine" >files
-    if grep -Eq '^(com/google/gson|org/slf4j|org/sqlite|io/netty)/.*[.]class$' files; then
+    if grep -Eq '^(org/h2|com/google/gson|org/slf4j|org/sqlite|io/netty)/.*[.]class$' files; then
         echo "Engine dependencies visible to the Forge classloader" >&2
         exit 1
     fi
     mkdir inner
-    (cd inner; jar xf "../$engine" META-INF/MANIFEST.MF META-INF/lib/maimap-sqlite.jar)
-    grep -Fq 'Class-Path: maimap-sqlite.jar' inner/META-INF/MANIFEST.MF
-    jar --validate --file inner/META-INF/lib/maimap-sqlite.jar
-    jar tf inner/META-INF/lib/maimap-sqlite.jar >>files
+    (cd inner; jar xf "../$engine" META-INF/MANIFEST.MF)
+    if grep -Eq "(io/netty/|org/sqlite/|org/slf4j/|maimap-sqlite.jar|[.](so|dll|dylib)$)" files; then exit 1; fi
+    grep -Fxq local/maimap/shaded/org/h2/mvstore/MVStore.class files
 )
-for notice in NOTICE NETTY-LICENSE.txt netty/NOTICE.txt netty/license/LICENSE.{webbit,slf4j,jbzip2,libdivsufsort,jfastlz,protobuf,hyper-hpack,nghttp2-hpack}.txt maven/org.xerial/sqlite-jdbc/LICENSE{,.zentus}; do
+for notice in NOTICE APACHE-2.0.txt MVSTORE-EPL.html; do
     grep -Fxq "META-INF/$notice" "$tmp/files"
 done
-grep -Fxq org/sqlite/native/Linux/x86_64/libsqlitejdbc.so "$tmp/files"
-grep -Fxq org/sqlite/native/Windows/x86_64/sqlitejdbc.dll "$tmp/files"
 # Name the public artifacts from the packaged metadata, not a separate version flag.
 (cd "$tmp"; jar xf maimap-neoforge-1.21.1.jar META-INF/neoforge.mods.toml META-INF/jarjar/metadata.json)
 version=$(sed -n 's/^version="\([^"]*\)"$/\1/p' "$tmp/META-INF/neoforge.mods.toml")

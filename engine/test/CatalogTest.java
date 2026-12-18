@@ -8,7 +8,7 @@ import static local.maimap.engine.IO.*;
 
 public final class CatalogTest {
     static void startupIndex()throws Exception{
-        Path dir=Files.createTempDirectory("maimap-index"),file=dir.resolveSibling(dir.getFileName()+"-cache.sqlite");
+        Path dir=Files.createTempDirectory(Paths.get("."),"maimap-index"),file=dir.resolveSibling(dir.getFileName()+"-cache.mv");
         try{
             String a="models-"+hex(hash(bytes("a")))+".bin.gz",b="models-"+hex(hash(bytes("b")))+".bin.gz";
             JsonArray keys=new JsonArray();keys.add(a);keys.add(b);

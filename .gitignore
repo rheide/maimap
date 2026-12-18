@@ -1,4 +1,6 @@
 
+*.mv
+*.mv.*
 *.sqlite*
 *.jar
 !/releases/maimap-*-forge-*.jar
@@ -65,3 +67,7 @@ pack-*.bin
 *.pregen/
 maimap-models.zip
 maimap-models.zip.tmp
+
+# Local MVStore datasets and their publication files
+*.mv
+*.mv.*

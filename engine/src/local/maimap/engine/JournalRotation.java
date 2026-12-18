@@ -51,7 +51,7 @@ final class JournalRotation {
                 in.readFully(unread);
             }
             // A new generation is distinguishable even if a crash leaves the
-            // previous SQLite offset and the new file grows past that offset.
+            // previous journal offset and the new file grows past that offset.
             Path tmp=path.resolveSibling("updates.rotate.tmp");
             Files.deleteIfExists(tmp);
             try{

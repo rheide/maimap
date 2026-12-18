@@ -21,7 +21,7 @@ public class SafetyTest {
         Files.createDirectory(save);
         rejects(()->SaveIdentity.verify(site,save,12L,""),"mismatch");
         Path old=Files.createDirectory(root.resolve("archive"));
-        Path db=Files.createFile(root.resolve("archive.sqlite"));
+        Path db=MvFiles.live(old);MvFiles.at(db).initialize();
         String approval=SaveIdentity.confirmation(db,SaveIdentity.fingerprint(save,12L));
         rejects(()->SaveIdentity.verify(old,save,12L,"true"),"Unverified");
         rejects(()->SaveIdentity.verify(old,save,13L,approval),"Unverified");

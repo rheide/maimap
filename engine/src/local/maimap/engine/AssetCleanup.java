@@ -3,7 +3,6 @@ package local.maimap.engine;
 import java.io.*;
 import java.nio.file.*;
 import java.nio.file.attribute.*;
-import java.sql.*;
 import java.util.*;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
@@ -58,7 +57,7 @@ final class AssetCleanup {
         for(JsonElement tile:tiles)for(Map.Entry<String,JsonElement> f:tile.getAsJsonObject().getAsJsonObject("files").entrySet())
             unused.remove(f.getValue().getAsString());
     }
-    int finish(JsonObject data,long now,Connection archive)throws IOException,SQLException{
+    int finish(JsonObject data,long now,MvDatabase archive)throws IOException{
         active(data);
         StringBuilder ledger=new StringBuilder();
         List<String> expired=new ArrayList<>();
@@ -73,27 +72,29 @@ final class AssetCleanup {
         }
         if(archive!=null&&!expired.isEmpty())retire(archive,expired);
         for(String name:expired)Files.deleteIfExists(site.resolve(name));
-        if(archive==null)MapStore.write(site,"unused.tsv",bytes(ledger.toString()));
-        else{MapStore.init(archive);MapStore.put(archive,"unused.tsv",bytes(ledger.toString()));if(!archive.getAutoCommit())archive.commit();}
+        if(archive==null)MapStore.write(site,"unused.tsv",ledger.length()==0?null:bytes(ledger.toString()));
+        else{MapStore.put(archive,"unused.tsv",ledger.length()==0?null:bytes(ledger.toString()));archive.commit();}
         return expired.size();
     }
     // Only retire known terrain hashes. Protect every scene, LOD and sprite.
-    private static void retire(Connection db,List<String> expired)throws SQLException{
-        try(Statement s=db.createStatement()){
-            s.execute("CREATE TEMP TABLE IF NOT EXISTS obsolete(hash BLOB PRIMARY KEY) WITHOUT ROWID");
-            s.execute("DELETE FROM obsolete");
-            try(PreparedStatement delete=db.prepareStatement("DELETE FROM published WHERE name=?")){
-                for(String name:expired){delete.setString(1,name);delete.addBatch();}
-                delete.executeBatch();
+    private static void retire(MvDatabase db,List<String> expired)throws IOException{
+        Set<String> obsolete=new HashSet<>();
+        try{
+            for(String name:expired){
+                byte[] digest=db.get("published",name);
+                if(digest!=null){obsolete.add(IO.hex(digest));db.put("published",name,null);}
             }
-            for(String name:expired)if(name.endsWith(".bin.gz")){
-                String h=name.substring(name.lastIndexOf('-')+1,name.length()-7);
-                if(h.matches("[a-f0-9]{64}"))s.execute("INSERT OR IGNORE INTO obsolete VALUES(x'"+h+"')");
-            }
-            s.execute("DELETE FROM obsolete WHERE hash IN (SELECT hash FROM published) OR hash IN (SELECT hash FROM scenes) OR hash IN (SELECT hash FROM lods)");
-            s.execute("DELETE FROM obsolete WHERE lower(hex(hash)) IN (SELECT json_extract(j.value,'$[1]') FROM catalog c,json_each(c.images) j)");
-            s.execute("DELETE FROM blobs WHERE hash IN (SELECT hash FROM obsolete)");
+            if(obsolete.isEmpty())return;
+            for(String t:new String[]{"published","lods"})db.scan(t,"",(k,v)->obsolete.remove(IO.hex(v)));
+            db.scan("scenes","",(k,v)->{
+                byte[] h=MvFormat.unpack(v,2)[1];
+                if(h!=null)obsolete.remove(IO.hex(h));
+            });
+            byte[] catalog=db.get("catalog","1");
+            if(catalog!=null)for(JsonElement e:JsonParser.parseString(IO.text(MvFormat.unpack(catalog,2)[1])).getAsJsonArray())
+                obsolete.remove(e.getAsJsonArray().get(1).getAsString());
+            for(String k:obsolete)db.put("blobs",k,null);
             db.commit();
-        }catch(SQLException e){db.rollback();throw e;}
+        }finally{db.rollback();}
     }
 }

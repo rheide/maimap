@@ -25,7 +25,7 @@ final class SaveIdentity {
 
     static void verify(Path site,Path save,Long seed,String approval)throws IOException{
         Path marker=site.resolveSibling(site.getFileName()+".world-id");
-        Path database=site.resolveSibling(site.getFileName()+".sqlite");
+        Path database=site.resolveSibling(site.getFileName()+".mv");
         String expected=fingerprint(save,seed);
         byte[] saved=MapStore.read(site,"identity");
         if(saved!=null){

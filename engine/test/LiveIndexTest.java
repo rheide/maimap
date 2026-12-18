@@ -22,20 +22,11 @@ public final class LiveIndexTest {
             "files",obj("8",file),"palette",new int[]{1,2,3});
     }
     static void publishDb(Path dir,JsonObject data)throws Exception{
-        Class.forName("org.sqlite.JDBC");
-        try(java.sql.Connection c=java.sql.DriverManager.getConnection("jdbc:sqlite:"+Published.database(dir));
-            java.sql.Statement s=c.createStatement()){
-            s.execute("CREATE TABLE IF NOT EXISTS blobs(hash BLOB PRIMARY KEY,body BLOB)");
-            Published.init(c);
-            s.execute("CREATE TABLE IF NOT EXISTS scenes(id INTEGER PRIMARY KEY,meta TEXT,hash BLOB)");
-            s.execute("CREATE TABLE IF NOT EXISTS lods(scene INTEGER,step INTEGER,hash BLOB)");
-            c.setAutoCommit(false);
-            s.execute("DELETE FROM scenes");
-            try(java.sql.PreparedStatement p=c.prepareStatement("INSERT INTO scenes(meta) VALUES(?)")){
-                for(JsonElement t:data.getAsJsonArray("scenes").get(0).getAsJsonObject().getAsJsonArray("tiles")){
-                    p.setString(1,JSON.toJson(t));p.executeUpdate();
-                }
-            }
+        try(MvDatabase c=new MvDatabase(MvFiles.live(dir))){
+            c.scan("scenes","",(k,v)->c.put("scenes",k,null));
+            int id=0;
+            for(JsonElement t:data.getAsJsonArray("scenes").get(0).getAsJsonObject().getAsJsonArray("tiles"))
+                c.put("scenes",String.format("%016x",++id),MvFormat.pack(bytes(JSON.toJson(t)),null));
             MapStore.publish(c,data);c.commit();
         }
     }
@@ -195,14 +186,12 @@ public final class LiveIndexTest {
         try(Web web=new Web(dir,dir,options)){
             String key=a.substring(6,70);
             check(web.geometryBatch(key)==null);
-            Path cache=Files.createDirectory(dir.resolve("browser-geometry-v1"));
-            Files.write(cache.resolve(key+".gz"),original);
             try(BrowserCache writer=new BrowserCache(dir,writerOptions)){
                 writer.start();
+                check(writer.put(key,original,true));
                 check(Arrays.equals(original,waitFor(web.browserCache,key,-1)));
                 check(!web.browserCache.put(key,original,true));
             }
-            check(!Files.exists(cache));
             check(web.geometryBatch("../"+key)==null);
             check(web.geometryBatch(key+"-"+b.substring(6,70))==null);
             check(web.geometryBatch(String.join("-",Collections.nCopies(17,key)))==null);

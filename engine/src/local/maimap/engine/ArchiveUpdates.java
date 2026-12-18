@@ -3,7 +3,6 @@ package local.maimap.engine;
 import java.io.*;
 import java.nio.*;
 import java.nio.file.*;
-import java.sql.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import com.google.gson.*;
@@ -14,7 +13,7 @@ final class ArchiveUpdates implements AutoCloseable {
     final Engine app;
     final Path site,journal;
     final JsonObject data,scene;
-    final Connection db;
+    final MvDatabase db;
     final Models models;
     final ArchiveCatalog catalog;
     final WorldSource world;
@@ -36,22 +35,16 @@ final class ArchiveUpdates implements AutoCloseable {
         this.app=app;this.world=world;this.data=data;site=app.site;
         scene=data.getAsJsonArray("scenes").get(0).getAsJsonObject();
         journal=app.bridge.resolve("updates.tsv");
-        Path archive=site.resolveSibling(site.getFileName()+".sqlite");
-        if(!Files.isRegularFile(archive))throw new IOException("Missing map archive "+archive);
-        Class.forName("org.sqlite.JDBC");
-        db=DriverManager.getConnection("jdbc:sqlite:"+archive);
-        try(Statement s=db.createStatement()){
-            try(ResultSet r=s.executeQuery("PRAGMA application_id")){
-                if(!r.next()||r.getInt(1)!=1396790321)throw new IOException("Unrecognized map archive");
+        Path archive=MvFiles.live(site);
+        if(!MvFiles.exists(archive))throw new IOException("Missing map archive "+archive);
+        db=new MvDatabase(archive);
+        {
+            byte[] journalRow=db.get("map_journal","1");
+            if(journalRow!=null){
+                byte[][] fields=MvFormat.unpack(journalRow,2);
+                identity=text(fields[0]);cursor=Long.parseLong(text(fields[1]));
             }
-            Published.init(db);
-            s.execute("CREATE TABLE IF NOT EXISTS map_journal(id INTEGER PRIMARY KEY,source TEXT,position INTEGER)");
-            try(ResultSet r=s.executeQuery("SELECT source,position FROM map_journal WHERE id=1")){
-                if(r.next()){identity=r.getString(1);cursor=r.getLong(2);}
-            }
-            try(ResultSet r=s.executeQuery("SELECT id,json_extract(meta,'$.x'),json_extract(meta,'$.z') FROM scenes")){
-                while(r.next())ids.put(r.getInt(2)+","+r.getInt(3),r.getInt(1));
-            }
+            db.scan("scenes","",(k,v)->ids.put(key(parse(text(MvFormat.unpack(v,2)[0]))),(int)Long.parseUnsignedLong(k,16)));
             String revision=str(data,"liveRevision","");
             if(!revision.isEmpty()){
                 JsonObject patch=parse(text(unzip(Published.read(db,site,revision))));
@@ -66,7 +59,7 @@ final class ArchiveUpdates implements AutoCloseable {
         surface=new Surface(world,models);
         if(world instanceof WorldSource.Legacy)surface.samples=new RenderSamples(app.bridge,models);
         data.addProperty("liveUpdates",app.live);
-        db.setAutoCommit(false);
+        db.commit();
     }
     void expandBounds(){
         int x=num(scene,"x"),z=num(scene,"z"),size=num(scene,"size");
@@ -169,7 +162,6 @@ final class ArchiveUpdates implements AutoCloseable {
                 byte[] body=upgradeDetail(files,"1",instances,remap);
                 if(body!=null){
                     byte[] digest=hash(body);
-                    sql("UPDATE scenes SET hash=? WHERE id=?",digest,sceneId);
                 }
                 if(shared)files.add("structure",files.get("1"));
                 else if(files.has("structure"))upgradeDetail(files,"structure",instances,remap);
@@ -186,11 +178,10 @@ final class ArchiveUpdates implements AutoCloseable {
                     if(raw==null)continue;
                     byte[] body=gzip(raw),digest=hash(body);
                     files.addProperty(layer,Published.put(db,"lod-"+layer,body,digest));
-                    sql("UPDATE lods SET hash=? WHERE scene=? AND step=?",digest,sceneId,Integer.parseInt(layer));
                 }
             }
             t.add("palette",JSON.toJsonTree(unique.keySet()));
-            saveMeta(t,sceneId);delta.put(key(t),t);changed.add(key(t));
+            saveMeta(t);delta.put(key(t),t);changed.add(key(t));
             if(changed.size()>=256){publishUpgrades(changed);changed.clear();}
         }
         if(!changed.isEmpty())publishUpgrades(changed);
@@ -261,11 +252,6 @@ final class ArchiveUpdates implements AutoCloseable {
     void publish()throws IOException{
         app.publication=data;app.archive=db;
         if(app.history.enabled)app.history.timeline.publish(data,tiles.values());
-    }
-    void sql(String query,Object... args)throws SQLException{
-        try(PreparedStatement p=db.prepareStatement(query)){
-            for(int i=0;i<args.length;i++)p.setObject(i+1,args[i]);p.executeUpdate();
-        }
     }
     // Replay from the beginning when the journal has rotated or shrunk.
     void seek()throws Exception{
@@ -342,7 +328,7 @@ final class ArchiveUpdates implements AutoCloseable {
             if(update(t,e.getValue(),chunks)){changed.add(k);delta.put(k,t);}
         }
         if(!changed.isEmpty())revision(changed);
-        sql("INSERT OR REPLACE INTO map_journal VALUES(1,?,?)",identity,end);
+        db.put("map_journal","1",MvFormat.pack(bytes(identity),bytes(Long.toString(end))));
         db.commit();cursor=end;
         if(!changed.isEmpty()){
             publish();
@@ -462,8 +448,6 @@ final class ArchiveUpdates implements AutoCloseable {
             }
             byte[] digest=hash(body);
             files.addProperty(""+step,Published.put(db,"lod-"+step,body,digest));
-            if(step==1)sql("INSERT INTO scenes VALUES(?,?,?)",id,JSON.toJson(meta),digest);
-            else sql("INSERT INTO lods VALUES(?,?,?)",id,step,digest);
         }
         meta.add("files",files);
         meta.addProperty("liveVersion",hex(hash(bytes(JSON.toJson(meta)))));
@@ -585,8 +569,6 @@ final class ArchiveUpdates implements AutoCloseable {
             else body=overlay(unzip(Published.read(db,site,str(files,""+step,""))),unzip(body),patch,step);
             byte[] digest=hash(body);
             files.addProperty(""+step,Published.put(db,"lod-"+step,body,digest));
-            if(step==1)sql("UPDATE scenes SET hash=? WHERE id=?",digest,id);
-            else sql("INSERT OR REPLACE INTO lods VALUES(?,?,?)",id,step,digest);
         }
         // Opening hints select detail, never fabricate geometry. Preserve older
         // hints in partially refreshed tiles and include newly exposed spans.
@@ -599,16 +581,14 @@ final class ArchiveUpdates implements AutoCloseable {
             t.add("openSpans",fresh.metadata().get("openSpans"));
         }
         if(files.has("structure"))files.add("structure",files.get("1"));
-        saveMeta(t,id);
+        saveMeta(t);
         // Keep transient geometry bounded even when a single batch covers
         // many dense tiles. The surrounding transaction stays atomic.
         if(surface.samples!=null&&surface.samples.pendingFaces>=32768)flushCatalog();
     }
-    void saveMeta(JsonObject t,int id)throws SQLException{
+    void saveMeta(JsonObject t){
         t.remove("liveVersion");
         t.addProperty("liveVersion",hex(hash(bytes(JSON.toJson(t)))));
-        JsonObject meta=t.deepCopy();meta.remove("files");meta.remove("layered");
-        sql("UPDATE scenes SET meta=? WHERE id=?",JSON.toJson(meta),id);
     }
     boolean matches(int a,int b){
         if(a==b)return true;
