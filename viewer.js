@@ -1916,8 +1916,16 @@ function drawOverview(part,transparent,picking=false){
 function previewRows(rows,edits,dx,dz){
     const cells=new Set(),planes=[new Set(),new Set(),new Set()];
     const key=(x,y,z)=>x+128*z+16384*y;
-    for(const [x,y,z] of edits){
+    // A neighbor's visibility may change, but its saved Forge capture
+    // outranks the generic material available to the preview writer.
+    const neighbor=new Map();
+    for(const [x,y,z,m,flags] of edits){
+        if(flags&128)neighbor.set(key(x,y,z),m);
         cells.add(key(x,y,z));planes[0].add(x);planes[1].add(y);planes[2].add(z);
+    }
+    if(neighbor.size)for(const r of rows)if(r[3]===6){
+        const k=key(r[0]-dx,r[1],r[2]-dz);
+        if(neighbor.has(k)&&neighbor.get(k)!==r[6])cells.delete(k);
     }
     const out=[];
     for(const r of rows){
@@ -1947,7 +1955,7 @@ function previewRows(rows,edits,dx,dz){
         }
         if(!start)out.push(r);else emit(0,start,r[4],r[5]-start);
     }
-    for(const [x,y,z,m,faces,aux] of edits)for(let f=0;f<=6;f++)
+    for(const [x,y,z,m,faces,aux] of edits)if(cells.has(key(x,y,z)))for(let f=0;f<=6;f++)
         if(faces&(1<<f))out.push([dx+x,y,dz+z,f,1,1,m,aux]);
     return out;
 }

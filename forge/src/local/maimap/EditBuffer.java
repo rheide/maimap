@@ -6,7 +6,32 @@ import java.util.function.Consumer;
 
 /** Lossy hints only. Never block a game tick behind the map process. */
 final class EditBuffer {
-    static final int LIMIT=64;
+    static final int PLAYERS=16,LIMIT=64-PLAYERS;
+    // Single game-thread producer, single pipe-thread consumer. Publish the
+    // slot only when filled and release it only after formatting the record.
+    private final int[] direct=new int[4*PLAYERS];
+    private final long[] placed=new long[PLAYERS];
+    private volatile long head,tail;
+    void player(int x,int y,int z,int state,long now){
+        long n=tail;
+        if(state<0||n-head>=PLAYERS)return;
+        int slot=(int)n&(PLAYERS-1),p=slot*4;
+        direct[p]=x;direct[p+1]=y;direct[p+2]=z;direct[p+3]=state;
+        placed[slot]=now;
+        tail=n+1;
+    }
+    String players(){
+        long begin=head,end=tail;
+        if(begin==end)return null;
+        StringBuilder out=new StringBuilder("edit player");
+        for(long n=begin;n!=end;n++){
+            int slot=(int)n&(PLAYERS-1);
+            out.append(' ').append(placed[slot]);
+            for(int j=0;j<4;j++)out.append(',').append(direct[slot*4+j]);
+        }
+        head=end;
+        return out.toString();
+    }
     private final int[] rows=new int[LIMIT*4],copy=new int[LIMIT*4];
     private final long[] times=new long[LIMIT],stamps=new long[LIMIT];
     private final AtomicBoolean busy=new AtomicBoolean();
@@ -20,6 +45,8 @@ final class EditBuffer {
     });
     void start(Consumer<String> send){
         sender.scheduleWithFixedDelay(()->{
+            String directLine=players();
+            if(directLine!=null)send.accept(directLine);
             String line=drain();
             if(line!=null)send.accept(line);
             if(saved.getAndSet(false))send.accept("edit saved");

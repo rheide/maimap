@@ -56,6 +56,24 @@ public class LiveEditsTest {
         q.accept("reset",now);
         q.accept(placement,now+100000);
         check(q.edits.isEmpty());
+        // A player building across a chunk boundary while machines are
+        // saturating both the pipe and the edit table.
+        q.input.clear();
+        StringJoiner build=new StringJoiner(" ","player ","");
+        for(int i=0;i<34;i++)build.add(now+","+(10+i%14)+",68,"+(-16+i/14)+",33");
+        q.offer(build.toString());
+        for(int i=0;i<100;i++)q.offer(now+","+(i+200)+",78,0,16");
+        check(q.input.size()==8&&q.input.contains(build.toString()));
+        q.accept(q.input.remove(),now);
+        for(int i=0;i<400;i++)q.accept(now+","+(i+300)+",78,4,16",now);
+        needed.clear();
+        check(q.select(needed).stream().filter(e->e.player).count()==34&&needed.size()<=16);
+        q.accept(now+",10,68,-16,0",now);
+        check(q.edits.values().stream().filter(e->e.player&&e.code==33).count()==34);
+        q.accept("player "+(now+1)+",10,68,-16,0",now+1);
+        check(q.edits.values().stream().anyMatch(e->e.player&&e.code==0));
+        q.confirmed(Collections.singletonMap(ArchiveUpdates.key(0,-1),now+2));
+        check(q.edits.values().stream().noneMatch(e->e.player&&e.x<16));
         Anvil.PreviewBudget budget=new Anvil.PreviewBudget();
         budget.remaining=160;
         byte[] nbt={10,0,0,7,0,1,65,0,0,1,0,0};

@@ -36,7 +36,7 @@ final class LiveEdits {
         final int x,y,z,code;
         final long time;
         // At most seven sparse rows. No decoded chunk survives a refresh.
-        boolean pending=true;
+        boolean pending=true,player;
         final List<int[]> rows=new ArrayList<>(7);
         void include(Set<Long> needed){
             for(int a=(x-2)>>4;a<=(x+2)>>4;a++)
@@ -55,9 +55,12 @@ final class LiveEdits {
     void offer(String line){
         if(line.length()>4096)return;
         if(!input.offer(line)&&!line.equals("saved")){
-            // Prefer the most recent hints if publication stalls the writer.
-            input.poll();
-            input.offer(line);
+            // A slow publication must not let background ticks push player
+            // actions out of the pipe queue. One producer, one consumer.
+            for(String old:input)if(!old.startsWith("player ")&&input.remove(old))break;
+            if(!input.offer(line)&&line.startsWith("player ")){
+                input.poll();input.offer(line);
+            }
         }
     }
     private void invalidate(Edit changed){
@@ -70,6 +73,8 @@ final class LiveEdits {
     }
     void accept(String line,long now){
         if(line.equals("reset")){edits.clear();dirty=true;return;}
+        boolean player=line.startsWith("player ");
+        if(player)line=line.substring(7);
         Map<Long,Edit> batch=new LinkedHashMap<>();
         Set<Long> needed=new HashSet<>();
         try{
@@ -78,18 +83,26 @@ final class LiveEdits {
                 if(!covered.contains(e.x,e.z)||watermarks.getOrDefault(key(e.x>>4,e.z>>4),0L)>e.time)continue;
                 long p=pos(e.x,e.y,e.z);
                 Edit previous=batch.getOrDefault(p,edits.get(p));
-                if(previous!=null&&previous.time>e.time)continue;
+                if(previous!=null&&(previous.time>e.time||previous.time==e.time&&previous.player&&!player))continue;
+                e.player=player||previous!=null&&previous.player;
                 e.include(needed);
-                if(needed.size()>MAX_CHUNKS||batch.size()>=64)return;
+                if(!player&&needed.size()>MAX_CHUNKS||batch.size()>=64)return;
                 batch.put(p,e);
             }
         }catch(IllegalArgumentException bad){return;}
         for(Map.Entry<Long,Edit> entry:batch.entrySet()){
             Edit old=edits.remove(entry.getKey()),e=entry.getValue();
             if(old==null&&edits.size()==MAX_EDITS){
-                Iterator<Edit> oldest=edits.values().iterator();
-                Edit removed=oldest.next();
-                oldest.remove();invalidate(removed);
+                // Prefer replacing a background hint, even if the player
+                // started a build before a machine or a fluid ticked.
+                Edit victim=null;
+                for(Edit candidate:edits.values())if(!candidate.player){victim=candidate;break;}
+                if(victim==null){
+                    if(!e.player)continue;
+                    victim=edits.values().iterator().next();
+                }
+                edits.remove(pos(victim.x,victim.y,victim.z));
+                invalidate(victim);
             }
             edits.put(entry.getKey(),e);
             invalidate(e);
@@ -170,7 +183,7 @@ final class LiveEdits {
     // Defer excess work without removing already published rows.
     List<Edit> select(Set<Long> needed){
         List<Edit> selected=new ArrayList<>();
-        for(Edit e:edits.values())if(e.pending){
+        for(int pass=0;pass<2;pass++)for(Edit e:edits.values())if(e.pending&&e.player==(pass==0)){
             Set<Long> extra=new HashSet<>();
             e.include(extra);
             extra.removeAll(needed);
@@ -258,7 +271,10 @@ final class LiveEdits {
                     if(Surface.connected(m,neighbor))mask|=1<<f;
                     if(Surface.exposed(m,neighbor,false))visible|=1<<f;
                 }
-                for(Edit e:cells.get(p))e.rows.add(new int[]{x,y,z,m.id,m.model?(visible==0?0:64):visible,
+                // Bit 7 marks a neighbor face refresh. The saved viewer
+                // mesh may have a richer position-specific model here.
+                int flags=(m.model?(visible==0?0:64):visible)|(overlay.containsKey(p)?0:128);
+                for(Edit e:cells.get(p))e.rows.add(new int[]{x,y,z,m.id,flags,
                     m.model&&!m.kind.equals("captured")?Surface.connections(mask):0});
             }
             return snapshot();

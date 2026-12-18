@@ -9,10 +9,16 @@ public final class EditBufferTest {
         EditBuffer q=new EditBuffer();
         q.offer(-1,64,33,16,10);
         check(q.drain().equals("edit 10,-1,64,33,16"));
-        for(int i=0;i<64;i++)q.offer(i,100,-i,32,100);
-        check(q.drain().split(" ").length==65);
+        for(int i=0;i<EditBuffer.LIMIT;i++)q.offer(i,100,-i,32,100);
+        check(q.drain().split(" ").length==EditBuffer.LIMIT+1);
         for(int i=0;i<100000;i++)q.offer(i,40,-i,1,11);
+        q.player(5231,68,-13581,33,50);
         check(q.drain()==null);
+        check(q.players().equals("edit player 50,5231,68,-13581,33"));
+        for(int n=0;n<100;n++){
+            for(int i=0;i<1000;i++)q.player(i,68,0,0,51);
+            check(q.players().split(" ").length==EditBuffer.PLAYERS+2&&q.players()==null);
+        }
         // A blocked pipe must never block the producer or grow a queue.
         CountDownLatch blocked=new CountDownLatch(1),release=new CountDownLatch(1),recovered=new CountDownLatch(1);
         AtomicInteger lines=new AtomicInteger();

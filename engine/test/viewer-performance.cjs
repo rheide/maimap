@@ -306,5 +306,7 @@ console.log('Projected surface and model appearance cache separation passed');
     const model=patch([[10,32,-40,6,1,1,10,0]],[[0,32,0,99,64,7]],10,-40);
     assert.deepEqual(model,[[10,32,-40,6,1,1,99,7]]);
     assert.equal(patch(model,[[0,32,0,1,63,0]],10,-40).length,6);
+    assert.deepEqual(patch(model,[[0,32,0,1,128|63,0]],10,-40),model);
+    assert.deepEqual(patch(model,[[0,32,0,99,128|64,3]],10,-40),[[10,32,-40,6,1,1,99,3]]);
     console.log('Preview placement, removal, neighbor masks and merged rectangle cuts passed');
 }

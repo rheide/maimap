@@ -22,6 +22,8 @@ import net.minecraft.world.World;
 import net.minecraft.world.IWorldEventListener;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.WorldEvent;
+import net.minecraftforge.event.world.BlockEvent;
+import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.event.world.ChunkDataEvent;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.fml.common.Mod;
@@ -46,7 +48,9 @@ public final class Bridge implements IWorldEventListener {
     CaptureNetwork network;
     private volatile SaveJournal journal;
     private EditBuffer previews;
-    private int editCount;
+    private int editCount,playerCount;
+    private final BlockPos[] playerPositions=new BlockPos[EditBuffer.PLAYERS];
+    private World previewWorld;
     private Thread serverThread;
     interface ClientChange { void accept(int x,int z); }
     ClientChange clientChange;
@@ -82,6 +86,7 @@ public final class Bridge implements IWorldEventListener {
     @Mod.EventHandler
     public void stopping(net.minecraftforge.fml.common.event.FMLServerStoppingEvent event) {
         if(previews!=null){previews.stop();previews=null;}
+        previewWorld=null;playerCount=0;
         if(network!=null)network.stop();
         flush();
         if(map!=null)map.stop();
@@ -138,6 +143,7 @@ public final class Bridge implements IWorldEventListener {
                         journal.trackModels=sampleModels;
                         if(map.previewEnabled()){
                             serverThread=Thread.currentThread();
+                            previewWorld=world;
                             previews=new EditBuffer();
                             journal.afterSave=previews::saved;
                             previews.start(map::preview);
@@ -257,8 +263,34 @@ public final class Bridge implements IWorldEventListener {
         }
     }
 
+    // Forge fires both events before other handlers finish. Only remember
+    // coordinates here. A cancelled placement or a replaced block must not
+    // turn into a guessed placement or air.
+    @SubscribeEvent(priority=EventPriority.LOWEST)
+    public void playerPlace(BlockEvent.EntityPlaceEvent event){
+        if(event.getEntity() instanceof EntityPlayer)rememberPlayerEdit(event);
+    }
+    @SubscribeEvent(priority=EventPriority.LOWEST)
+    public void playerBreak(BlockEvent.BreakEvent event){rememberPlayerEdit(event);}
+    private void rememberPlayerEdit(BlockEvent event){
+        if(previews==null||event.getWorld()!=previewWorld||Thread.currentThread()!=serverThread||
+                playerCount==playerPositions.length)return;
+        playerPositions[playerCount++]=event.getPos().toImmutable();
+    }
+    private void samplePlayerEdits(){
+        long now=System.currentTimeMillis();
+        for(int i=0;i<playerCount;i++){
+            BlockPos pos=playerPositions[i];playerPositions[i]=null;
+            Chunk c=previewWorld.getChunkProvider().getLoadedChunk(pos.getX()>>4,pos.getZ()>>4);
+            if(c!=null)previews.player(pos.getX(),pos.getY(),pos.getZ(),
+                net.minecraft.block.Block.BLOCK_STATE_IDS.get(c.getBlockState(pos)),now);
+        }
+        playerCount=0;
+    }
+
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent event) {
+        if(playerCount!=0&&event.phase==TickEvent.Phase.END)samplePlayerEdits();
         if(event.phase==TickEvent.Phase.START)editCount=0;
         if(network!=null&&!integrated&&event.phase==TickEvent.Phase.END)network.tick();
         if (!bundled && event.phase == TickEvent.Phase.END && ++ticks % 20 == 0) flush();
